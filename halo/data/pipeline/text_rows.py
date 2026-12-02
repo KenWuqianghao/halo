@@ -23,7 +23,10 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.log import info_logger
 from halo.models.introspection.context_window import is_bounded_length
+
+logger = info_logger(__name__)
 
 _TEXT_RENDER_KNOBS = (
     "conversation_field",
@@ -156,12 +159,14 @@ def build_chat_row_processor(
     return process_row
 
 
-def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
-    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them. A tokenizer on
-    the stock fast encode path encodes the batch in one backend call that skips the character offsets; any other (a
-    model's own ``_encode_plus``, the gigatoken proxy, a slow tokenizer) encodes text by text."""
-    if getattr(type(tokenizer), "_encode_plus", None) is not TokenizersBackend._encode_plus:
-        return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+def _is_stock_fast_encode(tokenizer: PreTrainedTokenizer) -> bool:
+    """``tokenizer`` runs the stock fast ``_encode_plus``: no model override, no gigatoken proxy, no slow tokenizer."""
+    return getattr(type(tokenizer), "_encode_plus", None) is TokenizersBackend._encode_plus
+
+
+def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them, from one backend
+    call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts."""
     # The backend state the stock path sets before it encodes.
     tokenizer.set_truncation_and_padding(
         padding_strategy=PaddingStrategy.DO_NOT_PAD,
@@ -176,6 +181,11 @@ def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[
     return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
 
 
+def _encode_each(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids from its own ``tokenizer(text, add_special_tokens=False, truncation=False)`` call."""
+    return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+
+
 def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
@@ -187,6 +197,16 @@ def build_text_batch_processor(
     keeps boundaries, and an all-ones mask; an empty or non-string text becomes the typed rejection row. The ids are
     ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
+    if _is_stock_fast_encode(tokenizer):
+        encode = _encode_in_one_call
+        logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
+    else:
+        encode = _encode_each
+        logger.info(
+            "Raw-text tokenization: %s does not run the stock fast _encode_plus, so each document takes its own "
+            "tokenizer call (slower, same ids)",
+            type(tokenizer).__name__,
+        )
     eos_id = tokenizer.eos_token_id
     tail = [eos_id] if append_eos and eos_id is not None else []
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
@@ -197,7 +217,7 @@ def build_text_batch_processor(
         texts = batch.column(text_field).to_pylist()
         kept = [row for row, text in enumerate(texts) if isinstance(text, str) and text]
         rows = [rejection["input_ids"]] * len(texts)
-        encoded = _encode_documents(tokenizer, [texts[row] for row in kept])
+        encoded = encode(tokenizer, [texts[row] for row in kept])
         for row, ids in zip(kept, encoded, strict=True):
             rows[row] = ids[:cap] + tail
         input_ids = pa.array(rows, type=pa.list_(pa.int32()))
