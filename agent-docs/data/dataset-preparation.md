@@ -275,6 +275,12 @@ A map's callable is pickled once per map, not per worker task (`_PickledOnceCall
 `halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
 rows and 50 s as packed text.
 
+A raw-text bake tokenizes each batch of documents into Arrow columns, `int32` ids and an `int8` mask
+(`build_text_batch_processor`, `halo/data/pipeline/text_rows.py`). A tokenizer on transformers' stock fast encode path
+encodes the batch in one backend call that skips character offsets; any other tokenizer encodes document by document.
+The rejected-row filter reads each batch's Arrow columns (`find_valid_rows`, `halo/data/pipeline/rejected_rows.py`), so
+no step turns a token id into a Python object.
+
 The pack runs on the `--num_proc` workers too. TRL packs each 1000-row batch on its own, so every worker
 packs whole batches and the artifact holds the same rows at any worker count. Packed rows store no
 `attention_mask` (the packing collator builds its own and drops it), so a packed full-sequence text artifact
