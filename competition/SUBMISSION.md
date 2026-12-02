@@ -7,36 +7,46 @@ update this file in the same commit as the manifest, and state no number here th
 
 - Track: opt-hf
 - Model: Qwen/Qwen3-4B-Instruct-2507
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
+- Category (optimization tracks): tokenization
+- Reference row (optimization tracks): qwen3-4b-tokenization-cpu16
+- Best-use tracks: none
 - Team lead: @KenWuqianghao
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Branch of the public fork that holds the final code: work
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, built Python lists for each row, and then filtered rejected rows one Python dict at a time. Now text mode tokenizes each batch of 1,000 documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 directly with `build_text_batch_processor` in `halo/data/pipeline/text_rows.py` and `coordinated_arrow_map` in `halo/data/pipeline/coordinated_map.py`. For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend, which skips the offsets that nobody reads. A tokenizer that overrides `_encode_plus` keeps the per-document `tokenizer()` call. The rejected-row filter reads Arrow columns and finds kept rows with numpy, in `find_valid_rows` (`halo/data/pipeline/rejected_rows.py`). The token ids are the same bit for bit, and the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+3,697,314.6 text-tokens/s without the change and 5,275,426.2 text-tokens/s with it, a gain of 42.68%. The conditions:
+
+- reference row `qwen3-4b-tokenization-cpu16`, with the tokenizer of Qwen/Qwen3-4B-Instruct-2507
+- CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
+- data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
+- 3 interleaved repeats per side; no seed, because the stage is deterministic
+
+Measured points:
+
+- whole sample: 3,697,314.6 -> 5,275,426.2 text-tokens/s
+
+An earlier kit run of the same commit in another B200 container gave +47.83%, from 4,762,562.5 to 7,040,696.3 text-tokens/s. Its log is in the artifacts.
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 40.7 to 52.3 s with the model and sample cached.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+<!-- Not confirmed: the team lead fills this in. The same entries as builds_on. -->
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on Qwen3-4B's tokenizer only.
 
 ## Acknowledgment
 
