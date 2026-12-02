@@ -1,0 +1,11 @@
+id	hypothesis	job	base	head	result	decision	notes
+C1	rejected-row filter over Arrow batches (find_valid_rows)	2 runs, qwen3-4b-tokenization-cpu16, CPU container	2,826,646 / 2,819,584 tok/s	3,312,645 / 3,429,952 tok/s	+17.2% / +21.6%	kept (ae6f6b78)	outside noise both runs
+C2	text mode tokenizes in batched Arrow maps (build_text_batch_processor)	same row, CPU container	3,217,477 tok/s	4,269,720 tok/s	+32.7% (C1+C2)	kept (c519646b)	
+C3	one encode_batch_fast backend call per batch on the stock path	same row, CPU container	3,039,736 tok/s	4,728,806 tok/s	+55.6% (C1+C2+C3)	kept (f7010d52)	ids identical; per-document path for tokenizers that override _encode_plus
+D1	data-processing row on the same commit	qwen3-4b-data-processing-cpu16, CPU container	2,773.7 rows/s	3,774.3 rows/s	+36.1%	finding	
+C4	text mode keeps only valid texts and skips the filter pass	vs 1bfb8ef6, same job, 3 then 5 repeats	4,010,058 / 4,508,363 tok/s	4,321,655 / 4,786,573 tok/s	+7.8% / +6.2% raw, within noise	reverted	branch try/no-filter, not merged
+P5	where the tokenize stage spends time	profile on 16 pinned CPUs	-	-	stage 20.8-21.4 s; map without tokenizer 0.6-0.7 s; encode-only Pool(16) 23-26 s	finding	the row is about 90% HF tokenizer time; the row config pins tokenizer_backend hf
+P6	larger BPE word cache (model._resize_cache)	1 pinned CPU, 6,250 docs	14.86 s cold / 14.69 s warm	100k: 15.74 / 16.80 s; 1M: 16.52 / 17.64 s	slower, ids identical	rejected	no code change
+F1	final kit run, 1bfb8ef6, B200 container (first)	3 repeats	4,762,562.5 tok/s	7,040,696.3 tok/s	+47.83%	measured	result.json lost; log committed
+F2	final kit run, 1bfb8ef6, B200 container	3 repeats	3,697,314.6 tok/s	5,275,426.2 tok/s	+42.68%	manifest result	result.json committed
+V1	run.command from fresh checkouts	1 launch per side, CPU container	3,164,175 tok/s, 61.5 s	4,973,362 tok/s, 48.2 s	same batch_digests_sha256	verified	single launches, not a result
