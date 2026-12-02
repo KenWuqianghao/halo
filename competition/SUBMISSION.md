@@ -5,13 +5,13 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: opt-hf
-- Model: Qwen/Qwen3-4B-Instruct-2507
+- Track: opt-gpt-oss
+- Model: openai/gpt-oss-20b
 - Category (optimization tracks): tokenization
-- Reference row (optimization tracks): qwen3-4b-tokenization-cpu16
+- Reference row (optimization tracks): gpt-oss-20b-tokenization-cpu16
 - Best-use tracks: none
 - Team lead: @KenWuqianghao
-- Branch of the public fork that holds the final code: work
+- Branch of the public fork that holds the final code: submit/opt-gpt-oss
 
 ## What changed and why
 
@@ -19,26 +19,24 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 
 ## Result
 
-3,697,314.6 text-tokens/s without the change and 5,275,426.2 text-tokens/s with it, a gain of 42.68%. The conditions:
+4,423,056.3 text-tokens/s without the change and 6,556,674.4 text-tokens/s with it, a gain of 48.24%. The conditions:
 
-- reference row `qwen3-4b-tokenization-cpu16`, with the tokenizer of Qwen/Qwen3-4B-Instruct-2507
+- reference row `gpt-oss-20b-tokenization-cpu16`, with the tokenizer of openai/gpt-oss-20b
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 
 Measured points:
 
-- whole sample: 3,697,314.6 -> 5,275,426.2 text-tokens/s
-
-An earlier kit run of the same commit in another B200 container gave +47.83%, from 4,762,562.5 to 7,040,696.3 text-tokens/s. Its log is in the artifacts.
+- whole sample: 4,423,056.3 -> 6,556,674.4 text-tokens/s
 
 ## How to reproduce
 
 ```bash
-python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16
+python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 40.7 to 52.3 s with the model and sample cached.
+It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 36.0 to 46.6 s with the model and sample cached.
 
 ## What it builds on
 
@@ -46,7 +44,7 @@ Nothing. The code is new work on top of Halo's `competition` branch at `base_com
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on Qwen3-4B's tokenizer only.
+Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on the tokenizer of openai/gpt-oss-20b only.
 
 ## Acknowledgment
 
