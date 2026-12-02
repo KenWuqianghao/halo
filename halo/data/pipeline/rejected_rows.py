@@ -3,6 +3,9 @@
 import logging
 from typing import Any
 
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict
 
 from halo.runtime.ranks import is_local_main_process
@@ -16,7 +19,7 @@ _HIGH_REJECTION_WARN_FRACTION = 0.5
 def build_rejection_row(tokenizer=None, **tokenizer_kwargs) -> dict[str, list]:
     """The typed row a tokenizing map emits for a dropped row, each column a one-element list of the real type. Never
     ``None`` or ``[]``: a worker whose first batch is all rejected would infer a ``null`` column and fail casting the
-    real batches. :func:`is_valid_example` drops it on the ``[0]`` attention mask."""
+    real batches. :func:`find_valid_rows` drops it on the ``[0]`` attention mask."""
     if tokenizer is None:
         return {"input_ids": [0], "attention_mask": [0]}
     sample = tokenizer("sample", **tokenizer_kwargs)
@@ -55,12 +58,36 @@ def is_content_bearing(value: Any) -> bool:
     return True
 
 
-def is_valid_example(row: dict[str, Any], filter_field: str = "input_ids") -> bool:
-    """A content-bearing ``filter_field`` and an ``attention_mask``, where present, that is not all zero."""
-    if not is_content_bearing(row.get(filter_field)):
-        return False
-    mask = row.get("attention_mask")
-    return mask is None or any(mask)
+def _is_integer_list(array: pa.Array) -> bool:
+    kind = array.type
+    return (pa.types.is_list(kind) or pa.types.is_large_list(kind)) and pa.types.is_integer(kind.value_type)
+
+
+def _rows_holding_nonzero(lists: pa.Array) -> np.ndarray:
+    """One bool per row of an integer-list column: some value is nonzero."""
+    hits = np.zeros(len(lists), dtype=bool)
+    values = pc.fill_null(pc.list_flatten(lists), 0).to_numpy(zero_copy_only=False)
+    rows = pc.list_parent_indices(lists).to_numpy(zero_copy_only=False)
+    hits[rows[values != 0]] = True
+    return hits
+
+
+def find_valid_rows(batch: pa.Table, filter_field: str = "input_ids") -> np.ndarray:
+    """One bool per row of an Arrow batch: a content-bearing ``filter_field`` (:func:`is_content_bearing`) and an
+    ``attention_mask``, where present, that is not all zero. Token-id lists are judged in Arrow, so no id becomes a
+    Python object; any other column is judged row by row."""
+    column = batch.column(filter_field).combine_chunks()
+    if _is_integer_list(column):
+        valid = pc.fill_null(pc.list_value_length(column), 0).to_numpy(zero_copy_only=False) > 0
+    else:
+        valid = np.fromiter(map(is_content_bearing, column.to_pylist()), dtype=bool, count=len(column))
+    if "attention_mask" in batch.column_names:
+        mask = batch.column("attention_mask").combine_chunks()
+        kept = mask.is_null().to_numpy(zero_copy_only=False)
+        if _is_integer_list(mask):
+            kept |= _rows_holding_nonzero(mask)
+        valid &= kept
+    return valid
 
 
 def dataset_total_size(dataset: Dataset | DatasetDict) -> int:

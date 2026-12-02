@@ -8,8 +8,8 @@ import pytest
 from datasets import Dataset
 
 from halo.configs.grpo_online import OnlineGRPOScriptArguments
-from halo.data.pipeline.coordinated_map import coordinated_map_and_filter
-from halo.data.pipeline.rejected_rows import blank_conversation, build_rejection_row, is_valid_example
+from halo.data.pipeline.coordinated_map import coordinated_drop_rejected_rows, coordinated_map_and_filter
+from halo.data.pipeline.rejected_rows import blank_conversation, build_rejection_row, find_valid_rows
 from halo.data.pipeline.text_rows import build_chat_row_processor
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.preprocessed.tokenization import tokenize_dataset, tokenize_vlm_dataset
@@ -53,6 +53,11 @@ class _WordTokenizer:
         return " ".join("w" for _ in ids)
 
 
+def is_valid_example(row: dict, filter_field: str = "input_ids") -> bool:
+    """:func:`find_valid_rows` over a one-row batch."""
+    return bool(find_valid_rows(pa.Table.from_pylist([row]), filter_field)[0])
+
+
 # The crash shape: worker 0's first writer batch is entirely rejected while real rows land in a later batch of the same
 # worker (an all-rejected shard alone is null-promoted at concatenation).
 _WRITER_BATCH = 1000  # datasets' default writer_batch_size
@@ -92,7 +97,7 @@ def test_sentinel_batch_infers_real_arrow_types():
         )
 
 
-def test_is_valid_example_predicate():
+def test_valid_rows_predicate():
     """Keeps real rows, padded included, and drops the typed all-zero-mask row and the None row."""
     assert is_valid_example({"input_ids": [1, 2], "attention_mask": [1, 1]})
     assert is_valid_example({"input_ids": [1, 2, 0], "attention_mask": [1, 1, 0]})  # padded real row
@@ -103,7 +108,7 @@ def test_is_valid_example_predicate():
     assert not is_valid_example({"prompt": None, "answer": None}, filter_field="prompt")
 
 
-def test_is_valid_example_blank_string_and_conversation_sentinels():
+def test_valid_rows_blank_string_and_conversation_sentinels():
     """String and conversation columns reject via type-stable blank sentinels, which the predicate must drop."""
     assert not is_valid_example({"prompt": ""}, filter_field="prompt")
     assert not is_valid_example({"prompt": "  \n\t"}, filter_field="prompt")
@@ -121,6 +126,24 @@ def test_is_valid_example_blank_string_and_conversation_sentinels():
     assert is_valid_example(
         {"prompt": [{"role": "system", "content": ""}, {"role": "user", "content": "hi"}]}, filter_field="prompt"
     )
+
+
+def test_drop_rejected_rows_keeps_valid_rows_in_order_and_the_format():
+    """The Arrow batched filter keeps exactly the rows the per-row rule keeps, in order, across batches that mix them,
+    and hands back the input's format."""
+    rows = []
+    for i in range(2500):
+        if i % 7 == 0:
+            rows.append(build_rejection_row())
+        elif i % 11 == 0:
+            rows.append({"input_ids": [3, 4, 0], "attention_mask": [1, 1, 0]})
+        else:
+            rows.append({"input_ids": [i, i + 1], "attention_mask": [1, 1]})
+    dataset = Dataset.from_list(rows).with_format("numpy")
+    kept = coordinated_drop_rejected_rows(dataset, num_proc=2)
+    expected = [row for row in rows if row["attention_mask"] != [0]]
+    assert kept.format["type"] == "numpy"
+    assert [list(ids) for ids in kept["input_ids"]] == [row["input_ids"] for row in expected]
 
 
 def test_blank_conversation_keeps_the_content_shape_and_is_dropped():
