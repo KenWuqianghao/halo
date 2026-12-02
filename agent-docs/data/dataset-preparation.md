@@ -278,6 +278,7 @@ rows and 50 s as packed text.
 A raw-text bake tokenizes each batch of documents into Arrow columns, `int32` ids and an `int8` mask
 (`build_text_batch_processor`, `halo/data/pipeline/text_rows.py`). A tokenizer on transformers' stock fast encode path
 encodes the batch in one backend call that skips character offsets; any other tokenizer encodes document by document.
+The ids match on both paths, and the bake logs at INFO which path the tokenizer takes.
 The rejected-row filter reads each batch's Arrow columns (`find_valid_rows`, `halo/data/pipeline/rejected_rows.py`), so
 no step turns a token id into a Python object.
 
