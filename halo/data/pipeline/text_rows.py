@@ -194,8 +194,9 @@ def build_text_batch_processor(
     truncate: bool = True,
 ) -> Callable[[pa.Table], pa.Table]:
     """Batch map over Arrow for raw-text (pretraining) documents: each document's ids with a trailing EOS, so packing
-    keeps boundaries, and an all-ones mask; an empty or non-string text becomes the typed rejection row. The ids are
-    ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
+    keeps boundaries, and an all-ones mask. A document the rejected-row filter would drop (an empty or non-string text,
+    or no ids at all) is left out, so the output can hold fewer rows than the input and needs no filter pass. The ids
+    are ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
     if _is_stock_fast_encode(tokenizer):
         encode = _encode_in_one_call
@@ -211,21 +212,12 @@ def build_text_batch_processor(
     tail = [eos_id] if append_eos and eos_id is not None else []
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
     cap = max_length - len(tail) if truncate else None
-    rejection = build_rejection_row()
 
     def process_batch(batch: pa.Table) -> pa.Table:
-        texts = batch.column(text_field).to_pylist()
-        kept = [row for row, text in enumerate(texts) if isinstance(text, str) and text]
-        rows = [rejection["input_ids"]] * len(texts)
-        encoded = encode(tokenizer, [texts[row] for row in kept])
-        for row, ids in zip(kept, encoded, strict=True):
-            rows[row] = ids[:cap] + tail
+        texts = [text for text in batch.column(text_field).to_pylist() if isinstance(text, str) and text]
+        rows = [kept for ids in encode(tokenizer, texts) if (kept := ids[:cap] + tail)]
         input_ids = pa.array(rows, type=pa.list_(pa.int32()))
-        mask = np.ones(len(input_ids.values), dtype=np.int8)
-        rejected = np.ones(len(texts), dtype=bool)
-        rejected[kept] = False
-        mask[input_ids.offsets.to_numpy()[:-1][rejected]] = rejection["attention_mask"][0]
-        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(mask))
+        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(np.ones(len(input_ids.values), np.int8)))
         return pa.table({"input_ids": input_ids, "attention_mask": attention_mask})
 
     return process_batch
