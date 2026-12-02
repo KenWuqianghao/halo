@@ -186,7 +186,7 @@ def test_map_and_filter_survives_all_rejected_writer_batch():
 
 
 def test_tokenize_dataset_text_mode_survives_all_rejected_writer_batch():
-    """The same writer-batch shape through the preprocessing text path, where build_text_row_processor rejects empty
+    """The same writer-batch shape through the preprocessing text path, where build_text_batch_processor rejects empty
     documents."""
     dataset = Dataset.from_dict({"text": [""] * _NUM_REJECTED + ["a few real words here"] * _NUM_VALID})
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=2)
@@ -204,6 +204,22 @@ def test_tokenize_dataset_all_rejected_still_fails_loud():
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=16, num_proc=1)
     with pytest.raises(ValueError, match="Every example in the 'train' split was dropped"):
         tokenize_dataset(dataset, _WordTokenizer(), config)
+
+
+def test_tokenize_dataset_text_mode_bakes_each_document_with_its_eos_in_the_stored_types():
+    """Each kept document is its ids plus EOS, cut so the EOS survives max_length; empty and non-string documents are
+    dropped in order; the columns keep the int32 ids and int8 mask ``datasets`` stores a per-row map's lists in."""
+    texts = ["one two", "", "a b c d e f g h i j", None, "x"] * 300
+    dataset = Dataset.from_dict({"text": texts})
+    config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=6, num_proc=2)
+
+    tokenized = tokenize_dataset(dataset, _WordTokenizer(), config)
+
+    assert tokenized["input_ids"] == [[2, 3, 7], [2, 3, 4, 5, 6, 7], [2, 7]] * 300
+    assert all(all(mask) for mask in tokenized["attention_mask"])
+    assert tokenized.features["input_ids"].feature.dtype == "int32"
+    assert tokenized.features["attention_mask"].feature.dtype == "int8"
+    assert tokenized.format["type"] is None
 
 
 def test_map_and_filter_survives_all_rejected_string_writer_batch():

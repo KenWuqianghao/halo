@@ -260,13 +260,41 @@ def coordinated_filter(
 
 
 def _with_format_of(result: Dataset | DatasetDict, source: Dataset | DatasetDict) -> Dataset | DatasetDict:
-    """``result`` in the format ``source`` has, split by split."""
+    """``result`` in the format ``source`` has, split by split: its format columns that remain, joined by the ones
+    ``result`` added."""
     if isinstance(result, DatasetDict):
         return DatasetDict({name: _with_format_of(split, source[name]) for name, split in result.items()})
     held = source.format
+    columns = held["columns"]
+    if columns is not None:
+        columns = [name for name in columns if name in result.column_names] + [
+            name for name in result.column_names if name not in source.column_names
+        ]
     return result.with_format(
-        held["type"], columns=held["columns"], output_all_columns=held["output_all_columns"], **held["format_kwargs"]
+        held["type"], columns=columns, output_all_columns=held["output_all_columns"], **held["format_kwargs"]
     )
+
+
+def coordinated_arrow_map(
+    dataset: Dataset | DatasetDict,
+    batch_fn: Callable,
+    desc: str | None = None,
+    num_proc: int = DATASET_NUM_PROC,
+    cache_key_extras: dict | None = None,
+    **map_kwargs,
+) -> Dataset | DatasetDict:
+    """COLLECTIVE: a batched :func:`coordinated_map` whose ``batch_fn`` takes and returns a ``pyarrow.Table``, so no
+    value becomes a Python object on the way. The result keeps ``dataset``'s format."""
+    mapped = coordinated_map(
+        dataset.with_format("arrow"),
+        batch_fn,
+        desc=desc,
+        num_proc=num_proc,
+        cache_key_extras=cache_key_extras,
+        batched=True,
+        **map_kwargs,
+    )
+    return _with_format_of(mapped, dataset)
 
 
 def coordinated_drop_rejected_rows(

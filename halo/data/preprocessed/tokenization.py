@@ -2,7 +2,6 @@
 
 import functools
 import logging
-from collections.abc import Callable
 from typing import Any
 
 import torch
@@ -21,9 +20,14 @@ from halo.data.completion_spans import (
     resolve_span_bounds,
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
-from halo.data.pipeline.coordinated_map import coordinated_drop_rejected_rows, coordinated_map, resolve_map_num_proc
+from halo.data.pipeline.coordinated_map import (
+    coordinated_arrow_map,
+    coordinated_drop_rejected_rows,
+    coordinated_map,
+    resolve_map_num_proc,
+)
 from halo.data.pipeline.rejected_rows import report_rejected_rows
-from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_row_processor, text_render_kwargs
+from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_batch_processor, text_render_kwargs
 from halo.data.pipeline.vlm_rows import build_vlm_history
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.turn_markers import resolve_eos_token_ids, tokenize_response_template
@@ -149,27 +153,6 @@ def _reject_fully_masked_labels(tokenized: Dataset, split_name: str) -> None:
         )
 
 
-def _row_processor(
-    config: PreprocessingConfig, tokenizer: PreTrainedTokenizer, eos_token_ids: frozenset[int] | None
-) -> Callable:
-    """A packed raw-text artifact leaves the overflow to the strategy."""
-    if config.mode == "text":
-        return build_text_row_processor(
-            tokenizer=tokenizer,
-            max_length=config.max_length,
-            text_field=config.text_field,
-            append_eos=config.append_eos,
-            truncate=not config.pack_sequences,
-        )
-    return build_chat_row_processor(
-        tokenizer=tokenizer,
-        max_length=config.max_length,
-        add_generation_prompt=False,
-        eos_token_ids=eos_token_ids,
-        **text_render_kwargs(config),
-    )
-
-
 def _bake_labels(
     tokenized: Dataset,
     tokenizer: PreTrainedTokenizer,
@@ -228,14 +211,31 @@ def tokenize_dataset(
         eos_token_ids = resolve_label_eos_token_ids(config, tokenizer)
 
     logger.info(f"Tokenizing {split_name} split ({len(dataset)} examples)...")
-    tokenized = coordinated_map(
-        dataset,
-        _row_processor(config, tokenizer, eos_token_ids),
-        desc=f"tokenizing {split_name}",
-        num_proc=resolve_map_num_proc(config.num_proc),
-        # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
-        remove_columns=list(dataset.column_names),
-    )
+    # Every source column goes, as at runtime: a source `labels` column would otherwise be baked as targets.
+    map_kwargs = {
+        "desc": f"tokenizing {split_name}",
+        "num_proc": resolve_map_num_proc(config.num_proc),
+        "remove_columns": list(dataset.column_names),
+    }
+    if config.mode == "text":
+        # A packed raw-text artifact leaves the overflow to the strategy.
+        process_batch = build_text_batch_processor(
+            tokenizer=tokenizer,
+            max_length=config.max_length,
+            text_field=config.text_field,
+            append_eos=config.append_eos,
+            truncate=not config.pack_sequences,
+        )
+        tokenized = coordinated_arrow_map(dataset, process_batch, **map_kwargs)
+    else:
+        process_row = build_chat_row_processor(
+            tokenizer=tokenizer,
+            max_length=config.max_length,
+            add_generation_prompt=False,
+            eos_token_ids=eos_token_ids,
+            **text_render_kwargs(config),
+        )
+        tokenized = coordinated_map(dataset, process_row, **map_kwargs)
     tokenized = _drop_rejected_rows(
         tokenized,
         config,
