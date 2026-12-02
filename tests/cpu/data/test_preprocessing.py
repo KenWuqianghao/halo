@@ -755,5 +755,25 @@ def test_hub_dataset_without_metadata_is_raw_not_an_error(monkeypatch):
     assert mod.is_preprocessed_dataset("HuggingFaceH4/ultrachat_200k") is False
 
 
+def test_text_mode_ids_match_the_tokenizer_call_whatever_the_backend_state():
+    """The text bake encodes each document as ``tokenizer(text, add_special_tokens=False)`` does, special-token text
+    and all, even when the backend tokenizer was left truncating."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    texts = [
+        "The quick brown fox. 12345",
+        "Ünïcodé — “quotes” 🚀 and <|im_end|> inside <|im_start|>user",
+        "def f(x):\n\treturn x * 2  # comment\n\n   trailing   ",
+    ] * 40
+    expected = [tokenizer(text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts]
+    tokenizer.backend_tokenizer.enable_truncation(max_length=3)
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B, mode="text", max_length=4096, pack_sequences=True, num_proc=2
+    )
+
+    tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+
+    assert tokenized["input_ids"] == expected
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

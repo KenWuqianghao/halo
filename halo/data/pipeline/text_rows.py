@@ -6,7 +6,9 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
-from transformers import PreTrainedTokenizer
+from transformers import PreTrainedTokenizer, TokenizersBackend
+from transformers.tokenization_utils_base import TruncationStrategy
+from transformers.utils import PaddingStrategy
 
 from halo.data.chat_render import (
     render_chat_template,
@@ -154,6 +156,26 @@ def build_chat_row_processor(
     return process_row
 
 
+def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them. A tokenizer on
+    the stock fast encode path encodes the batch in one backend call that skips the character offsets; any other (a
+    model's own ``_encode_plus``, the gigatoken proxy, a slow tokenizer) encodes text by text."""
+    if getattr(type(tokenizer), "_encode_plus", None) is not TokenizersBackend._encode_plus:
+        return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+    # The backend state the stock path sets before it encodes.
+    tokenizer.set_truncation_and_padding(
+        padding_strategy=PaddingStrategy.DO_NOT_PAD,
+        truncation_strategy=TruncationStrategy.DO_NOT_TRUNCATE,
+        max_length=None,
+        stride=0,
+        pad_to_multiple_of=None,
+        padding_side=None,
+    )
+    backend = tokenizer.backend_tokenizer
+    backend.encode_special_tokens = tokenizer.split_special_tokens
+    return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+
+
 def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
@@ -175,8 +197,9 @@ def build_text_batch_processor(
         texts = batch.column(text_field).to_pylist()
         kept = [row for row, text in enumerate(texts) if isinstance(text, str) and text]
         rows = [rejection["input_ids"]] * len(texts)
-        for row in kept:
-            rows[row] = tokenizer(texts[row], add_special_tokens=False, truncation=False)["input_ids"][:cap] + tail
+        encoded = _encode_documents(tokenizer, [texts[row] for row in kept])
+        for row, ids in zip(kept, encoded, strict=True):
+            rows[row] = ids[:cap] + tail
         input_ids = pa.array(rows, type=pa.list_(pa.int32()))
         mask = np.ones(len(input_ids.values), dtype=np.int8)
         rejected = np.ones(len(texts), dtype=bool)
