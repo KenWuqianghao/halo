@@ -42,7 +42,7 @@ It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 40
 
 ## What it builds on
 
-<!-- Not confirmed: the team lead fills this in. The same entries as builds_on. -->
+Nothing. The code is new work on top of Halo's `competition` branch at `base_commit`.
 
 ## Limits
 
