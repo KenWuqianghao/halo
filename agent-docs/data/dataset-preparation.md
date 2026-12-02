@@ -271,9 +271,10 @@ copies, plus the baked dataset for an S3 or Hub output. The directory is named a
 output first removes the copies a killed bake left there. Completion-only labels are stored at the integer
 width of `input_ids` (`int32`).
 
-A map's callable is pickled once per map, not per worker task (`_PickledOnceCallable`,
-`halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
-rows and 50 s as packed text.
+No worker task carries a map's callable in full (`_WorkerMapCallable`, `halo/data/pipeline/coordinated_map.py`). Under
+the `fork` start method, the Linux default, each worker inherits the callable and its task names it by cache key, so a
+captured tokenizer is never pickled. Under another start method the callable is pickled once per map. A 190-worker bake
+of `HuggingFaceH4/ultrachat_200k` took 69 s as chat rows and 50 s as packed text with one pickle per map.
 
 A raw-text bake tokenizes each batch of documents into Arrow columns, `int32` ids and an `int8` mask
 (`build_text_batch_processor`, `halo/data/pipeline/text_rows.py`). A tokenizer on transformers' stock fast encode path
