@@ -1,0 +1,118 @@
+2026-12-02 17:55:12,071 INFO Loading tokenizer from /__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d
+[INFO|configuration_utils.py:1035] 2026-12-02 17:55:12,073 >> loading configuration file /__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d/config.json
+[INFO|configuration_utils.py:1109] 2026-12-02 17:55:12,088 >> Model config Mistral3Config {
+  "architectures": [
+    "Mistral3ForConditionalGeneration"
+  ],
+  "dtype": "bfloat16",
+  "image_token_index": 10,
+  "model_type": "mistral3",
+  "multimodal_projector_bias": false,
+  "projector_hidden_act": "gelu",
+  "quantization_config": {
+    "activation_scheme": "static",
+    "dequantize": false,
+    "modules_to_not_convert": [
+      "model.vision_tower",
+      "model.multi_modal_projector",
+      "lm_head"
+    ],
+    "quant_method": "fp8",
+    "weight_block_size": null
+  },
+  "spatial_merge_size": 2,
+  "text_config": {
+    "attention_bias": false,
+    "attention_dropout": 0.0,
+    "bos_token_id": 1,
+    "eos_token_id": 2,
+    "first_k_dense_replace": 0,
+    "head_dim": 128,
+    "hidden_act": "silu",
+    "hidden_size": 4096,
+    "initializer_range": 0.02,
+    "intermediate_size": 12288,
+    "kv_lora_rank": 256,
+    "max_position_embeddings": 1048576,
+    "mlp_bias": false,
+    "model_type": "mistral4",
+    "moe_intermediate_size": 2048,
+    "n_group": 1,
+    "n_routed_experts": 128,
+    "n_shared_experts": 1,
+    "norm_topk_prob": true,
+    "num_attention_heads": 32,
+    "num_experts_per_tok": 4,
+    "num_hidden_layers": 36,
+    "num_key_value_heads": 32,
+    "output_router_logits": false,
+    "pad_token_id": 11,
+    "pretraining_tp": 1,
+    "q_lora_rank": 1024,
+    "qk_head_dim": 128,
+    "qk_nope_head_dim": 64,
+    "qk_rope_head_dim": 64,
+    "rms_norm_eps": 1e-06,
+    "rope_interleave": true,
+    "rope_parameters": {
+      "beta_fast": 32.0,
+      "beta_slow": 1.0,
+      "factor": 128.0,
+      "llama_4_scaling_beta": 0.1,
+      "mscale": 1.0,
+      "mscale_all_dim": 1.0,
+      "original_max_position_embeddings": 8192,
+      "partial_rotary_factor": 0.5,
+      "rope_theta": 10000.0,
+      "rope_type": "yarn",
+      "type": "yarn"
+    },
+    "routed_scaling_factor": 1.0,
+    "sliding_window": null,
+    "tie_word_embeddings": false,
+    "topk_group": 1,
+    "use_cache": true,
+    "v_head_dim": 128,
+    "vocab_size": 131072
+  },
+  "tie_word_embeddings": false,
+  "transformers_version": "5.24.1",
+  "vision_config": {
+    "attention_dropout": 0.0,
+    "head_dim": 64,
+    "hidden_act": "silu",
+    "hidden_size": 1024,
+    "image_size": 1540,
+    "initializer_range": 0.02,
+    "intermediate_size": 4096,
+    "model_type": "pixtral",
+    "num_attention_heads": 16,
+    "num_channels": 3,
+    "num_hidden_layers": 24,
+    "patch_size": 14,
+    "rope_parameters": {
+      "rope_theta": 10000.0,
+      "rope_type": "axial"
+    }
+  },
+  "vision_feature_layer": -1
+}
+
+2026-12-02 17:55:12,845 INFO Tokenizer vocab size: 131072
+2026-12-02 17:55:12,845 INFO Pad token: <pad>
+2026-12-02 17:55:12,846 INFO EOS token: </s>
+2026-12-02 17:55:12,847 INFO Loading dataset from /tmp/job-skz35r65/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-02 17:55:12,847 INFO Loading dataset from local file: /tmp/job-skz35r65/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 100000 examples [00:01, 92736.58 examples/s]Generating train split: 100000 examples [00:01, 92678.30 examples/s]
+2026-12-02 17:55:14,005 INFO   train: 100000 examples
+2026-12-02 17:55:14,005 INFO     columns: ['id', 'text']
+2026-12-02 17:55:14,006 INFO Tokenizing train split (100000 examples)...
+2026-12-02 17:55:14,007 WARNING Dataset-map cache fingerprint for build_text_batch_processor.<locals>.process_batch skips a value of type dict it cannot fingerprint — changes to that value will NOT invalidate the cache. If it affects the map output, thread it through cache_key_extras.
+2026-12-02 17:55:14,472 INFO [map operation (tokenizing train)] Main (rank 0)...
+tokenizing train (num_proc=16):   0%|          | 0/100000 [00:00<?, ? examples/s]tokenizing train (num_proc=16):   1%|          | 1000/100000 [00:02<03:47, 435.46 examples/s]tokenizing train (num_proc=16):   4%|▍         | 4000/100000 [00:02<00:45, 2095.60 examples/s]tokenizing train (num_proc=16):   7%|▋         | 7000/100000 [00:02<00:23, 3970.26 examples/s]tokenizing train (num_proc=16):   9%|▉         | 9000/100000 [00:02<00:16, 5402.08 examples/s]tokenizing train (num_proc=16):  13%|█▎        | 13000/100000 [00:02<00:09, 9340.40 examples/s]tokenizing train (num_proc=16):  16%|█▌        | 16000/100000 [00:03<00:08, 9426.00 examples/s]tokenizing train (num_proc=16):  18%|█▊        | 18000/100000 [00:03<00:10, 7610.42 examples/s]tokenizing train (num_proc=16):  20%|██        | 20000/100000 [00:03<00:08, 9009.21 examples/s]tokenizing train (num_proc=16):  22%|██▏       | 22000/100000 [00:03<00:07, 10571.68 examples/s]tokenizing train (num_proc=16):  24%|██▍       | 24000/100000 [00:03<00:06, 11390.19 examples/s]tokenizing train (num_proc=16):  28%|██▊       | 28000/100000 [00:04<00:04, 14956.92 examples/s]tokenizing train (num_proc=16):  31%|███       | 31000/100000 [00:04<00:05, 12275.05 examples/s]tokenizing train (num_proc=16):  33%|███▎      | 33000/100000 [00:04<00:05, 13153.41 examples/s]tokenizing train (num_proc=16):  35%|███▌      | 35000/100000 [00:04<00:06, 10778.65 examples/s]tokenizing train (num_proc=16):  40%|████      | 40000/100000 [00:05<00:04, 13652.46 examples/s]tokenizing train (num_proc=16):  42%|████▏     | 42000/100000 [00:05<00:04, 14083.58 examples/s]tokenizing train (num_proc=16):  44%|████▍     | 44000/100000 [00:05<00:04, 13326.05 examples/s]tokenizing train (num_proc=16):  46%|████▌     | 46000/100000 [00:05<00:04, 13109.95 examples/s]tokenizing train (num_proc=16):  48%|████▊     | 48000/100000 [00:05<00:03, 13469.68 examples/s]tokenizing train (num_proc=16):  50%|█████     | 50000/100000 [00:05<00:04, 11358.05 examples/s]tokenizing train (num_proc=16):  52%|█████▏    | 52000/100000 [00:06<00:03, 12198.90 examples/s]tokenizing train (num_proc=16):  56%|█████▌    | 56000/100000 [00:06<00:02, 16532.99 examples/s]tokenizing train (num_proc=16):  58%|█████▊    | 58000/100000 [00:06<00:03, 11003.84 examples/s]tokenizing train (num_proc=16):  60%|██████    | 60000/100000 [00:06<00:03, 11766.40 examples/s]tokenizing train (num_proc=16):  62%|██████▏   | 62000/100000 [00:06<00:03, 12215.72 examples/s]tokenizing train (num_proc=16):  64%|██████▍   | 64000/100000 [00:06<00:02, 13465.19 examples/s]tokenizing train (num_proc=16):  66%|██████▌   | 66000/100000 [00:07<00:02, 11857.78 examples/s]tokenizing train (num_proc=16):  68%|██████▊   | 68000/100000 [00:07<00:02, 10763.97 examples/s]tokenizing train (num_proc=16):  71%|███████   | 71000/100000 [00:07<00:02, 13920.50 examples/s]tokenizing train (num_proc=16):  73%|███████▎  | 73000/100000 [00:07<00:01, 14092.14 examples/s]tokenizing train (num_proc=16):  75%|███████▌  | 75000/100000 [00:07<00:01, 14098.64 examples/s]tokenizing train (num_proc=16):  78%|███████▊  | 78000/100000 [00:08<00:01, 12356.14 examples/s]tokenizing train (num_proc=16):  82%|████████▏ | 82250/100000 [00:08<00:01, 14685.88 examples/s]tokenizing train (num_proc=16):  84%|████████▍ | 84000/100000 [00:08<00:01, 10800.03 examples/s]tokenizing train (num_proc=16):  87%|████████▋ | 87000/100000 [00:08<00:01, 12078.53 examples/s]tokenizing train (num_proc=16):  89%|████████▉ | 89250/100000 [00:08<00:00, 13676.41 examples/s]tokenizing train (num_proc=16):  94%|█████████▎| 93500/100000 [00:09<00:00, 15773.77 examples/s]tokenizing train (num_proc=16):  95%|█████████▌| 95250/100000 [00:09<00:00, 16006.63 examples/s]tokenizing train (num_proc=16):  97%|█████████▋| 97250/100000 [00:09<00:00, 14160.93 examples/s]tokenizing train (num_proc=16): 100%|█████████▉| 99750/100000 [00:10<00:00, 5873.88 examples/s] tokenizing train (num_proc=16): 100%|██████████| 100000/100000 [00:10<00:00, 9134.64 examples/s]
+2026-12-02 17:55:25,813 INFO [map operation (tokenizing train)] Main (rank 0) completed
+2026-12-02 17:55:25,820 INFO [filter operation (filtering train)] Main (rank 0)...
+filtering train (num_proc=16):   0%|          | 0/100000 [00:00<?, ? examples/s]filtering train (num_proc=16):   1%|          | 1000/100000 [00:00<01:16, 1292.73 examples/s]filtering train (num_proc=16):  90%|████████▉ | 89500/100000 [00:00<00:00, 138943.74 examples/s]filtering train (num_proc=16): 100%|██████████| 100000/100000 [00:01<00:00, 93452.91 examples/s]
+2026-12-02 17:55:26,926 INFO [filter operation (filtering train)] Main (rank 0) completed
+2026-12-02 17:55:26,930 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
+[preparation] RESULT {"tokens_per_second": 8095636.228953573, "content_sha256": "2302182d59ddcbff38381957cfbe464e72e473f94ac58835da16a0c783154a82", "workers": 16}
