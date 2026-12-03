@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
+from datasets import Dataset
 from transformers import PreTrainedTokenizer, TokenizersBackend
 from transformers.tokenization_utils_base import TruncationStrategy
 from transformers.utils import PaddingStrategy
@@ -23,7 +25,10 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.log import info_logger
 from halo.models.introspection.context_window import is_bounded_length
+
+logger = info_logger(__name__)
 
 _TEXT_RENDER_KNOBS = (
     "conversation_field",
@@ -156,12 +161,14 @@ def build_chat_row_processor(
     return process_row
 
 
-def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
-    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them. A tokenizer on
-    the stock fast encode path encodes the batch in one backend call that skips the character offsets; any other (a
-    model's own ``_encode_plus``, the gigatoken proxy, a slow tokenizer) encodes text by text."""
-    if getattr(type(tokenizer), "_encode_plus", None) is not TokenizersBackend._encode_plus:
-        return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+def _is_stock_fast_encode(tokenizer: PreTrainedTokenizer) -> bool:
+    """``tokenizer`` runs the stock fast ``_encode_plus``: no model override, no gigatoken proxy, no slow tokenizer."""
+    return getattr(type(tokenizer), "_encode_plus", None) is TokenizersBackend._encode_plus
+
+
+def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them, from one backend
+    call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts."""
     # The backend state the stock path sets before it encodes.
     tokenizer.set_truncation_and_padding(
         padding_strategy=PaddingStrategy.DO_NOT_PAD,
@@ -176,6 +183,20 @@ def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[
     return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
 
 
+def _encode_each(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids from its own ``tokenizer(text, add_special_tokens=False, truncation=False)`` call."""
+    return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+
+
+def count_text_characters(dataset: Dataset, text_field: str) -> np.ndarray:
+    """Each row's ``text_field`` length in characters, 0 for a null or a non-string column: the work a raw-text row
+    costs to tokenize."""
+    column = dataset.select_columns([text_field]).with_format("arrow")[:].column(text_field)
+    if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
+        return np.zeros(len(column), dtype=np.int64)
+    return pc.fill_null(pc.utf8_length(column), 0).to_numpy().astype(np.int64)
+
+
 def build_text_batch_processor(
     tokenizer: PreTrainedTokenizer,
     max_length: int,
@@ -184,28 +205,30 @@ def build_text_batch_processor(
     truncate: bool = True,
 ) -> Callable[[pa.Table], pa.Table]:
     """Batch map over Arrow for raw-text (pretraining) documents: each document's ids with a trailing EOS, so packing
-    keeps boundaries, and an all-ones mask; an empty or non-string text becomes the typed rejection row. The ids are
-    ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
+    keeps boundaries, and an all-ones mask. A document the rejected-row filter would drop (an empty or non-string text,
+    or no ids at all) is left out, so the output can hold fewer rows than the input and needs no filter pass. The ids
+    are ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
+    if _is_stock_fast_encode(tokenizer):
+        encode = _encode_in_one_call
+        logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
+    else:
+        encode = _encode_each
+        logger.info(
+            "Raw-text tokenization: %s does not run the stock fast _encode_plus, so each document takes its own "
+            "tokenizer call (slower, same ids)",
+            type(tokenizer).__name__,
+        )
     eos_id = tokenizer.eos_token_id
     tail = [eos_id] if append_eos and eos_id is not None else []
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
     cap = max_length - len(tail) if truncate else None
-    rejection = build_rejection_row()
 
     def process_batch(batch: pa.Table) -> pa.Table:
-        texts = batch.column(text_field).to_pylist()
-        kept = [row for row, text in enumerate(texts) if isinstance(text, str) and text]
-        rows = [rejection["input_ids"]] * len(texts)
-        encoded = _encode_documents(tokenizer, [texts[row] for row in kept])
-        for row, ids in zip(kept, encoded, strict=True):
-            rows[row] = ids[:cap] + tail
+        texts = [text for text in batch.column(text_field).to_pylist() if isinstance(text, str) and text]
+        rows = [kept for ids in encode(tokenizer, texts) if (kept := ids[:cap] + tail)]
         input_ids = pa.array(rows, type=pa.list_(pa.int32()))
-        mask = np.ones(len(input_ids.values), dtype=np.int8)
-        rejected = np.ones(len(texts), dtype=bool)
-        rejected[kept] = False
-        mask[input_ids.offsets.to_numpy()[:-1][rejected]] = rejection["attention_mask"][0]
-        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(mask))
+        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(np.ones(len(input_ids.values), np.int8)))
         return pa.table({"input_ids": input_ids, "attention_mask": attention_mask})
 
     return process_batch
