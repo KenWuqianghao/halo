@@ -312,28 +312,6 @@ def _with_format_of(result: Dataset | DatasetDict, source: Dataset | DatasetDict
     )
 
 
-def coordinated_arrow_map(
-    dataset: Dataset | DatasetDict,
-    batch_fn: Callable,
-    desc: str | None = None,
-    num_proc: int = DATASET_NUM_PROC,
-    cache_key_extras: dict | None = None,
-    **map_kwargs,
-) -> Dataset | DatasetDict:
-    """COLLECTIVE: a batched :func:`coordinated_map` whose ``batch_fn`` takes and returns a ``pyarrow.Table``, so no
-    value becomes a Python object on the way. The result keeps ``dataset``'s format."""
-    mapped = coordinated_map(
-        dataset.with_format("arrow"),
-        batch_fn,
-        desc=desc,
-        num_proc=num_proc,
-        cache_key_extras=cache_key_extras,
-        batched=True,
-        **map_kwargs,
-    )
-    return _with_format_of(mapped, dataset)
-
-
 def _map_row_run(run: pa.Table, rows: Dataset, batch_fn: Callable[[pa.Table], pa.Table]) -> pa.Table:
     """``batch_fn`` over the rows from the one run's ``start`` to its ``stop``."""
     return batch_fn(rows[run.column("start")[0].as_py() : run.column("stop")[0].as_py()])
@@ -361,9 +339,10 @@ def coordinated_balanced_arrow_map(
     desc: str,
     num_proc: int = DATASET_NUM_PROC,
 ) -> Dataset:
-    """COLLECTIVE: :func:`coordinated_arrow_map` of a ``batch_fn`` that maps each row on its own and returns only its
-    own columns, with the work split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by
-    row count, so no worker holds the costliest rows alone. The rows keep their order."""
+    """COLLECTIVE: a batched :func:`coordinated_map` whose ``batch_fn`` takes and returns a ``pyarrow.Table``, so no
+    value becomes a Python object on the way. ``batch_fn`` maps each row on its own and returns only its own columns.
+    The work is split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by row count, so
+    no worker holds the costliest rows alone. The rows keep their order, and the result keeps ``dataset``'s format."""
     cache_file_name = map_cache_file_name("map", batch_fn, dataset, desc, {}, cache_key_extras={"runs": "balanced"})
     bounds = balance_row_runs(weights, num_proc if _maps_in_workers(num_proc) else 1, _PACK_BATCH_ROWS)
     runs = Dataset.from_dict({"start": bounds[:-1].tolist(), "stop": bounds[1:].tolist()})
