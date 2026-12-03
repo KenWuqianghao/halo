@@ -228,9 +228,10 @@ def test_pack_bfd_matches_trl_across_edges_and_offsets(overflow: str, elem_type:
 
     # Chunked table across multiple batches + seq_length == 1 boundary.
     chunked = pa.concat_tables([base_tbl.slice(0, 4), base_tbl.slice(4, 4)])
-    assert pack_bfd(chunked, seq_length=1, on_seq_length_overflow=overflow).to_pylist() == _pack_bfd(
-        chunked, seq_length=1, on_seq_length_overflow=overflow
-    ).to_pylist()
+    assert (
+        pack_bfd(chunked, seq_length=1, on_seq_length_overflow=overflow).to_pylist()
+        == _pack_bfd(chunked, seq_length=1, on_seq_length_overflow=overflow).to_pylist()
+    )
 
 
 @pytest.mark.parametrize("overflow", ["truncate", "split"])
@@ -252,14 +253,16 @@ def test_pack_bfd_large_list_and_empty_inputs(overflow: str) -> None:
 def test_pack_bfd_fallback_and_validation_errors() -> None:
     """Nullable or non-numeric columns fall back to TRL; bad args or columns fail loud."""
     nullable = pa.table({"input_ids": pa.array([[1, 2], None, [3, None]], type=pa.list_(pa.int32()))})
-    assert pack_bfd(nullable, seq_length=4, on_seq_length_overflow="truncate").to_pylist() == _pack_bfd(
-        nullable, seq_length=4, on_seq_length_overflow="truncate"
-    ).to_pylist()
+    assert (
+        pack_bfd(nullable, seq_length=4, on_seq_length_overflow="truncate").to_pylist()
+        == _pack_bfd(nullable, seq_length=4, on_seq_length_overflow="truncate").to_pylist()
+    )
 
     str_tbl = pa.table({"input_ids": pa.array([["a", "b"], ["c"]], type=pa.list_(pa.string()))})
-    assert pack_bfd(str_tbl, seq_length=2, on_seq_length_overflow="split").to_pylist() == _pack_bfd(
-        str_tbl, seq_length=2, on_seq_length_overflow="split"
-    ).to_pylist()
+    assert (
+        pack_bfd(str_tbl, seq_length=2, on_seq_length_overflow="split").to_pylist()
+        == _pack_bfd(str_tbl, seq_length=2, on_seq_length_overflow="split").to_pylist()
+    )
 
     valid = pa.table({"input_ids": pa.array([[1, 2]], type=pa.list_(pa.int32()))})
     with pytest.raises(ValueError, match="on_seq_length_overflow"):
@@ -272,7 +275,12 @@ def test_pack_bfd_fallback_and_validation_errors() -> None:
         pack_bfd(pa.table({"input_ids": pa.array([1, 2])}), seq_length=4)
     with pytest.raises(ValueError, match="same length"):
         pack_bfd(
-            pa.table({"input_ids": pa.array([[1, 2]], pa.list_(pa.int32())), "labels": pa.array([[1]], pa.list_(pa.int32()))}),
+            pa.table(
+                {
+                    "input_ids": pa.array([[1, 2]], pa.list_(pa.int32())),
+                    "labels": pa.array([[1]], pa.list_(pa.int32())),
+                }
+            ),
             seq_length=4,
         )
 
