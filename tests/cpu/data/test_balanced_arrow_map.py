@@ -59,7 +59,9 @@ def test_balance_row_runs_handles_empty_weights_and_rejects_invalid_args():
 @pytest.mark.parametrize("num_proc", [1, 4])
 def test_empty_dataset_keeps_output_schema_at_any_worker_count(num_proc):
     empty = Dataset.from_dict({"x": [1, 2]}).select([])
-    mapped = coordinated_balanced_arrow_map(empty, _doubled, np.array([], dtype=np.int64), desc="empty", num_proc=num_proc)
+    mapped = coordinated_balanced_arrow_map(
+        empty, _doubled, np.array([], dtype=np.int64), desc="empty", num_proc=num_proc
+    )
     assert len(mapped) == 0
     assert mapped.column_names == ["y"]
 
@@ -67,7 +69,9 @@ def test_empty_dataset_keeps_output_schema_at_any_worker_count(num_proc):
 def test_text_tokenization_on_empty_dataset_returns_empty_with_schema():
     tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     empty_text = Dataset.from_dict({"text": ["hello"]}).select([])
-    config = PreprocessingConfig(model_name_or_path=QWEN3_0_6B, mode="text", text_field="text", max_length=64, num_proc=4)
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B, mode="text", text_field="text", max_length=64, num_proc=4
+    )
     tokenized = tokenize_dataset(empty_text, tokenizer, config, "train")
     assert len(tokenized) == 0
     assert tokenized.column_names == ["input_ids", "attention_mask"]
