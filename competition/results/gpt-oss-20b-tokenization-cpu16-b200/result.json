@@ -27,9 +27,9 @@
  ],
  "warm_up": "run",
  "base_commit": "e4048dd7cbbfbc71dacf58281fa0f9063675af9f",
- "head_commit": "1bfb8ef60d6a0b8119c1df9518d931d092cdc41a",
+ "head_commit": "2ede56a9f8b08ce12501d91affa71ecce355440e",
  "head": {
-  "commit": "1bfb8ef60d6a0b8119c1df9518d931d092cdc41a",
+  "commit": "2ede56a9f8b08ce12501d91affa71ecce355440e",
   "modified": false,
   "changes_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  },
@@ -140,49 +140,49 @@
    "fit_problems": [],
    "base_fits": true,
    "head_fits": true,
-   "base_rate": 4423056.302832288,
+   "base_rate": 5680383.756913614,
    "base_repeats": [
-    4423056.302832288,
-    4464155.8242088985,
-    4131611.440986852
+    5674227.960384056,
+    5680985.915588299,
+    5680383.756913614
    ],
    "base_launches": [
     {
-     "tokens_per_second": 4423056.302832288,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/base-1"
+     "tokens_per_second": 5674227.960384056,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/base-1"
     },
     {
-     "tokens_per_second": 4464155.8242088985,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/base-2"
+     "tokens_per_second": 5680985.915588299,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/base-2"
     },
     {
-     "tokens_per_second": 4131611.440986852,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/base-3"
+     "tokens_per_second": 5680383.756913614,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/base-3"
     }
    ],
-   "head_rate": 6556674.41217817,
+   "head_rate": 13717229.974029824,
    "head_repeats": [
-    7223794.005239944,
-    6556674.41217817,
-    6493920.241697052
+    13717229.974029824,
+    13571938.2663408,
+    14149623.04529297
    ],
    "head_launches": [
     {
-     "tokens_per_second": 7223794.005239944,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/head-1"
+     "tokens_per_second": 13717229.974029824,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/head-1"
     },
     {
-     "tokens_per_second": 6556674.41217817,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/head-2"
+     "tokens_per_second": 13571938.2663408,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/head-2"
     },
     {
-     "tokens_per_second": 6493920.241697052,
-     "dir": "/tmp/job-vspfuci4/out/tok-gpt-oss-20b/sample/head-3"
+     "tokens_per_second": 14149623.04529297,
+     "dir": "/tmp/job-kvmmallg/out/grok-tok-b200/sample/head-3"
     }
    ],
-   "noise_margin": 0.1509264511025592,
+   "noise_margin": 0.023351213729844954,
    "within_noise": false,
-   "speedup": 1.4823854735874893,
+   "speedup": 2.414842123533386,
    "checks": {
     "inputs": {
      "pass": true,
@@ -222,14 +222,14 @@
   }
  ],
  "verdict": {
-  "gain": 1.4823854735874893,
+  "gain": 2.414842123533386,
   "points_measured": 1,
   "points_outside_noise": 1,
   "points_fit_on_head_only": [],
   "failed": [],
   "pass": true
  },
- "wall_seconds": 332.1,
- "launch_seconds": 325.9,
+ "wall_seconds": 240.7,
+ "launch_seconds": 235.3,
  "launches": 8
 }

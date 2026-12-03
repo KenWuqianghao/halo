@@ -1,10 +1,10 @@
 {
  "mode": "tokenization",
- "tokenize_s": 22.552,
- "load_s": 1.83,
+ "tokenize_s": 17.721,
+ "load_s": 0.986,
  "tokenized_rows": 100000,
  "total_tokens": 100674116,
- "tokens_per_second": 4464155.8242088985,
+ "tokens_per_second": 5680985.915588299,
  "content_sha256": "ea1f4b362cba9fb02f5bdd1b1b4f13241bd0a8a33cf168711b65f74480ceb70c",
  "batch_digests": {
   "0": [
@@ -407,7 +407,7 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/tmp/job-vspfuci4/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/tmp/job-kvmmallg/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
@@ -447,7 +447,7 @@
   "RAYON_NUM_THREADS": null,
   "OMP_NUM_THREADS": "17"
  },
- "tokenizer": "/__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee",
+ "tokenizer": "/__modal/volumes/vo-UZsroU9rmb12e4PC2G1bkM/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee",
  "tokenizer_sha256": "5d166cf76a735006c818d9bbd4e4052ec03011c243969a1b6d6697685bc77b70",
  "tokenizer_backend": "hf",
  "max_length": 4096,
@@ -463,5 +463,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "fdf20bc64d39cbe1ccb0345b7be84542a7f611742076060b0e3c3cab4d92deff"
+ "config_sha256": "083f66d0119eb18f94ec333b48b87d74d7b097cffbddcb7063a3ac0f57593dc8"
 }
