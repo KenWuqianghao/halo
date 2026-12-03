@@ -22,14 +22,14 @@ from halo.distributed.expert_parallel.deepep.capacity import bump_forward_genera
 from halo.distributed.tensor_parallel.hf_plan import plan_shards_param
 from halo.distributed.tensor_parallel.local_linears import runs_local_forward
 from halo.model_loading.tokenizer_setup import resolve_tokenizer
-from halo.models.attention.selection import effective_attn_implementation
+from halo.models.attention.selection import effective_attn_implementation, is_flash_attn_implementation
 from halo.models.forward_capture import capturing_forward_outputs
 from halo.models.introspection.modality import config_declares_multimodality
 from halo.models.introspection.module_tree import embedding_module, find_module_path, hidden_state_backbone
 from halo.models.introspection.unwrapping import base_transformers_model
 from halo.models.moe.balancing import iter_balancing_routers
 from halo.models.moe.family_specs import attention_reads_row_positions
-from halo.models.segment_markers import segment_markers_for
+from halo.models.segment_markers import SegmentMarkers, segment_markers_for
 from halo.runtime.collectives import barrier
 from halo.runtime.consensus import rank_consensus
 from halo.runtime.ranks import is_global_main_process
@@ -126,7 +126,16 @@ def dense_row_spans(
     return host_row_spans(table)
 
 
-def _completion_window(parts: Sequence[torch.Tensor], width: int) -> torch.Tensor:
+def packed_segment_markers(model_config) -> SegmentMarkers:
+    """Include ``cu_seq_lens`` on flash backends so packed forwards pass varlen bounds once instead of deriving them
+    from ``position_ids`` (a host sync) in every attention layer."""
+    markers = segment_markers_for(model_config)
+    if not markers.cu_seq_lens and is_flash_attn_implementation(effective_attn_implementation(model_config)):
+        return SegmentMarkers(seq_idx=markers.seq_idx, cu_seq_lens=True)
+    return markers
+
+
+def completion_window(parts: Sequence[torch.Tensor], width: int) -> torch.Tensor:
     return torch.stack([F.pad(part, (0, 0) * (part.dim() - 1) + (0, width - part.size(0))) for part in parts])
 
 
@@ -380,9 +389,9 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
             row_targets = torch.cat([row_ids[:width] for row_ids, width in zip(targets, widths, strict=True)])
             inputs = head.head_inputs(hidden)
             logps, entropies = head.logprobs(inputs, row_targets, self.temperature, compute_entropy)
-            all_logps.append(_completion_window(logps.split(widths), logits_to_keep))
+            all_logps.append(completion_window(logps.split(widths), logits_to_keep))
             all_entropies.append(
-                _completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None
+                completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None
             )
             if term is not None:
                 term_values.append(_completion_term_rows(term, head, inputs, rows, widths))
@@ -398,14 +407,14 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
             raise RuntimeError("Packed micro-batches score no completion term for a loss that needs one.")
         spans, n_comps = self._row_spans_for(attention_mask, logits_to_keep)
         widths = [max(n_comp, 1) for n_comp in n_comps]
-        rows = build_packed_rows(input_ids, spans, widths, segment_markers_for(unwrapped_model.config))
+        rows = build_packed_rows(input_ids, spans, widths, packed_segment_markers(unwrapped_model.config))
         hidden = self._packed_hidden_state(unwrapped_model, rows)
         completion_ids = self._scored_targets(input_ids[:, -logits_to_keep:], slice(None))
         targets = torch.cat([row_ids[:width] for row_ids, width in zip(completion_ids, widths, strict=True)])
         logps, entropies = head.logprobs(head.head_inputs(hidden), targets, self.temperature, compute_entropy)
         return (
-            _completion_window(logps.split(widths), logits_to_keep),
-            _completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None,
+            completion_window(logps.split(widths), logits_to_keep),
+            completion_window(entropies.split(widths), logits_to_keep) if compute_entropy else None,
         )
 
     def _packed_hidden_state(self, unwrapped_model, rows):
@@ -473,7 +482,7 @@ class LogprobScoringMixin(HiddenStateForwardMixin):
         """``[B, logits_to_keep, H]``: each row trimmed and forwarded alone, then right-padded into the completion
         window."""
         hidden, widths = self._dense_last_hidden_state(unwrapped_model, input_ids, attention_mask, logits_to_keep)
-        return _completion_window(hidden.split(widths), logits_to_keep)
+        return completion_window(hidden.split(widths), logits_to_keep)
 
     def _cp_chunked_logps_impl(self, unwrapped_model, input_ids, attention_mask, labels):
         if labels.shape != input_ids.shape:
