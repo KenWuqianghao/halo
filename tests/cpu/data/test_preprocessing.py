@@ -804,8 +804,7 @@ def test_text_mode_falls_back_when_tokenizer_overrides_call_or_instance_methods(
     tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     texts = ["hello world", "second document"] * 4
     expected = [
-        tokenizer("PREFIX " + text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id]
-        for text in texts
+        tokenizer("PREFIX " + text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts
     ]
 
     class CustomCallTokenizer(type(tokenizer)):
@@ -825,8 +824,7 @@ def test_text_mode_falls_back_when_tokenizer_overrides_call_or_instance_methods(
     caplog.clear()
     stock_tokenizer = load_cached_tokenizer(QWEN3_0_6B)
     stock_expected = [
-        stock_tokenizer(text, add_special_tokens=False)["input_ids"] + [stock_tokenizer.eos_token_id]
-        for text in texts
+        stock_tokenizer(text, add_special_tokens=False)["input_ids"] + [stock_tokenizer.eos_token_id] for text in texts
     ]
     called = []
     orig_set = stock_tokenizer.set_truncation_and_padding
