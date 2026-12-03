@@ -16,6 +16,7 @@ from halo.distributed.expert_parallel.parallelize import ep_claimed_blocks
 from halo.distributed.parallelism_config import ParallelismConfig
 from halo.hardware import current_device
 from halo.kernels.lowp.frozen_bank import warm_fused_dequant_kernels
+from halo.kernels.mamba_scan import warm_mamba_scan_kernels
 from halo.model_loading.checkpoint_coverage import from_pretrained_verified
 from halo.model_loading.dtype import cast_parameters_to_run_dtype, normalize_model_init_dtype
 from halo.model_loading.finalization import finalize_loaded_model
@@ -202,6 +203,7 @@ def warm_attention_kernels(model: PreTrainedModel, *, dtype: torch.dtype) -> Non
         partial(warm_flex_sliding_kernels, model, dtype=dtype),
         partial(warm_inkling2_relative_flex_kernels, model, dtype=dtype),
         partial(warm_masked_matmul_kernels, model, dtype=dtype),
+        partial(warm_mamba_scan_kernels, model, dtype=dtype),
         partial(_warm_frozen_bank_kernels, model),
     )
 
