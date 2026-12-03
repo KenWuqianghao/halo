@@ -10,10 +10,12 @@ import tempfile
 from typing import get_args
 
 import numpy as np
+import pyarrow as pa
 import pytest
 from datasets import Dataset
-from trl.data_utils import pack_dataset
+from trl.data_utils import _pack_bfd, pack_dataset
 
+from halo.data.pipeline.bfd_pack import pack_bfd
 from halo.data.pipeline.coordinated_map import _TRL_PACKERS, coordinated_pack
 from halo.data.pipeline.map_cache_key import _RENDER_LIBRARY_VERSIONS, rank_stable_dataset_id, stamp_cache_key
 from halo.data.preprocessed.metadata import _PackingStrategy
@@ -195,6 +197,96 @@ def test_the_pack_runs_exactly_the_strategies_a_bake_accepts():
 def test_an_unknown_strategy_is_refused_by_name(documents):
     with pytest.raises(ValueError, match="best_fit"):
         coordinated_pack(documents, _SEQ_LENGTH, "best_fit")
+
+
+@pytest.mark.parametrize("overflow", ["truncate", "split"])
+@pytest.mark.parametrize("elem_type", [pa.int32(), pa.int64()])
+def test_pack_bfd_matches_trl_across_edges_and_offsets(overflow: str, elem_type: pa.DataType) -> None:
+    """Fast BFD matches TRL bit-for-bit across overflows, ties, exact seq_length, slices and value offsets."""
+    seq_length = 4
+    rows_ids = [[], [3, 3, 3], [5, 5, 5], [4, 5, 6, 7], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], [8], [9, 10], []]
+    rows_lbl = [[-1 if v == 4 else v for v in r] for r in rows_ids]
+    base_tbl = pa.table(
+        {
+            "input_ids": pa.array(rows_ids, type=pa.list_(elem_type)),
+            "labels": pa.array(rows_lbl, type=pa.list_(elem_type)),
+        }
+    )
+    fast = pack_bfd(base_tbl, seq_length=seq_length, on_seq_length_overflow=overflow)
+    ref = _pack_bfd(base_tbl, seq_length=seq_length, on_seq_length_overflow=overflow)
+    assert fast.schema.equals(ref.schema), f"{fast.schema} vs {ref.schema}"
+    assert fast.to_pylist() == ref.to_pylist()
+
+    # Non-zero col.offset and non-zero col.values.offset.
+    sliced_vals = pa.array([99, 98, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], type=elem_type).slice(2)
+    off_arr = pa.ListArray.from_arrays([0, 2, 2, 9, 12], sliced_vals).slice(1, 3)
+    sliced_tbl = pa.table({"input_ids": off_arr, "labels": off_arr})
+    fast_sl = pack_bfd(sliced_tbl, seq_length=seq_length, on_seq_length_overflow=overflow)
+    ref_sl = _pack_bfd(sliced_tbl, seq_length=seq_length, on_seq_length_overflow=overflow)
+    assert fast_sl.schema.equals(ref_sl.schema)
+    assert fast_sl.to_pylist() == ref_sl.to_pylist()
+
+    # Chunked table across multiple batches + seq_length == 1 boundary.
+    chunked = pa.concat_tables([base_tbl.slice(0, 4), base_tbl.slice(4, 4)])
+    assert pack_bfd(chunked, seq_length=1, on_seq_length_overflow=overflow).to_pylist() == _pack_bfd(
+        chunked, seq_length=1, on_seq_length_overflow=overflow
+    ).to_pylist()
+
+
+@pytest.mark.parametrize("overflow", ["truncate", "split"])
+def test_pack_bfd_large_list_and_empty_inputs(overflow: str) -> None:
+    """``large_list`` emits ``list<int64>`` seq_lengths like TRL; empty/all-empty tables keep the packed schema."""
+    ll_tbl = pa.table({"input_ids": pa.array([[1, 2, 3], [4, 5, 6, 7, 8], [9]], type=pa.large_list(pa.int32()))})
+    fast_ll = pack_bfd(ll_tbl, seq_length=4, on_seq_length_overflow=overflow)
+    ref_ll = _pack_bfd(ll_tbl, seq_length=4, on_seq_length_overflow=overflow)
+    assert fast_ll.schema.field("seq_lengths").type == pa.list_(pa.int64())
+    assert fast_ll.schema.equals(ref_ll.schema)
+    assert fast_ll.to_pylist() == ref_ll.to_pylist()
+
+    for empty in (ll_tbl.slice(0, 0), pa.table({"input_ids": pa.array([[], []], type=pa.large_list(pa.int32()))})):
+        out = pack_bfd(empty, seq_length=4, on_seq_length_overflow=overflow)
+        assert out.num_rows == 0
+        assert out.schema.equals(fast_ll.schema)
+
+
+def test_pack_bfd_fallback_and_validation_errors() -> None:
+    """Nullable or non-numeric columns fall back to TRL; bad args or columns fail loud."""
+    nullable = pa.table({"input_ids": pa.array([[1, 2], None, [3, None]], type=pa.list_(pa.int32()))})
+    assert pack_bfd(nullable, seq_length=4, on_seq_length_overflow="truncate").to_pylist() == _pack_bfd(
+        nullable, seq_length=4, on_seq_length_overflow="truncate"
+    ).to_pylist()
+
+    str_tbl = pa.table({"input_ids": pa.array([["a", "b"], ["c"]], type=pa.list_(pa.string()))})
+    assert pack_bfd(str_tbl, seq_length=2, on_seq_length_overflow="split").to_pylist() == _pack_bfd(
+        str_tbl, seq_length=2, on_seq_length_overflow="split"
+    ).to_pylist()
+
+    valid = pa.table({"input_ids": pa.array([[1, 2]], type=pa.list_(pa.int32()))})
+    with pytest.raises(ValueError, match="on_seq_length_overflow"):
+        pack_bfd(valid, seq_length=4, on_seq_length_overflow="drop")
+    with pytest.raises(ValueError, match="seq_length"):
+        pack_bfd(valid, seq_length=0)
+    with pytest.raises(ValueError, match="at least one column"):
+        pack_bfd(pa.table({}), seq_length=4)
+    with pytest.raises(TypeError, match="lists of lists"):
+        pack_bfd(pa.table({"input_ids": pa.array([1, 2])}), seq_length=4)
+    with pytest.raises(ValueError, match="same length"):
+        pack_bfd(
+            pa.table({"input_ids": pa.array([[1, 2]], pa.list_(pa.int32())), "labels": pa.array([[1]], pa.list_(pa.int32()))}),
+            seq_length=4,
+        )
+
+
+def test_coordinated_pack_preserves_selected_indices(documents, tmp_path, monkeypatch) -> None:
+    """A ``Dataset.select`` holds an ``_indices`` mapping that direct table slicing must never bypass."""
+    monkeypatch.setenv("HF_DATASETS_CACHE", str(tmp_path / "cache-selected"))
+    selected = documents.select(list(range(0, len(documents), 3)))
+    assert selected._indices is not None
+    packed = coordinated_pack(selected, _SEQ_LENGTH, "bfd_split", num_proc=2)
+    ref = pack_dataset(selected, _SEQ_LENGTH, "bfd_split", map_kwargs={"keep_in_memory": True}).remove_columns(
+        "attention_mask"
+    )
+    assert _rows(packed) == _rows(ref)
 
 
 if __name__ == "__main__":
