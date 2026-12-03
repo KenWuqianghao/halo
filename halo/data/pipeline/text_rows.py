@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
+from datasets import Dataset
 from transformers import PreTrainedTokenizer, TokenizersBackend
 from transformers.tokenization_utils_base import TruncationStrategy
 from transformers.utils import PaddingStrategy
@@ -184,6 +186,15 @@ def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> lis
 def _encode_each(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
     """Each text's ids from its own ``tokenizer(text, add_special_tokens=False, truncation=False)`` call."""
     return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+
+
+def count_text_characters(dataset: Dataset, text_field: str) -> np.ndarray:
+    """Each row's ``text_field`` length in characters, 0 for a null or a non-string column: the work a raw-text row
+    costs to tokenize."""
+    column = dataset.select_columns([text_field]).with_format("arrow")[:].column(text_field)
+    if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
+        return np.zeros(len(column), dtype=np.int64)
+    return pc.fill_null(pc.utf8_length(column), 0).to_numpy().astype(np.int64)
 
 
 def build_text_batch_processor(

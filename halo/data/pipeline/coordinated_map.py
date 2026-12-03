@@ -334,6 +334,62 @@ def coordinated_arrow_map(
     return _with_format_of(mapped, dataset)
 
 
+def _map_row_run(run: pa.Table, rows: Dataset, batch_fn: Callable[[pa.Table], pa.Table]) -> pa.Table:
+    """``batch_fn`` over the rows from the one run's ``start`` to its ``stop``."""
+    return batch_fn(rows[run.column("start")[0].as_py() : run.column("stop")[0].as_py()])
+
+
+def balance_row_runs(weights: np.ndarray, workers: int, run_rows: int) -> np.ndarray:
+    """Bounds of contiguous runs of at most ``run_rows`` rows, the same count for each of ``workers`` workers, so the
+    contiguous share of runs ``datasets`` gives each worker holds about an equal part of the total weight. Each row
+    weighs its ``weights`` entry plus one."""
+    ends = np.cumsum(np.asarray(weights, dtype=np.float64) + 1)
+    cuts = np.searchsorted(ends, ends[-1] * np.arange(1, workers) / workers) + 1
+    shares = np.concatenate(([0], np.minimum(cuts, len(ends)), [len(ends)]))
+    pieces = max(1, -(-int(np.diff(shares).max()) // run_rows))
+    starts = [
+        np.linspace(first, last, pieces + 1).round().astype(np.int64)[:-1]
+        for first, last in zip(shares[:-1], shares[1:], strict=True)
+    ]
+    return np.concatenate([*starts, [len(ends)]])
+
+
+def coordinated_balanced_arrow_map(
+    dataset: Dataset,
+    batch_fn: Callable[[pa.Table], pa.Table],
+    weights: np.ndarray,
+    desc: str,
+    num_proc: int = DATASET_NUM_PROC,
+) -> Dataset:
+    """COLLECTIVE: :func:`coordinated_arrow_map` of a ``batch_fn`` that maps each row on its own and returns only its
+    own columns, with the work split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by
+    row count, so no worker holds the costliest rows alone. The rows keep their order."""
+    cache_file_name = map_cache_file_name("map", batch_fn, dataset, desc, {}, cache_key_extras={"runs": "balanced"})
+    bounds = balance_row_runs(weights, num_proc if _maps_in_workers(num_proc) else 1, _PACK_BATCH_ROWS)
+    runs = Dataset.from_dict({"start": bounds[:-1].tolist(), "stop": bounds[1:].tolist()})
+    run_fn = functools.partial(_map_row_run, rows=dataset.with_format("arrow"), batch_fn=batch_fn)
+    shipped = (
+        _worker_map_callable(run_fn, None, cache_file_name)
+        if _maps_in_workers(num_proc)
+        else contextlib.nullcontext(run_fn)
+    )
+    with shipped as worker_fn:
+
+        def map_runs(**operation_kwargs) -> Dataset:
+            return runs.with_format("arrow").map(
+                worker_fn, batched=True, batch_size=1, remove_columns=["start", "stop"], desc=desc, **operation_kwargs
+            )
+
+        mapped = coordinated_dataset_operation(
+            map_runs,
+            dataset=dataset,
+            operation_name=f"map operation ({desc})",
+            num_proc=num_proc,
+            cache_file_name=cache_file_name,
+        )
+    return _with_format_of(mapped, dataset)
+
+
 def coordinated_drop_rejected_rows(
     dataset: Dataset | DatasetDict,
     filter_field: str = "input_ids",
