@@ -38,6 +38,9 @@ _TEXT_RENDER_KNOBS = (
     *TEMPLATE_COLUMN_KNOBS,
 )
 
+# Strided vocabulary entries checked before materializing the full vocab dict, so conflicting BPEs reject in <1 ms.
+_IGNORE_MERGES_PRECHECK_SAMPLES = 256
+
 
 def text_render_kwargs(args) -> dict[str, Any]:
     """One dict for a text renderer and its map-cache key, so the key cannot miss a knob the render reads."""
@@ -166,7 +169,50 @@ def _is_stock_fast_encode(tokenizer: PreTrainedTokenizer) -> bool:
     return getattr(type(tokenizer), "_encode_plus", None) is TokenizersBackend._encode_plus
 
 
-def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+def can_ignore_bpe_merges(tokenizer: PreTrainedTokenizer) -> bool:
+    """Whether enabling ``backend_tokenizer.model.ignore_merges`` is proven to emit the exact same token IDs on every
+    input. Exhaustively checks ``model.tokenize(word) == [tid]`` over the base BPE vocabulary; returns ``False`` when
+    ``ignore_merges`` is already on, the model is not a deterministic affix-free BPE, or any vocab entry conflicts."""
+    backend = getattr(tokenizer, "backend_tokenizer", None)
+    model = getattr(backend, "model", None)
+    if model is None or getattr(model, "ignore_merges", None) is not False:
+        return False
+    if getattr(model, "dropout", None) is not None:
+        return False
+    if getattr(model, "continuing_subword_prefix", None) or getattr(model, "end_of_word_suffix", None):
+        return False
+    tokenize = getattr(model, "tokenize", None)
+    get_vocab = getattr(backend, "get_vocab", None)
+    if not callable(tokenize) or not callable(get_vocab):
+        return False
+
+    # Fail fast on conflicting BPE models before materializing the full vocabulary dictionary.
+    id_to_token = getattr(model, "id_to_token", None)
+    get_vocab_size = getattr(backend, "get_vocab_size", None)
+    if callable(id_to_token) and callable(get_vocab_size):
+        vocab_size = get_vocab_size(with_added_tokens=False)
+        step = max(1, vocab_size // _IGNORE_MERGES_PRECHECK_SAMPLES)
+        for tid in range(0, vocab_size, step):
+            word = id_to_token(tid)
+            if word is None:
+                continue
+            tokens = tokenize(word)
+            if len(tokens) != 1 or tokens[0].id != tid:
+                return False
+
+    vocab = get_vocab(with_added_tokens=False)
+    if not vocab:
+        return False
+    for word, tid in vocab.items():
+        tokens = tokenize(word)
+        if len(tokens) != 1 or tokens[0].id != tid:
+            return False
+    return True
+
+
+def _encode_in_one_call(
+    tokenizer: PreTrainedTokenizer, texts: list[str], *, ignore_merges: bool = False
+) -> list[list[int]]:
     """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them, from one backend
     call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts."""
     # The backend state the stock path sets before it encodes.
@@ -180,7 +226,15 @@ def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> lis
     )
     backend = tokenizer.backend_tokenizer
     backend.encode_special_tokens = tokenizer.split_special_tokens
-    return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    if not ignore_merges:
+        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    model = backend.model
+    previous = model.ignore_merges
+    model.ignore_merges = True
+    try:
+        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    finally:
+        model.ignore_merges = previous
 
 
 def _encode_each(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
@@ -210,8 +264,17 @@ def build_text_batch_processor(
     are ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
     if _is_stock_fast_encode(tokenizer):
-        encode = _encode_in_one_call
-        logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
+        use_ignore_merges = can_ignore_bpe_merges(tokenizer)
+        encode = (
+            functools.partial(_encode_in_one_call, ignore_merges=True) if use_ignore_merges else _encode_in_one_call
+        )
+        if use_ignore_merges:
+            logger.info(
+                "Raw-text tokenization: %s encodes each batch in one backend call (verified BPE ignore_merges fast path)",
+                type(tokenizer).__name__,
+            )
+        else:
+            logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
     else:
         encode = _encode_each
         logger.info(
