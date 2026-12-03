@@ -83,9 +83,18 @@ def find_valid_rows(batch: pa.Table, filter_field: str = "input_ids") -> np.ndar
         valid = np.fromiter(map(is_content_bearing, column.to_pylist()), dtype=bool, count=len(column))
     if "attention_mask" in batch.column_names:
         mask = batch.column("attention_mask").combine_chunks()
-        kept = mask.is_null().to_numpy(zero_copy_only=False)
         if _is_integer_list(mask):
+            kept = mask.is_null().to_numpy(zero_copy_only=False)
             kept |= _rows_holding_nonzero(mask)
+        elif pa.types.is_null(mask.type):
+            kept = np.ones(len(mask), dtype=bool)
+        else:
+            # Preserve per-row any() semantics on non-integer-list masks and fail loud on non-iterables.
+            kept = np.fromiter(
+                (entry is None or any(entry) for entry in mask.to_pylist()),
+                dtype=bool,
+                count=len(mask),
+            )
         valid &= kept
     return valid
 

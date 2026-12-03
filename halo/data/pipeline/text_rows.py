@@ -161,9 +161,17 @@ def build_chat_row_processor(
     return process_row
 
 
+_STOCK_FAST_ENCODE_METHODS = ("__call__", "_encode_plus", "set_truncation_and_padding")
+
+
 def _is_stock_fast_encode(tokenizer: PreTrainedTokenizer) -> bool:
     """``tokenizer`` runs the stock fast ``_encode_plus``: no model override, no gigatoken proxy, no slow tokenizer."""
-    return getattr(type(tokenizer), "_encode_plus", None) is TokenizersBackend._encode_plus
+    cls = type(tokenizer)
+    instance_dict = getattr(tokenizer, "__dict__", ())
+    return not hasattr(tokenizer, "_switch_to_input_mode") and all(
+        name not in instance_dict and getattr(cls, name, None) is getattr(TokenizersBackend, name)
+        for name in _STOCK_FAST_ENCODE_METHODS
+    )
 
 
 def _encode_in_one_call(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
