@@ -3,6 +3,8 @@
 ``list<null>``, which raises ``TypeError`` against real ``list<int64>`` shards. :func:`build_rejection_row` and
 :func:`blank_conversation` carry real types; the VLM map pins its schema via ``features=``."""
 
+import logging
+
 import pyarrow as pa
 import pytest
 from datasets import Dataset
@@ -206,14 +208,18 @@ def test_tokenize_dataset_all_rejected_still_fails_loud():
         tokenize_dataset(dataset, _WordTokenizer(), config)
 
 
-def test_tokenize_dataset_text_mode_bakes_each_document_with_its_eos_in_the_stored_types():
+def test_tokenize_dataset_text_mode_bakes_each_document_with_its_eos_in_the_stored_types(caplog):
     """Each kept document is its ids plus EOS, cut so the EOS survives max_length; empty and non-string documents are
-    dropped in order; the columns keep the int32 ids and int8 mask ``datasets`` stores a per-row map's lists in."""
+    dropped in order and counted against the input; the columns keep the int32 ids and int8 mask ``datasets`` stores a
+    per-row map's lists in."""
     texts = ["one two", "", "a b c d e f g h i j", None, "x"] * 300
     dataset = Dataset.from_dict({"text": texts})
     config = PreprocessingConfig(model_name_or_path="fake/model", mode="text", max_length=6, num_proc=2)
 
-    tokenized = tokenize_dataset(dataset, _WordTokenizer(), config)
+    with caplog.at_level(logging.INFO):
+        tokenized = tokenize_dataset(dataset, _WordTokenizer(), config)
+
+    assert "Filtered out 600/1500 examples" in caplog.text
 
     assert tokenized["input_ids"] == [[2, 3, 7], [2, 3, 4, 5, 6, 7], [2, 7]] * 300
     assert all(all(mask) for mask in tokenized["attention_mask"])
@@ -357,6 +363,27 @@ def test_tokenize_vlm_dataset_survives_all_rejected_writer_batch():
         assert row["pixel_values"] is None  # text-only rows keep nullable vision columns
     # The pinned schema decides the Arrow types; batch inference would call pixel_values null here.
     assert not pa.types.is_null(tokenized.data.schema.field("pixel_values").type)
+
+
+def test_find_valid_rows_handles_non_integer_masks_and_fails_loud():
+    """Bool, float, and fixed-size list masks must keep nonzero rows rather than silently dropping them, and a
+    malformed non-iterable attention_mask must raise loudly instead of returning all False."""
+    ids = pa.array([[1, 2], [3], [4, 5]], type=pa.list_(pa.int64()))
+    bool_mask = pa.array([[True, False], [False], None], type=pa.list_(pa.bool_()))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": bool_mask})).tolist() == [True, False, True]
+
+    float_mask = pa.array([[0.0, 1.0], [0.0], None], type=pa.list_(pa.float32()))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": float_mask})).tolist() == [True, False, True]
+
+    fixed_mask = pa.array([[1, 0], [0, 0], None], type=pa.list_(pa.int64(), 2))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": fixed_mask})).tolist() == [True, False, True]
+
+    null_mask = pa.nulls(3)
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": null_mask})).tolist() == [True, True, True]
+
+    scalar_mask = pa.array([1, 0, 1], type=pa.int64())
+    with pytest.raises(TypeError):
+        find_valid_rows(pa.table({"input_ids": ids, "attention_mask": scalar_mask}))
 
 
 if __name__ == "__main__":
