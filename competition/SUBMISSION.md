@@ -23,12 +23,15 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 - Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
 - The map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass runs (`coordinated_balanced_arrow_map`).
 - The rejected-row filter of the other modes reads Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
+- A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
+- The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
+- Maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
 The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-5,351,361.6 text-tokens/s without the change and 9,680,547.5 text-tokens/s with it, a gain of 80.90%. The conditions:
+4,447,837.1 text-tokens/s without the change and 8,797,507.7 text-tokens/s with it, a gain of 97.79%. The conditions:
 
 - reference row `gpt-oss-20b-tokenization-cpu16`, with the tokenizer of openai/gpt-oss-20b, and the kit of `base_commit` `2edfc96f`
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container with 17 CPUs on Modal
@@ -38,7 +41,7 @@ The token ids are the same bit for bit: the kit's `batch_digests` check passes o
 
 Measured points:
 
-- whole sample: 5,351,361.6 -> 9,680,547.5 text-tokens/s
+- whole sample: 4,447,837.1 -> 8,797,507.7 text-tokens/s
 
 ## How to reproduce
 
@@ -46,7 +49,7 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each measured launch took 23.0 s (head) and 32.5 s (base) from launch to exit, with the model and sample cached.
+It uses CPUs only, measured on a B200 node. Each measured launch took 29.6 s (head) and 41.0 s (base) from launch to exit, with the model and sample cached.
 
 ## What it builds on
 

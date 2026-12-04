@@ -26,10 +26,17 @@
   15
  ],
  "warm_up": "run",
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
  "base_commit": "df50752739781c346a857c924a65e10d19701cdd",
  "head_commit": "ae143786904b798cc4aa500291ed3c44b2b2443c",
  "head": {
   "commit": "ae143786904b798cc4aa500291ed3c44b2b2443c",
+=======
+ "base_commit": "2edfc96f20515d17341b90bbee25ac3186076df2",
+ "head_commit": "615a3b9f0ffb8061e1d161a943b168363e050e7d",
+ "head": {
+  "commit": "615a3b9f0ffb8061e1d161a943b168363e050e7d",
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
   "modified": true,
   "changes_sha256": "8cfc77fb7f22d9a8934456cf4f43505f6e589d7cd7576a3ab3a9be57abb28c31"
  },
@@ -368,6 +375,7 @@
    "fit_problems": [],
    "base_fits": true,
    "head_fits": true,
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
    "base_rate": 7009425.274694175,
    "base_repeats": [
     7026841.1147154905,
@@ -383,26 +391,58 @@
      "tokenize_s": 14.8,
      "cpu_seconds": 172.57,
      "launch_seconds": 40.5,
+=======
+   "base_rate": 3945312.9807544244,
+   "base_repeats": [
+    3800479.1221517315,
+    3965739.825740153,
+    3945312.9807544244
+   ],
+   "base_launch_seconds": 44.0,
+   "base_cpu_share": 0.7082967892007321,
+   "base_cgroup_cpu_share": null,
+   "base_launches": [
+    {
+     "tokens_per_second": 3800479.1221517315,
+     "tokenize_s": 27.364,
+     "cpu_seconds": 306.09,
+     "launch_seconds": 45.6,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/base-1"
     },
     {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
      "tokens_per_second": 7009425.274694175,
      "tokenize_s": 14.837,
      "cpu_seconds": 175.83,
      "launch_seconds": 41.1,
+=======
+     "tokens_per_second": 3965739.825740153,
+     "tokenize_s": 26.224,
+     "cpu_seconds": 297.19,
+     "launch_seconds": 44.0,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/base-2"
     },
     {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
      "tokens_per_second": 6518432.850673424,
      "tokenize_s": 15.954,
      "cpu_seconds": 184.39,
      "launch_seconds": 42.0,
+=======
+     "tokens_per_second": 3945312.9807544244,
+     "tokenize_s": 26.36,
+     "cpu_seconds": 299.63,
+     "launch_seconds": 44.0,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/base-3"
     }
    ],
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
    "head_rate": 5105529.576654203,
    "head_repeats": [
     5105529.576654203,
@@ -418,29 +458,66 @@
      "tokenize_s": 20.37,
      "cpu_seconds": 108.23,
      "launch_seconds": 46.5,
+=======
+   "head_rate": 9252067.062963536,
+   "head_repeats": [
+    9143929.10168919,
+    9256957.377413707,
+    9252067.062963536
+   ],
+   "head_launch_seconds": 28.5,
+   "head_cpu_share": 0.7607381517629475,
+   "head_cgroup_cpu_share": null,
+   "head_launches": [
+    {
+     "tokens_per_second": 9143929.10168919,
+     "tokenize_s": 11.373,
+     "cpu_seconds": 138.43,
+     "launch_seconds": 29.0,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/head-1"
     },
     {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
      "tokens_per_second": 5117040.119086703,
      "tokenize_s": 20.324,
      "cpu_seconds": 107.41,
      "launch_seconds": 48.0,
+=======
+     "tokens_per_second": 9256957.377413707,
+     "tokenize_s": 11.235,
+     "cpu_seconds": 136.74,
+     "launch_seconds": 28.5,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/head-2"
     },
     {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
      "tokens_per_second": 5045663.819441173,
      "tokenize_s": 20.611,
      "cpu_seconds": 110.53,
      "launch_seconds": 46.4,
+=======
+     "tokens_per_second": 9252067.062963536,
+     "tokenize_s": 11.241,
+     "cpu_seconds": 137.17,
+     "launch_seconds": 28.3,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "cgroup_cpu_seconds": null,
      "dir": "/scratch/ref/results/qwen3-4b-tokenization-cpu16/sample/head-3"
     }
    ],
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
    "noise_margin": 0.028420604209068733,
    "within_noise": false,
    "speedup": 0.7283806270232277,
+=======
+   "noise_margin": 0.033730950502256024,
+   "within_noise": false,
+   "speedup": 2.3450780985173836,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
    "checks": {
     "inputs": {
      "pass": true,
@@ -479,6 +556,7 @@
     "cold_launches": {
      "limit": 4.0,
      "base": {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
       "warm_up_s": 15.326,
       "measured_median_s": 14.837,
       "ratio": 1.033,
@@ -489,15 +567,34 @@
       "measured_median_s": 20.37,
       "ratio": 1.006,
       "warm_up_launch_s": 45.7
+=======
+      "warm_up_s": 27.222,
+      "measured_median_s": 26.36,
+      "ratio": 1.033,
+      "warm_up_launch_s": 45.0
+     },
+     "head": {
+      "warm_up_s": 11.723,
+      "measured_median_s": 11.241,
+      "ratio": 1.043,
+      "warm_up_launch_s": 29.8
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      },
      "problems": [],
      "pass": true
     },
     "whole_launch": {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
      "clock_saved_s": -5.53,
      "launch_saved_s": -5.4,
      "needed_s": -14.15,
      "margin_s": 8.75,
+=======
+     "clock_saved_s": 15.12,
+     "launch_saved_s": 15.5,
+     "needed_s": 1.34,
+     "margin_s": 14.16,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
      "problems": [],
      "pass": true
     }
@@ -505,14 +602,23 @@
   }
  ],
  "verdict": {
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
   "gain": 0.7283806270232277,
+=======
+  "gain": 2.3450780985173836,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
   "points_measured": 1,
   "points_outside_noise": 1,
   "points_fit_on_head_only": [],
   "failed": [],
   "pass": true
  },
+<<<<<<< HEAD:competition/results/threads-vs-work-cpu/qwen3-4b-tokenization-cpu16/result.json
  "wall_seconds": 411.1,
  "launch_seconds": 350.8,
+=======
+ "wall_seconds": 378.3,
+ "launch_seconds": 294.2,
+>>>>>>> be6271e4:competition/results/qwen3-4b-tokenization-cpu16-b200/result.json
  "launches": 8
 }
