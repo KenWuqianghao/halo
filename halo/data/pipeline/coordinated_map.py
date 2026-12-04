@@ -20,8 +20,9 @@ import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict, load_from_disk
 from datasets import fingerprint as hf_fingerprint
 from multiprocess.reduction import ForkingPickler
-from trl.data_utils import _pack_bfd, _pack_wrapped
+from trl.data_utils import _pack_wrapped
 
+from halo.data.pipeline.bfd_pack import pack_bfd
 from halo.data.pipeline.map_cache_key import (
     map_cache_file_name,
     packed_cache_file_name,
@@ -65,10 +66,13 @@ def _pack_wrapped_with_document_lengths(examples: pa.Table, seq_length: int) -> 
 
 
 _TRL_PACKERS = {
-    "bfd": functools.partial(_pack_bfd, on_seq_length_overflow="truncate"),
-    "bfd_split": functools.partial(_pack_bfd, on_seq_length_overflow="split"),
+    "bfd": functools.partial(pack_bfd, on_seq_length_overflow="truncate"),
+    "bfd_split": functools.partial(pack_bfd, on_seq_length_overflow="split"),
     "wrapped": _pack_wrapped_with_document_lengths,
 }
+
+# Fewer batches per worker costs more in process startup and shard concatenation than parallel pack saves.
+_MIN_BATCHES_PER_PACK_WORKER = 12
 
 
 def dataset_num_proc_override() -> int | None:
@@ -174,11 +178,28 @@ class _WorkerMapCallable:
         return _load_map_callable, (self._payload, self._cache_key)
 
 
+class _MapWorkerCall:
+    """Call ``fn`` with the Rust tokenizer's batch threads on when this process is not the map's parent.
+
+    The parent keeps ``TOKENIZERS_PARALLELISM`` false, so it never starts the Rayon pool a later fork would inherit.
+    ``datasets`` runs the map in ``multiprocess`` workers. Those workers do not set ``multiprocessing.parent_process``,
+    so the worker is recognized by its pid. The library reads the variable on the next encode."""
+
+    def __init__(self, fn: Callable):
+        self.fn = fn
+        self.parent_pid = os.getpid()
+
+    def __call__(self, *args, **kwargs):
+        if os.getpid() != self.parent_pid:
+            os.environ["TOKENIZERS_PARALLELISM"] = "true"
+        return self.fn(*args, **kwargs)
+
+
 @contextlib.contextmanager
 def _worker_map_callable(fn: Callable, fn_kwargs: dict | None, cache_key: str) -> Iterator[_WorkerMapCallable]:
     """A :class:`_WorkerMapCallable` for one multi-worker map. Under the ``fork`` start method it stays registered
     until the map returns, so the workers the map's pool forks inherit it."""
-    bound = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
+    bound = _MapWorkerCall(functools.partial(fn, **fn_kwargs) if fn_kwargs else fn)
     forked = multiprocess.get_start_method() == "fork"
     if not forked:
         yield _WorkerMapCallable(bound, cache_key, forked=False)
@@ -226,6 +247,21 @@ def _map_with_columns_by_split(
     )
 
 
+def _scratch_or_cache_file_name(
+    operation: str,
+    fn: Callable,
+    dataset: Dataset | DatasetDict,
+    desc: str | None,
+    op_kwargs: dict,
+    cache_key_extras: dict | None = None,
+) -> str:
+    """Cache filename for a coordinated map or filter. Inside :func:`scratch_dataset_maps`, the file is deleted on exit
+    and read by no other rank or run, so a unique scratch name skips hashing the callable's captured tokenizer."""
+    if _scratch_cache_dir is not None:
+        return f"scratch-{operation}-{uuid.uuid4().hex}.arrow"
+    return map_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras)
+
+
 def _cached_map_or_filter(
     operation: str,
     dataset: Dataset | DatasetDict,
@@ -247,7 +283,7 @@ def _cached_map_or_filter(
             f"op's own num_proc parameter."
         )
     reject_self_capturing_fn(fn, num_proc, operation_name)
-    cache_file_name = map_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras)
+    cache_file_name = _scratch_or_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras)
     # Wrapped after the naming, which reads the bare callable's source and closure. A coroutine function stays bare:
     # datasets' map and filter pick their async path off the callable they are handed.
     if _maps_in_workers(num_proc) and not inspect.iscoroutinefunction(fn):
@@ -312,25 +348,72 @@ def _with_format_of(result: Dataset | DatasetDict, source: Dataset | DatasetDict
     )
 
 
-def coordinated_arrow_map(
-    dataset: Dataset | DatasetDict,
-    batch_fn: Callable,
-    desc: str | None = None,
+def _map_row_run(run: pa.Table, rows: Dataset, batch_fn: Callable[[pa.Table], pa.Table]) -> pa.Table:
+    """``batch_fn`` over the rows from the one run's ``start`` to its ``stop``."""
+    return batch_fn(rows[run.column("start")[0].as_py() : run.column("stop")[0].as_py()])
+
+
+def balance_row_runs(weights: np.ndarray, workers: int, run_rows: int) -> np.ndarray:
+    """Bounds of contiguous runs of at most ``run_rows`` rows, the same count for each of ``workers`` workers, so the
+    contiguous share of runs ``datasets`` gives each worker holds about an equal part of the total weight. Each row
+    weighs its ``weights`` entry plus one."""
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
+    if run_rows < 1:
+        raise ValueError(f"run_rows must be >= 1, got {run_rows}.")
+    if len(weights) == 0:
+        return np.zeros(1, dtype=np.int64)
+    ends = np.cumsum(np.asarray(weights, dtype=np.float64) + 1)
+    cuts = np.searchsorted(ends, ends[-1] * np.arange(1, workers) / workers) + 1
+    shares = np.concatenate(([0], np.minimum(cuts, len(ends)), [len(ends)]))
+    pieces = max(1, -(-int(np.diff(shares).max()) // run_rows))
+    starts = [
+        np.linspace(first, last, pieces + 1).round().astype(np.int64)[:-1]
+        for first, last in zip(shares[:-1], shares[1:], strict=True)
+    ]
+    return np.concatenate([*starts, [len(ends)]])
+
+
+def coordinated_balanced_arrow_map(
+    dataset: Dataset,
+    batch_fn: Callable[[pa.Table], pa.Table],
+    weights: np.ndarray,
+    desc: str,
     num_proc: int = DATASET_NUM_PROC,
-    cache_key_extras: dict | None = None,
-    **map_kwargs,
-) -> Dataset | DatasetDict:
+) -> Dataset:
     """COLLECTIVE: a batched :func:`coordinated_map` whose ``batch_fn`` takes and returns a ``pyarrow.Table``, so no
-    value becomes a Python object on the way. The result keeps ``dataset``'s format."""
-    mapped = coordinated_map(
-        dataset.with_format("arrow"),
-        batch_fn,
-        desc=desc,
-        num_proc=num_proc,
-        cache_key_extras=cache_key_extras,
-        batched=True,
-        **map_kwargs,
+    value becomes a Python object on the way. ``batch_fn`` maps each row on its own and returns only its own columns.
+    The work is split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by row count, so
+    no worker holds the costliest rows alone. The rows keep their order, and the result keeps ``dataset``'s format."""
+    if len(weights) != len(dataset):
+        raise ValueError(f"weights length ({len(weights)}) must match dataset length ({len(dataset)}).")
+    cache_file_name = _scratch_or_cache_file_name("map", batch_fn, dataset, desc, {}, {"runs": "balanced"})
+    effective_workers = 1 if len(dataset) == 0 or not _maps_in_workers(num_proc) else min(num_proc, len(dataset))
+    bounds = balance_row_runs(weights, effective_workers, _PACK_BATCH_ROWS)
+    # A single empty slice (0, 0) runs ``batch_fn`` once on empty corpora so output columns and Arrow types remain.
+    starts = bounds[:-1].tolist() or [0]
+    stops = bounds[1:].tolist() or [0]
+    runs = Dataset.from_dict({"start": starts, "stop": stops})
+    run_fn = functools.partial(_map_row_run, rows=dataset.with_format("arrow"), batch_fn=batch_fn)
+    shipped = (
+        _worker_map_callable(run_fn, None, cache_file_name)
+        if _maps_in_workers(effective_workers)
+        else contextlib.nullcontext(run_fn)
     )
+    with shipped as worker_fn:
+
+        def map_runs(**operation_kwargs) -> Dataset:
+            return runs.with_format("arrow").map(
+                worker_fn, batched=True, batch_size=1, remove_columns=["start", "stop"], desc=desc, **operation_kwargs
+            )
+
+        mapped = coordinated_dataset_operation(
+            map_runs,
+            dataset=dataset,
+            operation_name=f"map operation ({desc})",
+            num_proc=effective_workers,
+            cache_file_name=cache_file_name,
+        )
     return _with_format_of(mapped, dataset)
 
 
@@ -518,7 +601,22 @@ def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strate
     """Packed rows of each ``_PACK_BATCH_ROWS``-row batch from a ``batch_start``, packed alone as in TRL's map."""
     packer = _TRL_PACKERS[strategy]
     starts = batch_starts.column("batch_start").to_pylist()
-    return pa.concat_tables([packer(rows[start : start + _PACK_BATCH_ROWS], seq_length) for start in starts])
+    # Direct table slices skip Dataset.__getitem__ formatting overhead when rows hold no index map.
+    raw = getattr(rows, "data", None)
+    table = getattr(raw, "table", None) if getattr(rows, "_indices", None) is None else None
+    direct = table if isinstance(table, pa.Table) else None
+    n_rows = len(rows)
+    return pa.concat_tables(
+        [
+            packer(
+                direct.slice(start, min(_PACK_BATCH_ROWS, n_rows - start))
+                if direct is not None
+                else rows[start : start + _PACK_BATCH_ROWS],
+                seq_length,
+            )
+            for start in starts
+        ]
+    )
 
 
 def coordinated_pack(
@@ -540,7 +638,7 @@ def coordinated_pack(
     cache_file_name = packed_cache_file_name(documents, cache_strategy, seq_length, split)
     # Workers split the map's input contiguously at any boundary, so its rows are the batches, never the documents.
     batch_starts = Dataset.from_dict({"batch_start": list(range(0, len(dataset), _PACK_BATCH_ROWS))})
-    num_proc = max(1, min(num_proc, len(batch_starts)))  # no idle worker, and no datasets warning about one
+    num_proc = max(1, min(num_proc, max(1, len(batch_starts) // _MIN_BATCHES_PER_PACK_WORKER)))
     pack = functools.partial(
         _pack_batches, rows=documents.with_format("arrow"), seq_length=seq_length, strategy=strategy
     )
