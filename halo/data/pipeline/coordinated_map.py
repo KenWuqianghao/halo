@@ -321,6 +321,12 @@ def balance_row_runs(weights: np.ndarray, workers: int, run_rows: int) -> np.nda
     """Bounds of contiguous runs of at most ``run_rows`` rows, the same count for each of ``workers`` workers, so the
     contiguous share of runs ``datasets`` gives each worker holds about an equal part of the total weight. Each row
     weighs its ``weights`` entry plus one."""
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
+    if run_rows < 1:
+        raise ValueError(f"run_rows must be >= 1, got {run_rows}.")
+    if len(weights) == 0:
+        return np.zeros(1, dtype=np.int64)
     ends = np.cumsum(np.asarray(weights, dtype=np.float64) + 1)
     cuts = np.searchsorted(ends, ends[-1] * np.arange(1, workers) / workers) + 1
     shares = np.concatenate(([0], np.minimum(cuts, len(ends)), [len(ends)]))
@@ -343,13 +349,19 @@ def coordinated_balanced_arrow_map(
     value becomes a Python object on the way. ``batch_fn`` maps each row on its own and returns only its own columns.
     The work is split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by row count, so
     no worker holds the costliest rows alone. The rows keep their order, and the result keeps ``dataset``'s format."""
+    if len(weights) != len(dataset):
+        raise ValueError(f"weights length ({len(weights)}) must match dataset length ({len(dataset)}).")
     cache_file_name = map_cache_file_name("map", batch_fn, dataset, desc, {}, cache_key_extras={"runs": "balanced"})
-    bounds = balance_row_runs(weights, num_proc if _maps_in_workers(num_proc) else 1, _PACK_BATCH_ROWS)
-    runs = Dataset.from_dict({"start": bounds[:-1].tolist(), "stop": bounds[1:].tolist()})
+    effective_workers = 1 if len(dataset) == 0 or not _maps_in_workers(num_proc) else min(num_proc, len(dataset))
+    bounds = balance_row_runs(weights, effective_workers, _PACK_BATCH_ROWS)
+    # A single empty slice (0, 0) runs ``batch_fn`` once on empty corpora so output columns and Arrow types remain.
+    starts = bounds[:-1].tolist() or [0]
+    stops = bounds[1:].tolist() or [0]
+    runs = Dataset.from_dict({"start": starts, "stop": stops})
     run_fn = functools.partial(_map_row_run, rows=dataset.with_format("arrow"), batch_fn=batch_fn)
     shipped = (
         _worker_map_callable(run_fn, None, cache_file_name)
-        if _maps_in_workers(num_proc)
+        if _maps_in_workers(effective_workers)
         else contextlib.nullcontext(run_fn)
     )
     with shipped as worker_fn:
@@ -363,7 +375,7 @@ def coordinated_balanced_arrow_map(
             map_runs,
             dataset=dataset,
             operation_name=f"map operation ({desc})",
-            num_proc=num_proc,
+            num_proc=effective_workers,
             cache_file_name=cache_file_name,
         )
     return _with_format_of(mapped, dataset)
