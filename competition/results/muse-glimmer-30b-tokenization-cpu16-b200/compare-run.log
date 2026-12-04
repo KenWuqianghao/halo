@@ -1,0 +1,31 @@
+[compare] scratch root /scratch/ref (from --root)
+[compare] muse-glimmer-30b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+{
+ "repo": "HuggingFaceFW/fineweb-edu",
+ "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+ "file": "sample/10BT/000_00000.parquet",
+ "rows": 100000,
+ "columns": [
+  "id",
+  "text"
+ ],
+ "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf",
+ "text_sha256": "387c4828c71b4461d730216b73216f3bd748445a3dada02bd49e5a1d554933c5"
+}
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 1324.62it/s]
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample head in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/warm-up-head
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample base in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/warm-up-base
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample base in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/base-1
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample head in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/head-1
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample head in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/head-2
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample base in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/base-2
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample base in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/base-3
+[compare] muse-glimmer-30b-tokenization-cpu16 whole sample head in /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/sample/head-3
+muse-glimmer-30b-tokenization-cpu16: base 2edfc96f2051, head 043798f5ee8a
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   6,037,020.9        12,961,152.9    2.147  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.147 (+114.7%, 1 points outside noise)
+[compare] wrote /scratch/ref/results/muse-glimmer-30b-tokenization-cpu16/result.json

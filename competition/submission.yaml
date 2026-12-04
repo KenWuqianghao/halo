@@ -23,7 +23,7 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "opt-hf"
+track: "opt-meta"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
@@ -31,21 +31,26 @@ track: "opt-hf"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Raw-text tokenization in batched Arrow maps, with one backend call per batch"
+title: "Raw-text tokenization in batched Arrow maps on forked, character-balanced workers with small Rayon pools"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
 description: >-
-  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call and then filtered the
-  rejected rows one Python dict at a time. It now does three things. (1) The rejected-row filter reads Arrow columns
-  and finds the kept rows with numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py,
-  coordinated_drop_rejected_rows in halo/data/pipeline/coordinated_map.py). (2) Text mode tokenizes each batch of
-  1,000 documents as a pyarrow.Table in, pyarrow.Table out, and writes input_ids as int32 and attention_mask as int8
-  directly (build_text_batch_processor in halo/data/pipeline/text_rows.py, coordinated_arrow_map in
-  coordinated_map.py). (3) When the tokenizer uses the stock TokenizersBackend encode path, a batch is one
-  encode_batch_fast call on the Rust backend, which skips the offsets nobody reads; it sets the same backend state
-  the stock call sets first. Any tokenizer that overrides _encode_plus keeps the per-document tokenizer() call.
-  The ids are the same bit for bit: the kit's batch_digests check passes on every repeat. Less time goes to Python
-  objects, so more of the stage is the tokenizer itself.
+  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call, filtered rejected rows
+  one Python dict at a time, and shipped the tokenizer to every map worker as a pickle. Now: (1) text mode maps each
+  batch of documents as a pyarrow.Table and writes input_ids as int32 and attention_mask as int8
+  (build_text_batch_processor in halo/data/pipeline/text_rows.py); for a tokenizer on the stock TokenizersBackend
+  encode path a batch is one encode_batch_fast call on the Rust backend. (2) The map leaves out the rows the
+  rejected-row filter would drop, so text mode needs no filter pass; the filter that remains finds kept rows over
+  Arrow columns with numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py). (3) Forked map workers inherit
+  the map callable instead of unpickling the tokenizer (_WorkerMapCallable in halo/data/pipeline/coordinated_map.py).
+  (4) The raw-text map gives each worker an equal share of characters, in runs of at most 1,000 rows
+  (balance_row_runs). (5) Maps inside scratch_dataset_maps skip the cache fingerprint of the captured tokenizer. (6) A
+  local parquet file loads through a cached Arrow IPC stream (halo/data/sources/loading.py), and the bake loads the
+  tokenizer and the dataset in two threads. (7) BFD packing runs on Arrow columns (halo/data/pipeline/bfd_pack.py).
+  (8) Each forked map worker turns the Rust tokenizer threads on, with a Rayon pool of its share of two threads per
+  usable CPU (_MapWorkerCall and _rayon_threads_per_worker in coordinated_map.py); the parent keeps them off.
+  The verified ignore_merges fast path is in the code and does not engage here, because both Muse tokenizer.json files
+  already set ignore_merges. The ids are the same bit for bit: the kit's batch_digests check passes on every repeat.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -65,11 +70,11 @@ base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16"  # ONE command that reproduces your result
+  command: "python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16"  # ONE command that reproduces your result
   config: "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"  # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "B200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 1        # how long the command takes on that hardware
+  minutes: 3        # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -81,17 +86,17 @@ run:
 result:
   metric: "text-tokens per second over the whole pinned text sample, on 16 pinned CPUs"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "text-tokens/s"
-  baseline: 3697314.6  # headline number WITHOUT your change (base commit, or the base model)
-  value: 5275426.2     # the same WITH it
+  baseline: 6037020.9  # headline number WITHOUT your change (base commit, or the base model)
+  value: 12961152.9     # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: null
-  conditions: "reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base e4048dd7cbbfbc71dacf58281fa0f9063675af9f, gain 1.4268 (+42.68%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests."  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "reference row muse-glimmer-30b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 2.1469 (+114.69%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 30.1/20.6, 20.9. Seconds the head's median saves in the clock and from launch to exit: whole sample 8.9/9.5. The head's warm-up launch in the clock over its measured median: whole sample 0.99. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.67/0.71 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "whole sample", baseline: 3697314.6, value: 5275426.2}
+    - {label: "whole sample", baseline: 6037020.9, value: 12961152.9}
   # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
@@ -168,22 +173,25 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/qwen3-4b-tokenization-cpu16-b200", "competition/results/qwen3-4b-tokenization-cpu16-b200-first-run.log"]  # paths with logs, traces or profiles
+artifacts: ["competition/results/muse-glimmer-30b-tokenization-cpu16-b200"]  # paths with logs, traces or profiles
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 # notes: free form: anything else the judges should know
 notes: >-
-  Measured on Modal in a B200 container with 17 CPUs; the row uses CPUs only. Two full kit runs of the final commit
-  on B200 containers: this one (+42.68%, the result above, with result.json under artifacts) and an earlier one
-  (+47.83%, base 4,762,562.5 and head 7,040,696.3 text-tokens/s, 3 repeats), whose log is the second artifact; its
-  result.json was not kept. Host speed differed between the two containers. Each measure launch took 40.7 to 52.3 s
-  with the model and sample cached.
+  Measured on Modal in a B200 container with 17 CPUs; the row uses CPUs only and pins 16 map workers to CPUs 0-15.
+  The measured head is 043798f5ee8a28fdc81a6ebdaed018bb426d821b; there each worker's Rayon pool had 3 threads (two per
+  usable CPU over 16 workers, rounded up, with 17 usable CPUs). Tokenizer threads in same-host A/B runs on this row:
+  16 threads per worker against off, 1.247x slower on a B200 container and 1.438x slower on a CPU container; the
+  two-per-CPU share against off, 1.116x faster on a CPU container. The same code without the threads (0a429667) gave
+  +86.94% on another B200 container. Base rates differed up to 1.5x between containers of the same type, so only gains
+  inside one run compare. One run of run.command from a fresh clone of 0a429667, with an empty scratch root and HF
+  cache, took 134 s in a Modal CPU container, the download and the data build included; base and head gave the same batch digests.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
-  Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time (profiled on
-  a 16-CPU Modal container), so the row's pinned hf backend limits further gains. A tokenizer that overrides
-  _encode_plus takes the per-document path and gets only the Arrow and filter gains. Measured on Qwen3-4B's
-  tokenizer only.
+  Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides _encode_plus stays on the
+  per-document path. Measured on the tokenizer of meta-models/Muse-Glimmer-30B only, on Modal containers; the run on
+  the judges' node may differ. The tokenizer load (about 1.7 to 2.3 s of the head's clock) is unchanged, since all of
+  it is inside transformers.
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "Qwen/Qwen3-4B-Instruct-2507", reference_row: "qwen3-4b-tokenization-cpu16"}  # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "meta-models/Muse-Glimmer-30B", reference_row: "muse-glimmer-30b-tokenization-cpu16"}  # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
