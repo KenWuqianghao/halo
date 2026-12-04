@@ -20,14 +20,16 @@ import pyarrow.compute as pc
 from datasets import Dataset, DatasetDict, load_from_disk
 from datasets import fingerprint as hf_fingerprint
 from multiprocess.reduction import ForkingPickler
-from trl.data_utils import _pack_bfd, _pack_wrapped
+from trl.data_utils import _pack_wrapped
 
+from halo.data.pipeline.bfd_pack import pack_bfd
 from halo.data.pipeline.map_cache_key import (
     map_cache_file_name,
     packed_cache_file_name,
     stamp_cache_key,
     transform_cache_name,
 )
+from halo.data.pipeline.map_column_types import build_typed_map_fn, has_json_columns, merge_retyped_columns
 from halo.data.pipeline.rejected_rows import dataset_total_size, find_valid_rows, report_rejected_rows
 from halo.data.sources.dataset_cache import publish_cached_download
 from halo.env import env_int
@@ -65,10 +67,13 @@ def _pack_wrapped_with_document_lengths(examples: pa.Table, seq_length: int) -> 
 
 
 _TRL_PACKERS = {
-    "bfd": functools.partial(_pack_bfd, on_seq_length_overflow="truncate"),
-    "bfd_split": functools.partial(_pack_bfd, on_seq_length_overflow="split"),
+    "bfd": functools.partial(pack_bfd, on_seq_length_overflow="truncate"),
+    "bfd_split": functools.partial(pack_bfd, on_seq_length_overflow="split"),
     "wrapped": _pack_wrapped_with_document_lengths,
 }
+
+# Fewer batches per worker costs more in process startup and shard concatenation than parallel pack saves.
+_MIN_BATCHES_PER_PACK_WORKER = 12
 
 
 def dataset_num_proc_override() -> int | None:
@@ -174,28 +179,11 @@ class _WorkerMapCallable:
         return _load_map_callable, (self._payload, self._cache_key)
 
 
-class _MapWorkerCall:
-    """Call ``fn`` with the Rust tokenizer's batch threads on when this process is not the map's parent.
-
-    The parent keeps ``TOKENIZERS_PARALLELISM`` false, so it never starts the Rayon pool a later fork would inherit.
-    ``datasets`` runs the map in ``multiprocess`` workers. Those workers do not set ``multiprocessing.parent_process``,
-    so the worker is recognized by its pid. The library reads the variable on the next encode."""
-
-    def __init__(self, fn: Callable):
-        self.fn = fn
-        self.parent_pid = os.getpid()
-
-    def __call__(self, *args, **kwargs):
-        if os.getpid() != self.parent_pid:
-            os.environ["TOKENIZERS_PARALLELISM"] = "true"
-        return self.fn(*args, **kwargs)
-
-
 @contextlib.contextmanager
 def _worker_map_callable(fn: Callable, fn_kwargs: dict | None, cache_key: str) -> Iterator[_WorkerMapCallable]:
     """A :class:`_WorkerMapCallable` for one multi-worker map. Under the ``fork`` start method it stays registered
     until the map returns, so the workers the map's pool forks inherit it."""
-    bound = _MapWorkerCall(functools.partial(fn, **fn_kwargs) if fn_kwargs else fn)
+    bound = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
     forked = multiprocess.get_start_method() == "fork"
     if not forked:
         yield _WorkerMapCallable(bound, cache_key, forked=False)
@@ -223,23 +211,82 @@ def _remove_columns_by_split(
     return None if all(len(columns) == len(listed) for columns in by_split.values()) else by_split
 
 
-def _map_with_columns_by_split(
+def _split_map_work(
     dataset: DatasetDict,
-    fn: Callable,
-    *,
-    remove_columns: dict[str, list[str]],
-    cache_file_names: dict[str, str],
-    **map_kwargs,
-) -> DatasetDict:
-    """``DatasetDict.map`` per split, not ``Dataset.map``, whose ``on_mixed_types`` default turns a mixed-type column
-    into JSON where ``DatasetDict.map`` raises."""
-    return DatasetDict(
+    fns: dict[str, Callable],
+    remove_columns: dict[str, str | list[str] | None],
+    desc: str | None,
+    op_kwargs: dict,
+) -> Callable[..., DatasetDict]:
+    """``DatasetDict.map`` per split, each with its own function and columns to remove, as
+    :func:`coordinated_dataset_operation` work. Not ``Dataset.map``, whose ``on_mixed_types`` default turns a mixed-type
+    column into JSON where ``DatasetDict.map`` raises."""
+    map_kwargs = {key: value for key, value in op_kwargs.items() if key != "remove_columns"}
+    return lambda cache_file_names, **kwargs: DatasetDict(
         {
             name: DatasetDict({name: split}).map(
-                fn, remove_columns=remove_columns[name], cache_file_names={name: cache_file_names[name]}, **map_kwargs
+                fns[name],
+                remove_columns=remove_columns[name],
+                cache_file_names={name: cache_file_names[name]},
+                desc=desc,
+                **map_kwargs,
+                **kwargs,
             )[name]
             for name, split in dataset.items()
         }
+    )
+
+
+def _operation_work(
+    operation: str, dataset: Dataset | DatasetDict, fn: Callable, desc: str | None, op_kwargs: dict
+) -> Callable[..., Dataset | DatasetDict]:
+    """``datasets``' own map or filter of ``fn`` as :func:`coordinated_dataset_operation` work. A ``DatasetDict`` whose
+    splits differ in the columns ``remove_columns`` lists maps per split."""
+    if operation == "map" and isinstance(dataset, DatasetDict):
+        by_split = _remove_columns_by_split(dataset, op_kwargs.get("remove_columns"))
+        if by_split is not None:
+            return _split_map_work(dataset, dict.fromkeys(dataset, fn), by_split, desc, op_kwargs)
+    run_operation = getattr(dataset, operation)
+    return lambda **kwargs: run_operation(fn, desc=desc, **op_kwargs, **kwargs)
+
+
+def _typed_map_work(
+    dataset: Dataset | DatasetDict, fn: Callable, desc: str | None, op_kwargs: dict, operation_name: str
+) -> Callable[..., Dataset | DatasetDict]:
+    """The map as :func:`coordinated_dataset_operation` work over a dataset with a ``Json``-bearing column: each split
+    maps ``fn`` typed by its own such columns (:func:`build_typed_map_fn`), then :func:`merge_retyped_columns`."""
+    remove_columns = op_kwargs.get("remove_columns")
+    typed = functools.partial(
+        build_typed_map_fn,
+        fn,
+        batched=op_kwargs.get("batched", False),
+        writer_batch_size=op_kwargs.get("writer_batch_size"),
+        operation=operation_name,
+    )
+    if isinstance(dataset, Dataset):
+        run = _operation_work("map", dataset, typed(dataset.features, remove_columns), desc, op_kwargs)
+    else:
+        by_split = _remove_columns_by_split(dataset, remove_columns) or dict.fromkeys(dataset, remove_columns)
+        fns = {name: typed(split.features, by_split[name]) for name, split in dataset.items()}
+        run = _split_map_work(dataset, fns, by_split, desc, op_kwargs)
+    return lambda **kwargs: merge_retyped_columns(run(**kwargs), operation_name)
+
+
+def _scratch_or_cache_file_name(
+    operation: str,
+    fn: Callable,
+    dataset: Dataset | DatasetDict,
+    desc: str | None,
+    op_kwargs: dict,
+    cache_key_extras: dict | None = None,
+    json_typed: bool = False,
+) -> str:
+    """Cache filename for a coordinated map or filter. Inside :func:`scratch_dataset_maps`, the file is deleted on exit
+    and read by no other rank or run, so a unique scratch name skips hashing the callable's captured tokenizer."""
+    if _scratch_cache_dir is not None:
+        return f"scratch-{operation}-{uuid.uuid4().hex}.arrow"
+    return map_cache_file_name(
+        operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras, json_typed=json_typed
     )
 
 
@@ -264,7 +311,11 @@ def _cached_map_or_filter(
             f"op's own num_proc parameter."
         )
     reject_self_capturing_fn(fn, num_proc, operation_name)
-    cache_file_name = map_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras)
+    # A map given ``features`` types every column by them.
+    json_typed = operation == "map" and op_kwargs.get("features") is None and has_json_columns(dataset)
+    cache_file_name = _scratch_or_cache_file_name(
+        operation, fn, dataset, desc, op_kwargs, cache_key_extras, json_typed=json_typed
+    )
     # Wrapped after the naming, which reads the bare callable's source and closure. A coroutine function stays bare:
     # datasets' map and filter pick their async path off the callable they are handed.
     if _maps_in_workers(num_proc) and not inspect.iscoroutinefunction(fn):
@@ -272,16 +323,13 @@ def _cached_map_or_filter(
     else:
         shipped = contextlib.nullcontext(fn)
 
-    run_operation = getattr(dataset, operation)
-    if operation == "map" and isinstance(dataset, DatasetDict):
-        by_split = _remove_columns_by_split(dataset, op_kwargs.get("remove_columns"))
-        if by_split is not None:
-            run_operation = functools.partial(_map_with_columns_by_split, dataset)
-            op_kwargs = {**op_kwargs, "remove_columns": by_split}
-
     with shipped as worker_fn:
+        if json_typed:
+            work = _typed_map_work(dataset, worker_fn, desc, op_kwargs, operation_name)
+        else:
+            work = _operation_work(operation, dataset, worker_fn, desc, op_kwargs)
         return coordinated_dataset_operation(
-            lambda **kwargs: run_operation(worker_fn, desc=desc, **op_kwargs, **kwargs),
+            work,
             dataset=dataset,
             operation_name=operation_name,
             num_proc=num_proc,
@@ -338,6 +386,12 @@ def balance_row_runs(weights: np.ndarray, workers: int, run_rows: int) -> np.nda
     """Bounds of contiguous runs of at most ``run_rows`` rows, the same count for each of ``workers`` workers, so the
     contiguous share of runs ``datasets`` gives each worker holds about an equal part of the total weight. Each row
     weighs its ``weights`` entry plus one."""
+    if workers < 1:
+        raise ValueError(f"workers must be >= 1, got {workers}.")
+    if run_rows < 1:
+        raise ValueError(f"run_rows must be >= 1, got {run_rows}.")
+    if len(weights) == 0:
+        return np.zeros(1, dtype=np.int64)
     ends = np.cumsum(np.asarray(weights, dtype=np.float64) + 1)
     cuts = np.searchsorted(ends, ends[-1] * np.arange(1, workers) / workers) + 1
     shares = np.concatenate(([0], np.minimum(cuts, len(ends)), [len(ends)]))
@@ -360,13 +414,19 @@ def coordinated_balanced_arrow_map(
     value becomes a Python object on the way. ``batch_fn`` maps each row on its own and returns only its own columns.
     The work is split by ``weights`` (one per row, :func:`balance_row_runs`) where ``datasets`` splits by row count, so
     no worker holds the costliest rows alone. The rows keep their order, and the result keeps ``dataset``'s format."""
-    cache_file_name = map_cache_file_name("map", batch_fn, dataset, desc, {}, cache_key_extras={"runs": "balanced"})
-    bounds = balance_row_runs(weights, num_proc if _maps_in_workers(num_proc) else 1, _PACK_BATCH_ROWS)
-    runs = Dataset.from_dict({"start": bounds[:-1].tolist(), "stop": bounds[1:].tolist()})
+    if len(weights) != len(dataset):
+        raise ValueError(f"weights length ({len(weights)}) must match dataset length ({len(dataset)}).")
+    cache_file_name = _scratch_or_cache_file_name("map", batch_fn, dataset, desc, {}, {"runs": "balanced"})
+    effective_workers = 1 if len(dataset) == 0 or not _maps_in_workers(num_proc) else min(num_proc, len(dataset))
+    bounds = balance_row_runs(weights, effective_workers, _PACK_BATCH_ROWS)
+    # A single empty slice (0, 0) runs ``batch_fn`` once on empty corpora so output columns and Arrow types remain.
+    starts = bounds[:-1].tolist() or [0]
+    stops = bounds[1:].tolist() or [0]
+    runs = Dataset.from_dict({"start": starts, "stop": stops})
     run_fn = functools.partial(_map_row_run, rows=dataset.with_format("arrow"), batch_fn=batch_fn)
     shipped = (
         _worker_map_callable(run_fn, None, cache_file_name)
-        if _maps_in_workers(num_proc)
+        if _maps_in_workers(effective_workers)
         else contextlib.nullcontext(run_fn)
     )
     with shipped as worker_fn:
@@ -380,7 +440,7 @@ def coordinated_balanced_arrow_map(
             map_runs,
             dataset=dataset,
             operation_name=f"map operation ({desc})",
-            num_proc=num_proc,
+            num_proc=effective_workers,
             cache_file_name=cache_file_name,
         )
     return _with_format_of(mapped, dataset)
@@ -570,7 +630,22 @@ def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strate
     """Packed rows of each ``_PACK_BATCH_ROWS``-row batch from a ``batch_start``, packed alone as in TRL's map."""
     packer = _TRL_PACKERS[strategy]
     starts = batch_starts.column("batch_start").to_pylist()
-    return pa.concat_tables([packer(rows[start : start + _PACK_BATCH_ROWS], seq_length) for start in starts])
+    # Direct table slices skip Dataset.__getitem__ formatting overhead when rows hold no index map.
+    raw = getattr(rows, "data", None)
+    table = getattr(raw, "table", None) if getattr(rows, "_indices", None) is None else None
+    direct = table if isinstance(table, pa.Table) else None
+    n_rows = len(rows)
+    return pa.concat_tables(
+        [
+            packer(
+                direct.slice(start, min(_PACK_BATCH_ROWS, n_rows - start))
+                if direct is not None
+                else rows[start : start + _PACK_BATCH_ROWS],
+                seq_length,
+            )
+            for start in starts
+        ]
+    )
 
 
 def coordinated_pack(
@@ -592,7 +667,7 @@ def coordinated_pack(
     cache_file_name = packed_cache_file_name(documents, cache_strategy, seq_length, split)
     # Workers split the map's input contiguously at any boundary, so its rows are the batches, never the documents.
     batch_starts = Dataset.from_dict({"batch_start": list(range(0, len(dataset), _PACK_BATCH_ROWS))})
-    num_proc = max(1, min(num_proc, len(batch_starts)))  # no idle worker, and no datasets warning about one
+    num_proc = max(1, min(num_proc, max(1, len(batch_starts) // _MIN_BATCHES_PER_PACK_WORKER)))
     pack = functools.partial(
         _pack_batches, rows=documents.with_format("arrow"), seq_length=seq_length, strategy=strategy
     )
