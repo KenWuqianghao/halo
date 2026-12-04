@@ -24,12 +24,13 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 5. Maps inside `scratch_dataset_maps` skip the cache fingerprint of the captured tokenizer.
 6. A local parquet file loads through a cached Arrow IPC stream (`halo/data/sources/loading.py`), and the bake loads the tokenizer and the dataset in two threads.
 7. BFD packing runs on Arrow columns (`halo/data/pipeline/bfd_pack.py`).
+8. Each forked map worker turns the Rust tokenizer threads on, with a Rayon pool of its share of two threads per usable CPU (`_MapWorkerCall` and `_rayon_threads_per_worker` in `coordinated_map.py`). The parent keeps the threads off.
 
-Map workers keep the Rust tokenizer threads off. Per-worker thread pools made this row 1.247x slower on a B200 host. Both Muse `tokenizer.json` files already set `ignore_merges`, so Halo's `ignore_merges` fast path does not engage. The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
+A pool of 16 threads in each worker made this row 1.247x slower than threads off. The share of two threads per CPU made it 1.116x faster than threads off. Both Muse `tokenizer.json` files already set `ignore_merges`, so Halo's `ignore_merges` fast path does not engage. The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-4,802,018.7 text-tokens/s without the change and 8,976,869.9 text-tokens/s with it, a gain of 86.94%. The conditions:
+6,037,020.9 text-tokens/s without the change and 12,961,152.9 text-tokens/s with it, a gain of 114.69%. The conditions:
 
 - reference row `muse-glimmer-30b-tokenization-cpu16`, with the tokenizer of meta-models/Muse-Glimmer-30B
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
@@ -39,9 +40,9 @@ Map workers keep the Rust tokenizer threads off. Per-worker thread pools made th
 
 Measured points:
 
-- whole sample: 4,802,018.7 -> 8,976,869.9 text-tokens/s
+- whole sample: 6,037,020.9 -> 12,961,152.9 text-tokens/s
 
-The notes in `submission.yaml` give the runs of all four Muse CPU rows on a CPU container.
+The same code with the tokenizer threads off (commit `0a429667`) gave +86.94% in another B200 container.
 
 ## How to reproduce
 
@@ -49,7 +50,7 @@ The notes in `submission.yaml` give the runs of all four Muse CPU rows on a CPU 
 python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. One launch from an empty scratch root and HF cache took 134 s in a Modal CPU container, the download and the data build included.
+It uses CPUs only, measured on a B200 node. One launch of commit `0a429667` from an empty scratch root and HF cache took 134 s in a Modal CPU container, the download and the data build included.
 
 ## What it builds on
 
