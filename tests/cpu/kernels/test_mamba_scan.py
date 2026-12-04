@@ -31,7 +31,9 @@ class _FakeMambaMixer(nn.Module):
         (True, True, "3.7.1", True),
     ],
 )
-def test_supports_fla_mamba_scan_guards_hopper_triton_bug(monkeypatch, cuda_available, hopper, triton_version, expected):
+def test_supports_fla_mamba_scan_guards_hopper_triton_bug(
+    monkeypatch, cuda_available, hopper, triton_version, expected
+):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda_available)
     monkeypatch.setattr(mamba_scan, "is_hopper_gpu", lambda: hopper)
     monkeypatch.setattr(mamba_scan, "triton", SimpleNamespace(__version__=triton_version))

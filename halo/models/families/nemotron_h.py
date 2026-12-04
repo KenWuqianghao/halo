@@ -191,11 +191,7 @@ def _document_chunk_scan(
         "dt_limit": dt_limit,
     }
     with torch.autocast(hidden_states.device.type, enabled=False):
-        use_fla = (
-            hidden_states.is_cuda
-            and hidden_states.dtype in _FLA_SCAN_DTYPES
-            and supports_fla_mamba_scan()
-        )
+        use_fla = hidden_states.is_cuda and hidden_states.dtype in _FLA_SCAN_DTYPES and supports_fla_mamba_scan()
         layout = None if seq_idx is None else _row_layout(seq_idx)
         if layout is not None and sum(map(len, layout.lengths_per_row)) > hidden_states.shape[0]:
             if initial_states is not None or return_final_states:
