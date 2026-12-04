@@ -230,6 +230,21 @@ def _map_with_columns_by_split(
     )
 
 
+def _scratch_or_cache_file_name(
+    operation: str,
+    fn: Callable,
+    dataset: Dataset | DatasetDict,
+    desc: str | None,
+    op_kwargs: dict,
+    cache_key_extras: dict | None = None,
+) -> str:
+    """Cache filename for a coordinated map or filter. Inside :func:`scratch_dataset_maps`, the file is deleted on exit
+    and read by no other rank or run, so a unique scratch name skips hashing the callable's captured tokenizer."""
+    if _scratch_cache_dir is not None:
+        return f"scratch-{operation}-{uuid.uuid4().hex}.arrow"
+    return map_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras)
+
+
 def _cached_map_or_filter(
     operation: str,
     dataset: Dataset | DatasetDict,
@@ -251,7 +266,7 @@ def _cached_map_or_filter(
             f"op's own num_proc parameter."
         )
     reject_self_capturing_fn(fn, num_proc, operation_name)
-    cache_file_name = map_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras=cache_key_extras)
+    cache_file_name = _scratch_or_cache_file_name(operation, fn, dataset, desc, op_kwargs, cache_key_extras)
     # Wrapped after the naming, which reads the bare callable's source and closure. A coroutine function stays bare:
     # datasets' map and filter pick their async path off the callable they are handed.
     if _maps_in_workers(num_proc) and not inspect.iscoroutinefunction(fn):
@@ -355,7 +370,7 @@ def coordinated_balanced_arrow_map(
     no worker holds the costliest rows alone. The rows keep their order, and the result keeps ``dataset``'s format."""
     if len(weights) != len(dataset):
         raise ValueError(f"weights length ({len(weights)}) must match dataset length ({len(dataset)}).")
-    cache_file_name = map_cache_file_name("map", batch_fn, dataset, desc, {}, cache_key_extras={"runs": "balanced"})
+    cache_file_name = _scratch_or_cache_file_name("map", batch_fn, dataset, desc, {}, {"runs": "balanced"})
     effective_workers = 1 if len(dataset) == 0 or not _maps_in_workers(num_proc) else min(num_proc, len(dataset))
     bounds = balance_row_runs(weights, effective_workers, _PACK_BATCH_ROWS)
     # A single empty slice (0, 0) runs ``batch_fn`` once on empty corpora so output columns and Arrow types remain.
