@@ -21,13 +21,18 @@ from halo.data.completion_spans import (
 )
 from halo.data.conversation import TEMPLATE_COLUMN_KNOBS, reject_unsupported_media_parts, resolve_json_value
 from halo.data.pipeline.coordinated_map import (
-    coordinated_arrow_map,
+    coordinated_balanced_arrow_map,
     coordinated_drop_rejected_rows,
     coordinated_map,
     resolve_map_num_proc,
 )
 from halo.data.pipeline.rejected_rows import report_rejected_rows
-from halo.data.pipeline.text_rows import build_chat_row_processor, build_text_batch_processor, text_render_kwargs
+from halo.data.pipeline.text_rows import (
+    build_chat_row_processor,
+    build_text_batch_processor,
+    count_text_characters,
+    text_render_kwargs,
+)
 from halo.data.pipeline.vlm_rows import build_vlm_history
 from halo.data.preprocessed.metadata import PreprocessingConfig
 from halo.data.turn_markers import resolve_eos_token_ids, tokenize_response_template
@@ -107,6 +112,26 @@ def resolve_label_eos_token_ids(config: PreprocessingConfig, tokenizer: PreTrain
     return resolve_eos_token_ids(tokenizer, hf_config, generation_config)
 
 
+def _require_kept_rows(
+    original_len: int,
+    tokenized: Dataset,
+    config: PreprocessingConfig,
+    split_name: str,
+    *,
+    stage: str,
+    cause: str,
+    context: str,
+) -> None:
+    """Refuses a split that lost every row: a config error, and ``cause`` names the ones that apply to ``stage``."""
+    if original_len > 0 and len(tokenized) == 0:
+        raise ValueError(
+            f"Every example in the '{split_name}' split was dropped during {stage} "
+            f"({original_len} → 0). The usual cause is {cause}, not max_length={config.max_length}. "
+            f"Inspect one raw example against the config."
+        )
+    report_rejected_rows(original_len, len(tokenized), context)
+
+
 def _drop_rejected_rows(
     tokenized: Dataset,
     config: PreprocessingConfig,
@@ -116,21 +141,12 @@ def _drop_rejected_rows(
     cause: str,
     context: str,
 ) -> Dataset:
-    """Refuses a split that lost every row: a config error, and ``cause`` names the ones that apply to ``stage``."""
+    """The rows a per-row map kept, refused when none remain (:func:`_require_kept_rows`)."""
     original_len = len(tokenized)
     tokenized = coordinated_drop_rejected_rows(
         tokenized, desc=f"filtering {split_name}", num_proc=resolve_map_num_proc(config.num_proc)
     )
-    filtered_len = len(tokenized)
-
-    if original_len > 0 and filtered_len == 0:
-        raise ValueError(
-            f"Every example in the '{split_name}' split was dropped during {stage} "
-            f"({original_len} → 0). The usual cause is {cause}, not max_length={config.max_length}. "
-            f"Inspect one raw example against the config."
-        )
-
-    report_rejected_rows(original_len, filtered_len, context)
+    _require_kept_rows(original_len, tokenized, config, split_name, stage=stage, cause=cause, context=context)
     return tokenized
 
 
@@ -217,6 +233,14 @@ def tokenize_dataset(
         "num_proc": resolve_map_num_proc(config.num_proc),
         "remove_columns": list(dataset.column_names),
     }
+    rejection = {
+        "stage": "tokenization",
+        "cause": (
+            "a wrong field name (check conversation_field / text_field) or an "
+            "assistant_message_template that does not match the rendered assistant turn"
+        ),
+        "context": f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
+    }
     if config.mode == "text":
         # A packed raw-text artifact leaves the overflow to the strategy.
         process_batch = build_text_batch_processor(
@@ -226,7 +250,14 @@ def tokenize_dataset(
             append_eos=config.append_eos,
             truncate=not config.pack_sequences,
         )
-        tokenized = coordinated_arrow_map(dataset, process_batch, **map_kwargs)
+        tokenized = coordinated_balanced_arrow_map(
+            dataset,
+            process_batch,
+            count_text_characters(dataset, config.text_field),
+            desc=map_kwargs["desc"],
+            num_proc=map_kwargs["num_proc"],
+        )
+        _require_kept_rows(len(dataset), tokenized, config, split_name, **rejection)
     else:
         process_row = build_chat_row_processor(
             tokenizer=tokenizer,
@@ -236,17 +267,7 @@ def tokenize_dataset(
             **text_render_kwargs(config),
         )
         tokenized = coordinated_map(dataset, process_row, **map_kwargs)
-    tokenized = _drop_rejected_rows(
-        tokenized,
-        config,
-        split_name,
-        stage="tokenization",
-        cause=(
-            "a wrong field name (check conversation_field / text_field) or an "
-            "assistant_message_template that does not match the rendered assistant turn"
-        ),
-        context=f"tokenization of '{split_name}' (rows over max_length={config.max_length})",
-    )
+        tokenized = _drop_rejected_rows(tokenized, config, split_name, **rejection)
     tokenized = _bake_labels(tokenized, tokenizer, config, split_name, eos_token_ids)
     _reject_fully_masked_labels(tokenized, split_name)
     return tokenized
