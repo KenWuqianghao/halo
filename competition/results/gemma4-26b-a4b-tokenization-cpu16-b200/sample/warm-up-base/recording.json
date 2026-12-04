@@ -1,10 +1,13 @@
 {
  "mode": "tokenization",
- "tokenize_s": 19.593,
- "load_s": 1.01,
+ "tokenize_s": 28.72,
+ "load_s": 3.088,
+ "cpu_seconds": 277.4,
+ "cgroup_cpu_seconds": null,
+ "cgroup_outside_run": null,
  "tokenized_rows": 100000,
  "total_tokens": 103527061,
- "tokens_per_second": 5283829.38582833,
+ "tokens_per_second": 3604736.864557296,
  "content_sha256": "dae5e4493a27859e2b32382bb5dc99205eb24b3ef391b0a552054c3283387cab",
  "batch_digests": {
   "0": [
@@ -407,12 +410,12 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/tmp/job-0_m24wec/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/scratch/ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
- "cpu_count": 33,
- "cpus_usable": 33,
+ "cpu_count": 17,
+ "cpus_usable": 17,
  "cpus_pinned": [
   0,
   1,
@@ -447,7 +450,7 @@
   "RAYON_NUM_THREADS": null,
   "OMP_NUM_THREADS": "17"
  },
- "tokenizer": "/__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
+ "tokenizer": "/scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52",
  "tokenizer_sha256": "bca34862f49c6a63155300a313b0d3f901ad1c16d619d19c2677ba963449085d",
  "tokenizer_backend": "hf",
  "max_length": 4096,
@@ -463,5 +466,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "5e869ccc79a27977ea841663436945677107dfc1a95fe6ddba82ec57f4a2d1bc"
+ "config_sha256": "e1b69f81931b244638386b8fd4b2e99ccc85d9c62db0c7c114f5fc9cba1d4a1e"
 }

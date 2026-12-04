@@ -31,26 +31,30 @@ track: "opt-gemma"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Raw-text tokenization in batched Arrow maps, with one backend call per batch"
+title: "Raw-text tokenization in balanced Arrow batch maps, one Rust call per batch"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
 description: >-
-  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call and then filtered the
-  rejected rows one Python dict at a time. It now does three things. (1) The rejected-row filter reads Arrow columns
-  and finds the kept rows with numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py,
-  coordinated_drop_rejected_rows in halo/data/pipeline/coordinated_map.py). (2) Text mode tokenizes each batch of
-  1,000 documents as a pyarrow.Table in, pyarrow.Table out, and writes input_ids as int32 and attention_mask as int8
-  directly (build_text_batch_processor in halo/data/pipeline/text_rows.py, coordinated_arrow_map in
-  coordinated_map.py). (3) When the tokenizer uses the stock TokenizersBackend encode path, a batch is one
-  encode_batch_fast call on the Rust backend, which skips the offsets nobody reads; it sets the same backend state
-  the stock call sets first. Any tokenizer that overrides _encode_plus keeps the per-document tokenizer() call.
-  The ids are the same bit for bit: the kit's batch_digests check passes on every repeat. Less time goes to Python
-  objects, so more of the stage is the tokenizer itself.
+  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call, pickled the tokenizer
+  into every map task, gave workers equal row counts of unequal text, and then filtered rejected rows one Python dict
+  at a time. Now: (1) text mode tokenizes each batch as a pyarrow.Table and writes input_ids as int32 and
+  attention_mask as int8 (build_text_batch_processor in halo/data/pipeline/text_rows.py); (2) on the stock
+  TokenizersBackend path a batch is one encode_batch_fast call on the Rust backend, and a tokenizer that overrides
+  _encode_plus keeps the per-document call; (3) where an exhaustive check of the vocabulary proves the ids cannot
+  change (can_ignore_bpe_merges), that call runs with the BPE model's ignore_merges on; (4) forked map workers
+  inherit the map callable instead of unpickling the tokenizer (_WorkerMapCallable in coordinated_map.py); (5) the
+  map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass
+  runs (coordinated_balanced_arrow_map); (6) the rejected-row filter of the other modes reads Arrow columns with
+  numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
+  pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
+  tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
+  inside scratch_dataset_maps skip the cache fingerprint. The token ids are the same bit for bit: the kit's
+  batch_digests check passes on every repeat.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: "e4048dd7cbbfbc71dacf58281fa0f9063675af9f"
+base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -81,17 +85,17 @@ run:
 result:
   metric: "text-tokens per second over the whole pinned text sample, on 16 pinned CPUs"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "text-tokens/s"
-  baseline: 5186243.8  # headline number WITHOUT your change (base commit, or the base model)
-  value: 7154612.2     # the same WITH it
+  baseline: 3556215.3  # headline number WITHOUT your change (base commit, or the base model)
+  value: 8734411.1     # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: null
-  conditions: "reference row gemma4-26b-a4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base e4048dd7cbbfbc71dacf58281fa0f9063675af9f, gain 1.3795 (+37.95%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests."  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "reference row gemma4-26b-a4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 2.4561 (+145.61%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 48.7/30.7, 30.9. Seconds the head's median saves in the clock and from launch to exit: whole sample 17.3/18.0. The head's warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.60/0.71 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "whole sample", baseline: 5186243.8, value: 7154612.2}
+    - {label: "whole sample", baseline: 3556215.3, value: 8734411.1}
   # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
@@ -172,15 +176,15 @@ artifacts: ["competition/results/gemma4-26b-a4b-tokenization-cpu16-b200"]  # pat
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 # notes: free form: anything else the judges should know
 notes: >-
-  Measured on Modal in a B200 container with 17 CPUs; the row uses CPUs only. The same code is submitted to the
-  other optimization tracks, each measured on its own reference row. Each measure launch took 31.5 to
-  37.3 s with the model and sample cached.
+  Measured on Modal in a B200 container with 17 CPUs, with the kit of base_commit 2edfc96f; the row uses CPUs only.
+  The same code is submitted to the other optimization tracks, each measured on its own reference row in the same
+  container. Each measured launch took 30.7 s (head) and 48.7 s (base) from launch to exit, with the model and
+  sample cached.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
-  Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time (profiled on
-  a 16-CPU Modal container), so the row's pinned hf backend limits further gains. A tokenizer that overrides
-  _encode_plus takes the per-document path and gets only the Arrow and filter gains. Measured on the
-  tokenizer of google/gemma-4-26B-A4B-it only.
+  Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
+  vocabulary check proves it. A tokenizer that overrides _encode_plus takes the per-document path and gets only the
+  Arrow, worker and filter gains. Measured on the tokenizer of google/gemma-4-26B-A4B-it and the kit's FineWeb-Edu sample only.
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

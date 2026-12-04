@@ -6,6 +6,8 @@ from typing import Any
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
+from datasets import Dataset
 from transformers import PreTrainedTokenizer, TokenizersBackend
 from transformers.tokenization_utils_base import TruncationStrategy
 from transformers.utils import PaddingStrategy
@@ -23,7 +25,10 @@ from halo.data.conversation import (
     resolve_json_value,
 )
 from halo.data.pipeline.rejected_rows import build_rejection_row
+from halo.log import info_logger
 from halo.models.introspection.context_window import is_bounded_length
+
+logger = info_logger(__name__)
 
 _TEXT_RENDER_KNOBS = (
     "conversation_field",
@@ -32,6 +37,9 @@ _TEXT_RENDER_KNOBS = (
     "interleaved_thinking",
     *TEMPLATE_COLUMN_KNOBS,
 )
+
+# Strided vocabulary entries checked before materializing the full vocab dict, so conflicting BPEs reject in <1 ms.
+_IGNORE_MERGES_PRECHECK_SAMPLES = 256
 
 
 def text_render_kwargs(args) -> dict[str, Any]:
@@ -156,12 +164,65 @@ def build_chat_row_processor(
     return process_row
 
 
-def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
-    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them. A tokenizer on
-    the stock fast encode path encodes the batch in one backend call that skips the character offsets; any other (a
-    model's own ``_encode_plus``, the gigatoken proxy, a slow tokenizer) encodes text by text."""
-    if getattr(type(tokenizer), "_encode_plus", None) is not TokenizersBackend._encode_plus:
-        return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+_STOCK_FAST_ENCODE_METHODS = ("__call__", "_encode_plus", "set_truncation_and_padding")
+
+
+def _is_stock_fast_encode(tokenizer: PreTrainedTokenizer) -> bool:
+    """``tokenizer`` runs the stock fast ``_encode_plus``: no model override, no gigatoken proxy, no slow tokenizer."""
+    cls = type(tokenizer)
+    instance_dict = getattr(tokenizer, "__dict__", ())
+    return not hasattr(tokenizer, "_switch_to_input_mode") and all(
+        name not in instance_dict and getattr(cls, name, None) is getattr(TokenizersBackend, name)
+        for name in _STOCK_FAST_ENCODE_METHODS
+    )
+
+
+def can_ignore_bpe_merges(tokenizer: PreTrainedTokenizer) -> bool:
+    """Whether enabling ``backend_tokenizer.model.ignore_merges`` is proven to emit the exact same token IDs on every
+    input. Exhaustively checks ``model.tokenize(word) == [tid]`` over the base BPE vocabulary; returns ``False`` when
+    ``ignore_merges`` is already on, the model is not a deterministic affix-free BPE, or any vocab entry conflicts."""
+    backend = getattr(tokenizer, "backend_tokenizer", None)
+    model = getattr(backend, "model", None)
+    if model is None or getattr(model, "ignore_merges", None) is not False:
+        return False
+    if getattr(model, "dropout", None) is not None:
+        return False
+    if getattr(model, "continuing_subword_prefix", None) or getattr(model, "end_of_word_suffix", None):
+        return False
+    tokenize = getattr(model, "tokenize", None)
+    get_vocab = getattr(backend, "get_vocab", None)
+    if not callable(tokenize) or not callable(get_vocab):
+        return False
+
+    # Fail fast on conflicting BPE models before materializing the full vocabulary dictionary.
+    id_to_token = getattr(model, "id_to_token", None)
+    get_vocab_size = getattr(backend, "get_vocab_size", None)
+    if callable(id_to_token) and callable(get_vocab_size):
+        vocab_size = get_vocab_size(with_added_tokens=False)
+        step = max(1, vocab_size // _IGNORE_MERGES_PRECHECK_SAMPLES)
+        for tid in range(0, vocab_size, step):
+            word = id_to_token(tid)
+            if word is None:
+                continue
+            tokens = tokenize(word)
+            if len(tokens) != 1 or tokens[0].id != tid:
+                return False
+
+    vocab = get_vocab(with_added_tokens=False)
+    if not vocab:
+        return False
+    for word, tid in vocab.items():
+        tokens = tokenize(word)
+        if len(tokens) != 1 or tokens[0].id != tid:
+            return False
+    return True
+
+
+def _encode_in_one_call(
+    tokenizer: PreTrainedTokenizer, texts: list[str], *, ignore_merges: bool = False
+) -> list[list[int]]:
+    """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them, from one backend
+    call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts."""
     # The backend state the stock path sets before it encodes.
     tokenizer.set_truncation_and_padding(
         padding_strategy=PaddingStrategy.DO_NOT_PAD,
@@ -173,7 +234,29 @@ def _encode_documents(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[
     )
     backend = tokenizer.backend_tokenizer
     backend.encode_special_tokens = tokenizer.split_special_tokens
-    return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    if not ignore_merges:
+        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    model = backend.model
+    previous = model.ignore_merges
+    model.ignore_merges = True
+    try:
+        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+    finally:
+        model.ignore_merges = previous
+
+
+def _encode_each(tokenizer: PreTrainedTokenizer, texts: list[str]) -> list[list[int]]:
+    """Each text's ids from its own ``tokenizer(text, add_special_tokens=False, truncation=False)`` call."""
+    return [tokenizer(text, add_special_tokens=False, truncation=False)["input_ids"] for text in texts]
+
+
+def count_text_characters(dataset: Dataset, text_field: str) -> np.ndarray:
+    """Each row's ``text_field`` length in characters, 0 for a null or a non-string column: the work a raw-text row
+    costs to tokenize."""
+    column = dataset.select_columns([text_field]).with_format("arrow")[:].column(text_field)
+    if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
+        return np.zeros(len(column), dtype=np.int64)
+    return pc.fill_null(pc.utf8_length(column), 0).to_numpy().astype(np.int64)
 
 
 def build_text_batch_processor(
@@ -184,28 +267,39 @@ def build_text_batch_processor(
     truncate: bool = True,
 ) -> Callable[[pa.Table], pa.Table]:
     """Batch map over Arrow for raw-text (pretraining) documents: each document's ids with a trailing EOS, so packing
-    keeps boundaries, and an all-ones mask; an empty or non-string text becomes the typed rejection row. The ids are
-    ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
+    keeps boundaries, and an all-ones mask. A document the rejected-row filter would drop (an empty or non-string text,
+    or no ids at all) is left out, so the output can hold fewer rows than the input and needs no filter pass. The ids
+    are ``int32`` and the mask ``int8``, the types ``datasets`` stores those columns in. ``truncate=False`` when packing
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
+    if _is_stock_fast_encode(tokenizer):
+        use_ignore_merges = can_ignore_bpe_merges(tokenizer)
+        encode = (
+            functools.partial(_encode_in_one_call, ignore_merges=True) if use_ignore_merges else _encode_in_one_call
+        )
+        if use_ignore_merges:
+            logger.info(
+                "Raw-text tokenization: %s encodes each batch in one backend call (verified BPE ignore_merges fast path)",
+                type(tokenizer).__name__,
+            )
+        else:
+            logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
+    else:
+        encode = _encode_each
+        logger.info(
+            "Raw-text tokenization: %s does not run the stock fast _encode_plus, so each document takes its own "
+            "tokenizer call (slower, same ids)",
+            type(tokenizer).__name__,
+        )
     eos_id = tokenizer.eos_token_id
     tail = [eos_id] if append_eos and eos_id is not None else []
     # Reserve the last slot for EOS before appending, so an at/over-max_length doc keeps its EOS.
     cap = max_length - len(tail) if truncate else None
-    rejection = build_rejection_row()
 
     def process_batch(batch: pa.Table) -> pa.Table:
-        texts = batch.column(text_field).to_pylist()
-        kept = [row for row, text in enumerate(texts) if isinstance(text, str) and text]
-        rows = [rejection["input_ids"]] * len(texts)
-        encoded = _encode_documents(tokenizer, [texts[row] for row in kept])
-        for row, ids in zip(kept, encoded, strict=True):
-            rows[row] = ids[:cap] + tail
+        texts = [text for text in batch.column(text_field).to_pylist() if isinstance(text, str) and text]
+        rows = [kept for ids in encode(tokenizer, texts) if (kept := ids[:cap] + tail)]
         input_ids = pa.array(rows, type=pa.list_(pa.int32()))
-        mask = np.ones(len(input_ids.values), dtype=np.int8)
-        rejected = np.ones(len(texts), dtype=bool)
-        rejected[kept] = False
-        mask[input_ids.offsets.to_numpy()[:-1][rejected]] = rejection["attention_mask"][0]
-        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(mask))
+        attention_mask = pa.ListArray.from_arrays(input_ids.offsets, pa.array(np.ones(len(input_ids.values), np.int8)))
         return pa.table({"input_ids": input_ids, "attention_mask": attention_mask})
 
     return process_batch

@@ -354,5 +354,26 @@ def test_the_bake_leaves_no_map_cache_behind_and_stores_no_full_sequence_labels(
         assert set(features) == {"input_ids", "seq_lengths"}, features
 
 
+def test_concurrent_tokenizer_and_dataset_load_propagates_errors(tmp_path):
+    """Concurrent tokenizer and input loading must surface either branch's failure loudly."""
+    tokenizer_err = _run(
+        [arg for arg in _DOC_TEXT_ARGV if arg != "--pack_sequences"],
+        prelude=(
+            "def _bad_tok(cfg):\n"
+            "    raise RuntimeError('tokenizer boom')\n"
+            "prepare_dataset_tool.load_tokenizer = _bad_tok\n"
+        ),
+    )
+    assert "RAISED:RuntimeError:tokenizer boom" in tokenizer_err, tokenizer_err
+
+    absent = str(tmp_path / "missing.parquet")
+    raw_argv = ["--model_name_or_path", "dummy-model", "--mode", "text", "--text_field", "text"]
+    driver = _DRIVER.format(argv=["--input", absent, "--output", str(tmp_path / "out"), *raw_argv], prelude="")
+    env = {**os.environ, "PYTHONPATH": str(REPO_ROOT) + os.pathsep + os.environ.get("PYTHONPATH", "")}
+    proc = subprocess.run([sys.executable, "-c", driver], capture_output=True, text=True, env=env, cwd=REPO_ROOT)
+    out = proc.stdout + proc.stderr
+    assert "RAISED:FileNotFoundError" in out, out
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
