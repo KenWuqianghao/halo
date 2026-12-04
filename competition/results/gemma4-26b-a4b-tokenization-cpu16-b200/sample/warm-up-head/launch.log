@@ -1,6 +1,6 @@
-2026-12-04 03:35:13,284 INFO Loading tokenizer from /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52
-[INFO|configuration_utils.py:1035] 2026-12-04 03:35:13,284 >> loading configuration file /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/config.json
-[INFO|configuration_utils.py:1109] 2026-12-04 03:35:13,288 >> Model config Gemma4Config {
+2026-12-04 05:14:28,418 INFO Loading tokenizer from /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+[INFO|configuration_utils.py:1035] 2026-12-04 05:14:28,419 >> loading configuration file /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 05:14:28,424 >> Model config Gemma4Config {
   "architectures": [
     "Gemma4ForConditionalGeneration"
   ],
@@ -151,23 +151,22 @@
   "vision_soft_tokens_per_image": 280
 }
 
-2026-12-04 03:35:14,696 INFO Tokenizer vocab size: 262144
-2026-12-04 03:35:14,696 INFO Pad token: <pad>
-2026-12-04 03:35:14,696 INFO EOS token: <eos>
-2026-12-04 03:35:14,696 INFO Loading dataset from /scratch/ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
-2026-12-04 03:35:14,696 INFO Loading dataset from local file: /scratch/ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
-Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 100000 examples [00:00, 102552.33 examples/s]Generating train split: 100000 examples [00:00, 102128.92 examples/s]
-2026-12-04 03:35:16,036 INFO   train: 100000 examples
-2026-12-04 03:35:16,036 INFO     columns: ['id', 'text']
-2026-12-04 03:35:16,036 INFO Tokenizing train split (100000 examples)...
-2026-12-04 03:35:16,036 INFO Raw-text tokenization: GemmaTokenizer encodes each batch in one backend call
-2026-12-04 03:35:16,899 INFO [map operation (tokenizing train)] Main (rank 0)...
-tokenizing train (num_proc=16):   0%|          | 0/112 [00:00<?, ? examples/s]tokenizing train (num_proc=16):   1%|          | 1/112 [00:01<02:59,  1.62s/ examples]tokenizing train (num_proc=16):  10%|▉         | 11/112 [00:01<00:11,  8.64 examples/s]tokenizing train (num_proc=16):  15%|█▌        | 17/112 [00:02<00:10,  9.12 examples/s]tokenizing train (num_proc=16):  21%|██        | 23/112 [00:02<00:06, 13.57 examples/s]tokenizing train (num_proc=16):  29%|██▊       | 32/112 [00:02<00:03, 21.60 examples/s]tokenizing train (num_proc=16):  34%|███▍      | 38/112 [00:03<00:04, 16.70 examples/s]tokenizing train (num_proc=16):  39%|███▉      | 44/112 [00:03<00:03, 20.64 examples/s]tokenizing train (num_proc=16):  44%|████▍     | 49/112 [00:03<00:03, 16.33 examples/s]tokenizing train (num_proc=16):  50%|█████     | 56/112 [00:03<00:02, 21.40 examples/s]tokenizing train (num_proc=16):  54%|█████▍    | 61/112 [00:03<00:02, 24.64 examples/s]tokenizing train (num_proc=16):  58%|█████▊    | 65/112 [00:04<00:02, 17.71 examples/s]tokenizing train (num_proc=16):  62%|██████▏   | 69/112 [00:04<00:02, 20.27 examples/s]tokenizing train (num_proc=16):  66%|██████▌   | 74/112 [00:04<00:01, 23.81 examples/s]tokenizing train (num_proc=16):  70%|██████▉   | 78/112 [00:04<00:01, 25.34 examples/s]tokenizing train (num_proc=16):  73%|███████▎  | 82/112 [00:05<00:01, 17.19 examples/s]tokenizing train (num_proc=16):  80%|████████  | 90/112 [00:05<00:00, 25.83 examples/s]tokenizing train (num_proc=16):  85%|████████▍ | 95/112 [00:05<00:00, 28.22 examples/s]tokenizing train (num_proc=16):  88%|████████▊ | 99/112 [00:05<00:00, 17.70 examples/s]tokenizing train (num_proc=16):  96%|█████████▌| 107/112 [00:06<00:00, 25.74 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:06<00:00, 17.74 examples/s]
-2026-12-04 03:35:23,235 INFO [map operation (tokenizing train)] Main (rank 0) completed
-2026-12-04 03:35:23,237 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
-2026-12-04 03:35:24,293 INFO Loading tokenizer from /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52
-[INFO|configuration_utils.py:1035] 2026-12-04 03:35:24,294 >> loading configuration file /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/config.json
-[INFO|configuration_utils.py:1109] 2026-12-04 03:35:24,299 >> Model config Gemma4Config {
+2026-12-04 05:14:29,997 INFO Tokenizer vocab size: 262144
+2026-12-04 05:14:29,997 INFO Pad token: <pad>
+2026-12-04 05:14:29,997 INFO EOS token: <eos>
+2026-12-04 05:14:29,997 INFO Loading dataset from /scratch/ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 05:14:29,997 INFO Loading dataset from local file: /scratch/ref/results/gemma4-26b-a4b-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 05:14:31,078 INFO   train: 100000 examples
+2026-12-04 05:14:31,078 INFO     columns: ['id', 'text']
+2026-12-04 05:14:31,079 INFO Tokenizing train split (100000 examples)...
+2026-12-04 05:14:31,079 INFO Raw-text tokenization: GemmaTokenizer encodes each batch in one backend call
+2026-12-04 05:14:31,221 INFO [map operation (tokenizing train)] Main (rank 0)...
+tokenizing train (num_proc=16):   0%|          | 0/112 [00:00<?, ? examples/s]tokenizing train (num_proc=16):   1%|          | 1/112 [00:01<02:54,  1.57s/ examples]tokenizing train (num_proc=16):  11%|█         | 12/112 [00:01<00:10,  9.46 examples/s]tokenizing train (num_proc=16):  15%|█▌        | 17/112 [00:02<00:13,  7.20 examples/s]tokenizing train (num_proc=16):  19%|█▉        | 21/112 [00:02<00:09,  9.54 examples/s]tokenizing train (num_proc=16):  22%|██▏       | 25/112 [00:02<00:07, 12.31 examples/s]tokenizing train (num_proc=16):  28%|██▊       | 31/112 [00:03<00:04, 16.76 examples/s]tokenizing train (num_proc=16):  31%|███▏      | 35/112 [00:03<00:07, 10.10 examples/s]tokenizing train (num_proc=16):  34%|███▍      | 38/112 [00:04<00:06, 11.42 examples/s]tokenizing train (num_proc=16):  38%|███▊      | 42/112 [00:04<00:04, 14.44 examples/s]tokenizing train (num_proc=16):  41%|████      | 46/112 [00:04<00:03, 16.82 examples/s]tokenizing train (num_proc=16):  44%|████▍     | 49/112 [00:04<00:06,  9.76 examples/s]tokenizing train (num_proc=16):  46%|████▋     | 52/112 [00:05<00:05, 11.42 examples/s]tokenizing train (num_proc=16):  50%|█████     | 56/112 [00:05<00:03, 14.40 examples/s]tokenizing train (num_proc=16):  54%|█████▍    | 61/112 [00:05<00:02, 18.76 examples/s]tokenizing train (num_proc=16):  57%|█████▋    | 64/112 [00:05<00:02, 19.20 examples/s]tokenizing train (num_proc=16):  60%|█████▉    | 67/112 [00:06<00:04, 10.49 examples/s]tokenizing train (num_proc=16):  62%|██████▏   | 69/112 [00:06<00:03, 10.91 examples/s]tokenizing train (num_proc=16):  64%|██████▍   | 72/112 [00:06<00:03, 12.84 examples/s]tokenizing train (num_proc=16):  70%|██████▉   | 78/112 [00:06<00:01, 19.64 examples/s]tokenizing train (num_proc=16):  72%|███████▏  | 81/112 [00:07<00:03,  9.08 examples/s]tokenizing train (num_proc=16):  79%|███████▊  | 88/112 [00:07<00:01, 14.61 examples/s]tokenizing train (num_proc=16):  84%|████████▍ | 94/112 [00:07<00:00, 18.91 examples/s]tokenizing train (num_proc=16):  88%|████████▊ | 98/112 [00:08<00:01,  9.99 examples/s]tokenizing train (num_proc=16):  96%|█████████▌| 107/112 [00:08<00:00, 16.62 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:08<00:00, 18.94 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:09<00:00, 12.31 examples/s]
+2026-12-04 05:14:40,344 INFO [map operation (tokenizing train)] Main (rank 0) completed
+2026-12-04 05:14:40,347 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
+2026-12-04 05:14:41,874 INFO Loading tokenizer from /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52
+[INFO|configuration_utils.py:1035] 2026-12-04 05:14:41,876 >> loading configuration file /scratch/hf/hub/models--google--gemma-4-26B-A4B-it/snapshots/4d7ae4984b7db7de8f8457170b3f1a419ee76d52/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 05:14:41,882 >> Model config Gemma4Config {
   "architectures": [
     "Gemma4ForConditionalGeneration"
   ],
@@ -318,7 +317,7 @@
   "vision_soft_tokens_per_image": 280
 }
 
-2026-12-04 03:35:25,763 INFO Tokenizer vocab size: 262144
-2026-12-04 03:35:25,764 INFO Pad token: <pad>
-2026-12-04 03:35:25,764 INFO EOS token: <eos>
-[preparation] RESULT {"tokens_per_second": 10401452.470598433, "content_sha256": "dae5e4493a27859e2b32382bb5dc99205eb24b3ef391b0a552054c3283387cab", "workers": 16}
+2026-12-04 05:14:43,482 INFO Tokenizer vocab size: 262144
+2026-12-04 05:14:43,482 INFO Pad token: <pad>
+2026-12-04 05:14:43,482 INFO EOS token: <eos>
+[preparation] RESULT {"tokens_per_second": 8678826.022177227, "content_sha256": "dae5e4493a27859e2b32382bb5dc99205eb24b3ef391b0a552054c3283387cab", "workers": 16}
