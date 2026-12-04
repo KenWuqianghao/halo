@@ -1,10 +1,13 @@
 {
  "mode": "tokenization",
- "tokenize_s": 21.972,
- "load_s": 2.146,
+ "tokenize_s": 21.716,
+ "load_s": 2.231,
+ "cpu_seconds": 250.52,
+ "cgroup_cpu_seconds": null,
+ "cgroup_outside_run": null,
  "tokenized_rows": 100000,
  "total_tokens": 104641092,
- "tokens_per_second": 4762563.5401253095,
+ "tokens_per_second": 4818570.62957175,
  "content_sha256": "f6aa78075f564e8613b6ae08cf685a05d70a7bf597e2ace2ef23305636bce804",
  "batch_digests": {
   "0": [
@@ -407,12 +410,12 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/tmp/job-d38abn92/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
- "cpu_count": 33,
- "cpus_usable": 33,
+ "cpu_count": 17,
+ "cpus_usable": 17,
  "cpus_pinned": [
   0,
   1,
@@ -447,7 +450,7 @@
   "RAYON_NUM_THREADS": null,
   "OMP_NUM_THREADS": "17"
  },
- "tokenizer": "/__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/snapshots/a9904d24bcc1d289a1950fa9d2b978c47cf903b9",
+ "tokenizer": "/scratch/hf/hub/models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/snapshots/a9904d24bcc1d289a1950fa9d2b978c47cf903b9",
  "tokenizer_sha256": "09cb931bc995f3c3241983c8f224d7a0ba02a985f529216f32ebc1866f8d6ae1",
  "tokenizer_backend": "hf",
  "max_length": 4096,
@@ -463,5 +466,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "34710888d77487c50c1321dfa19fd8f7a13899de77b997c6f79b6f608cd44768"
+ "config_sha256": "b8ab8d89e058224e9c8cf9d46095e25c9cff8e40d4ab337445e65bbb6896212f"
 }

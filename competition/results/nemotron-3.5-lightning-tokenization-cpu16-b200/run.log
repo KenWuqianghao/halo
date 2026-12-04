@@ -1,0 +1,18 @@
+[compare] scratch root /scratch/ref (from --root)
+[compare] nemotron-3.5-lightning-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 7 files:  14%|█▍        | 1/7 [00:00<00:00,  9.09it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 10.96it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 10.84it/s]
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample head in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/warm-up-head
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample base in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/warm-up-base
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample base in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/base-1
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample head in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/head-1
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample head in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/head-2
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample base in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/base-2
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample base in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/base-3
+[compare] nemotron-3.5-lightning-tokenization-cpu16 whole sample head in /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/head-3
+nemotron-3.5-lightning-tokenization-cpu16: base 2edfc96f2051, head 615a3b9f0ffb
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   4,814,002.8         9,797,717.8    2.035  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.035 (+103.5%, 1 points outside noise)
+[compare] wrote /scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/result.json
