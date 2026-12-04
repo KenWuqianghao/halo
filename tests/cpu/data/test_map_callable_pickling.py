@@ -6,7 +6,9 @@ counts name one file."""
 
 import functools
 import json
+import multiprocessing
 import os
+import sys
 
 import pytest
 from accelerate import PartialState
@@ -16,6 +18,34 @@ import halo.data.pipeline.coordinated_map as coordination
 from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map
 from halo.data.pipeline.map_cache_key import CACHE_KEY_ATTR, map_cache_file_name
 from tests.common.gloo import run_gloo_ranks
+
+
+def _token_flag() -> str | None:
+    return os.environ.get("TOKENIZERS_PARALLELISM")
+
+
+def _child_token_flag(call, queue) -> None:
+    queue.put(call())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the map workers are forked")
+def test_map_worker_call_enables_tokenizer_threads_only_in_a_child():
+    """The parent map process stays serial. A forked worker turns tokenizer threads on before the map function."""
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    call = coordination._MapWorkerCall(_token_flag)
+
+    assert call() == "false"
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+    context = multiprocessing.get_context("fork")
+    queue = context.Queue()
+    worker = context.Process(target=_child_token_flag, args=(call, queue))
+    worker.start()
+    worker.join(30)
+
+    assert worker.exitcode == 0
+    assert queue.get(timeout=5) == "true"
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+
 
 _ROWS = Dataset.from_dict({"x": list(range(32))})
 
