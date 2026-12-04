@@ -201,8 +201,16 @@ class _ChunkedCausalAttention(torch.autograd.Function):
         lse_all = lse.view(batch * kv_heads, group, seq_len)
 
         dq_flat = torch.empty_like(q_flat) if needs_q else None
-        dk_flat = torch.zeros((batch * kv_heads, seq_len, dim), device=query.device, dtype=torch.float32) if needs_k else None
-        dv_flat = torch.zeros((batch * kv_heads, seq_len, dim), device=query.device, dtype=torch.float32) if needs_v else None
+        dk_flat = (
+            torch.zeros((batch * kv_heads, seq_len, dim), device=query.device, dtype=torch.float32)
+            if needs_k
+            else None
+        )
+        dv_flat = (
+            torch.zeros((batch * kv_heads, seq_len, dim), device=query.device, dtype=torch.float32)
+            if needs_v
+            else None
+        )
 
         for q0 in range(0, seq_len, q_chunk):
             q1 = min(q0 + q_chunk, seq_len)
@@ -292,10 +300,35 @@ def warm_chunked_attention_kernels(device: torch.device, dtype: torch.dtype) -> 
     out2 = torch.empty_like(out1)
     for is_causal in (False, True):
         _fwd_tile_softmax_kernel[(n_rows,)](
-            scores, vec, vec, out1, vec, n_rows, cols, 0, 0, n_rows, 1.0,
-            IS_CAUSAL=is_causal, BLOCK_C=_FWD_BLOCK_C, num_warps=8,
+            scores,
+            vec,
+            vec,
+            out1,
+            vec,
+            n_rows,
+            cols,
+            0,
+            0,
+            n_rows,
+            1.0,
+            IS_CAUSAL=is_causal,
+            BLOCK_C=_FWD_BLOCK_C,
+            num_warps=8,
         )
         _bwd_tile_softmax_kernel[(n_rows, 1)](
-            scores, dp, vec, vec, out1, out2, n_rows, cols, 0, 0, n_rows, 1.0,
-            IS_CAUSAL=is_causal, BLOCK_C=_BWD_BLOCK_C, num_warps=4,
+            scores,
+            dp,
+            vec,
+            vec,
+            out1,
+            out2,
+            n_rows,
+            cols,
+            0,
+            0,
+            n_rows,
+            1.0,
+            IS_CAUSAL=is_causal,
+            BLOCK_C=_BWD_BLOCK_C,
+            num_warps=4,
         )
