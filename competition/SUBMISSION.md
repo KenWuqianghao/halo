@@ -23,12 +23,15 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 - Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
 - The map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass runs (`coordinated_balanced_arrow_map`).
 - The rejected-row filter of the other modes reads Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
+- A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
+- The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
+- Maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
 The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-6,654,083.0 text-tokens/s without the change and 12,043,246.4 text-tokens/s with it, a gain of 80.99%. The conditions:
+4,814,002.8 text-tokens/s without the change and 9,797,717.8 text-tokens/s with it, a gain of 103.53%. The conditions:
 
 - reference row `nemotron-3.5-lightning-tokenization-cpu16`, with the tokenizer of nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16, and the kit of `base_commit` `2edfc96f`
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container with 17 CPUs on Modal
@@ -38,7 +41,7 @@ The token ids are the same bit for bit: the kit's `batch_digests` check passes o
 
 Measured points:
 
-- whole sample: 6,654,083.0 -> 12,043,246.4 text-tokens/s
+- whole sample: 4,814,002.8 -> 9,797,717.8 text-tokens/s
 
 ## How to reproduce
 
@@ -46,7 +49,7 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure nemotron-3.5-lightning-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each measured launch took 22.7 s (head) and 29.1 s (base) from launch to exit, with the model and sample cached.
+It uses CPUs only, measured on a B200 node. Each measured launch took 28.1 s (head) and 39.3 s (base) from launch to exit, with the model and sample cached.
 
 ## What it builds on
 

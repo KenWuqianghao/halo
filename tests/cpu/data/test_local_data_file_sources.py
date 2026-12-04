@@ -3,8 +3,10 @@
 
 import json
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
-from datasets import Dataset
+from datasets import Dataset, Features, Value
 
 from halo.data.sources.loading import load_dataset_from_source
 from halo.data.sources.paths import parse_dataset_source
@@ -54,6 +56,42 @@ def test_a_missing_data_file_raises_a_named_error(tmp_path):
     """Fail loud and say which forms are legal: a silent empty dataset trains on nothing."""
     with pytest.raises(FileNotFoundError, match="save_to_disk"):
         load_dataset_from_source(str(tmp_path / "absent.jsonl"))
+
+
+def test_local_parquet_preserves_schema_handles_empty_invalidates_and_fails_loud(tmp_path, monkeypatch):
+    """Parquet-via-IPC keeps schema and cache backing, handles zero rows, invalidates edits, and fails loud."""
+    monkeypatch.setenv("HF_DATASETS_CACHE", str(tmp_path / "hf_cache"))
+    path = tmp_path / "typed.parquet"
+    pq.write_table(
+        pa.table(
+            {
+                "text": pa.array(["hello", None], type=pa.string()),
+                "ids": pa.array([[1, 2], []], type=pa.list_(pa.int64())),
+                "score": pa.array([1.5, None], type=pa.float32()),
+            }
+        ),
+        path,
+    )
+    loaded = load_dataset_from_source(str(path))["train"]
+    assert loaded.cache_files, "expected memory-mapped Arrow cache file for downstream map workers"
+    assert loaded["text"] == ["hello", None]
+    assert loaded["ids"] == [[1, 2], []]
+    assert loaded["score"][0] == pytest.approx(1.5) and loaded["score"][1] is None
+
+    # Cache hit on unchanged file, then invalidation when edited in-place.
+    assert load_dataset_from_source(str(path))["train"]["text"] == ["hello", None]
+    Dataset.from_dict({"text": ["updated", "rows", "third"]}).to_parquet(str(path))
+    reloaded = load_dataset_from_source(str(path))["train"]
+    assert reloaded["text"] == ["updated", "rows", "third"]
+
+    empty_path = tmp_path / "empty.parquet"
+    Dataset.from_dict({"text": []}, features=Features({"text": Value("string")})).to_parquet(str(empty_path))
+    assert len(load_dataset_from_source(str(empty_path))["train"]) == 0
+
+    bad_path = tmp_path / "corrupt.parquet"
+    bad_path.write_bytes(b"not a parquet file")
+    with pytest.raises((pa.ArrowInvalid, ValueError, FileNotFoundError)):
+        load_dataset_from_source(str(bad_path))
 
 
 if __name__ == "__main__":
