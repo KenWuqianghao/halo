@@ -5,8 +5,7 @@ import os
 from halo.env import env_positive_int
 from halo.log import configure_root_logging
 
-# The parent stays serial. A Rayon pool started here deadlocks in a later fork. A multi-worker map
-# turns parallelism on in the worker, after the fork. setdefault so a user export wins.
+# Tokenizer parallelism deadlocks against dataset multiprocessing; setdefault so a user export wins.
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 configure_root_logging()
 
