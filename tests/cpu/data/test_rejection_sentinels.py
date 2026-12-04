@@ -365,5 +365,26 @@ def test_tokenize_vlm_dataset_survives_all_rejected_writer_batch():
     assert not pa.types.is_null(tokenized.data.schema.field("pixel_values").type)
 
 
+def test_find_valid_rows_handles_non_integer_masks_and_fails_loud():
+    """Bool, float, and fixed-size list masks must keep nonzero rows rather than silently dropping them, and a
+    malformed non-iterable attention_mask must raise loudly instead of returning all False."""
+    ids = pa.array([[1, 2], [3], [4, 5]], type=pa.list_(pa.int64()))
+    bool_mask = pa.array([[True, False], [False], None], type=pa.list_(pa.bool_()))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": bool_mask})).tolist() == [True, False, True]
+
+    float_mask = pa.array([[0.0, 1.0], [0.0], None], type=pa.list_(pa.float32()))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": float_mask})).tolist() == [True, False, True]
+
+    fixed_mask = pa.array([[1, 0], [0, 0], None], type=pa.list_(pa.int64(), 2))
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": fixed_mask})).tolist() == [True, False, True]
+
+    null_mask = pa.nulls(3)
+    assert find_valid_rows(pa.table({"input_ids": ids, "attention_mask": null_mask})).tolist() == [True, True, True]
+
+    scalar_mask = pa.array([1, 0, 1], type=pa.int64())
+    with pytest.raises(TypeError):
+        find_valid_rows(pa.table({"input_ids": ids, "attention_mask": scalar_mask}))
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
