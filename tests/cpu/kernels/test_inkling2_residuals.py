@@ -1,6 +1,7 @@
 #!/usr/bin/env python
 """Unit tests for Inkling 2 fused residual and message-gate helpers."""
 
+import pytest
 import torch
 import torch.nn as nn
 
@@ -34,3 +35,7 @@ def test_fused_message_gate_blend_matches_eager_on_cpu():
     got = fused_message_gate_blend(h, m, fg, mg)
     want = (1 - torch.tanh(fg.float())) * h.float() + torch.tanh(mg.float()) * m.float()
     torch.testing.assert_close(got, want, rtol=0, atol=1e-6)
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

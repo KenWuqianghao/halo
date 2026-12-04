@@ -4,6 +4,8 @@ saved state instead of ``[N, K, H]`` normalized stacks."""
 
 from __future__ import annotations
 
+import itertools
+
 import torch
 import triton
 import triton.language as tl
@@ -671,11 +673,7 @@ def fused_attention_residual(
     """``[..., M, H]`` fp32 weighted sum of RMS-normalized ``[block_states, partial]`` on CUDA for weightless RMSNorm
     and ``M in (1, 2, 3, 4)``; returns ``None`` off CUDA or outside that contract."""
     num_queries = queries.shape[0]
-    if (
-        not block_states.is_cuda
-        or getattr(norm, "weight", None) is not None
-        or num_queries not in _SUPPORTED_QUERIES
-    ):
+    if not block_states.is_cuda or getattr(norm, "weight", None) is not None or num_queries not in _SUPPORTED_QUERIES:
         return None
     eps = float(getattr(norm, "eps", getattr(norm, "variance_epsilon", 1e-6)))
     return _FusedAttentionResidual.apply(block_states, partial_block_states, queries, eps)
@@ -699,7 +697,8 @@ def warm_inkling2_residual_kernels(
     model: torch.nn.Module, *, dtype: torch.dtype, device: torch.device | None = None
 ) -> None:
     """Compile the Inkling 2 residual and message-gate Triton kernels for each ``(hidden, num_queries)`` signature on
-    CUDA so no rank compiles mid-run."""
+    CUDA so no rank compiles mid-run. Triton builds one binary per pointer dtype, and a state, partial or gate input
+    arrives in the run dtype or in fp32, so each kernel is warmed at both."""
     if not torch.cuda.is_available():
         return
     if device is None:
@@ -721,15 +720,18 @@ def warm_inkling2_residual_kernels(
         elif name.endswith("MessageGate"):
             has_message_gate = True
 
-    for hidden, m in sorted(residual_sigs):
-        blocks = torch.zeros((1, 4, 2, hidden), device=device, dtype=dtype, requires_grad=True)
-        partial = torch.zeros((1, 4, hidden), device=device, dtype=torch.float32, requires_grad=True)
+    dtypes = sorted({dtype, torch.float32}, key=str)
+    for (hidden, m), blocks_dtype, partial_dtype in itertools.product(sorted(residual_sigs), dtypes, dtypes):
+        blocks = torch.zeros((1, 4, 2, hidden), device=device, dtype=blocks_dtype, requires_grad=True)
+        partial = torch.zeros((1, 4, hidden), device=device, dtype=partial_dtype, requires_grad=True)
         queries = torch.zeros((m, hidden), device=device, dtype=torch.float32, requires_grad=True)
         out = _FusedAttentionResidual.apply(blocks, partial, queries, 1e-6)
         out.sum().backward()
-    if has_message_gate:
-        h = torch.zeros((1, 4, 64), device=device, dtype=torch.float32, requires_grad=True)
-        msg = torch.zeros_like(h, requires_grad=True)
-        fg = torch.zeros((1, 4, 64), device=device, dtype=dtype, requires_grad=True)
+    if not has_message_gate:
+        return
+    for hidden_dtype, message_dtype, gate_dtype in itertools.product(dtypes, dtypes, dtypes):
+        h = torch.zeros((1, 4, 64), device=device, dtype=hidden_dtype, requires_grad=True)
+        msg = torch.zeros((1, 4, 64), device=device, dtype=message_dtype, requires_grad=True)
+        fg = torch.zeros((1, 4, 64), device=device, dtype=gate_dtype, requires_grad=True)
         mg = torch.zeros_like(fg, requires_grad=True)
         _FusedMessageGateBlend.apply(h, msg, fg, mg).sum().backward()
