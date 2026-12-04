@@ -1,0 +1,18 @@
+[compare] scratch root /scratch/ref (from --root)
+[compare] gpt-oss-20b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Fetching 9 files:  11%|█         | 1/9 [00:00<00:01,  6.43it/s]Fetching 9 files:  89%|████████▉ | 8/9 [00:00<00:00, 29.41it/s]Fetching 9 files: 100%|██████████| 9/9 [00:01<00:00,  6.53it/s]
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/warm-up-head
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/warm-up-base
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-1
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-1
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-2
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-2
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-3
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-3
+gpt-oss-20b-tokenization-cpu16: base 2edfc96f2051, head df5075273978
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   5,351,361.6         9,680,547.5    1.809  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 1.809 (+80.9%, 1 points outside noise)
+[compare] wrote /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/result.json
