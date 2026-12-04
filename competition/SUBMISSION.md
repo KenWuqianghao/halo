@@ -15,20 +15,33 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, built Python lists for each row, and then filtered rejected rows one Python dict at a time. Now text mode tokenizes each batch of 1,000 documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 directly with `build_text_batch_processor` in `halo/data/pipeline/text_rows.py` and `coordinated_arrow_map` in `halo/data/pipeline/coordinated_map.py`. For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend, which skips the offsets that nobody reads. A tokenizer that overrides `_encode_plus` keeps the per-document `tokenizer()` call. The rejected-row filter reads Arrow columns and finds kept rows with numpy, in `find_valid_rows` (`halo/data/pipeline/rejected_rows.py`). The token ids are the same bit for bit, and the kit's `batch_digests` check passes on every repeat.
+The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, pickled the tokenizer into every map task, gave each worker the same number of rows of unequal length, and then filtered rejected rows one Python dict at a time. Now:
+
+- Text mode tokenizes each batch as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`).
+- On the stock `TokenizersBackend` path, a batch is one `encode_batch_fast` call on the Rust backend. A tokenizer that overrides `_encode_plus` keeps the per-document call.
+- Where an exhaustive check of the vocabulary proves that the ids cannot change (`can_ignore_bpe_merges`), that call runs with the BPE model's `ignore_merges` on.
+- Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
+- The map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass runs (`coordinated_balanced_arrow_map`).
+- The rejected-row filter of the other modes reads Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
+- A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
+- The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
+- Maps inside `scratch_dataset_maps` skip the cache fingerprint.
+
+The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-5,511,419.4 text-tokens/s without the change and 8,178,048.1 text-tokens/s with it, a gain of 48.38%. The conditions:
+4,809,261.5 text-tokens/s without the change and 9,409,130.7 text-tokens/s with it, a gain of 95.65%. The conditions:
 
-- reference row `mistral-small-4-tokenization-cpu16`, with the tokenizer of mistralai/Mistral-Small-4-119B-2603
-- CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
+- reference row `mistral-small-4-tokenization-cpu16`, with the tokenizer of mistralai/Mistral-Small-4-119B-2603, and the kit of `base_commit` `2edfc96f`
+- CPU only: 16 map workers on CPUs 0-15, in a B200 container with 17 CPUs on Modal
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
+- every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
 Measured points:
 
-- whole sample: 5,511,419.4 -> 8,178,048.1 text-tokens/s
+- whole sample: 4,809,261.5 -> 9,409,130.7 text-tokens/s
 
 ## How to reproduce
 
@@ -36,7 +49,7 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 30.7 to 38.0 s with the model and sample cached.
+It uses CPUs only, measured on a B200 node. Each measured launch took 29.1 s (head) and 40.2 s (base) from launch to exit, with the model and sample cached.
 
 ## What it builds on
 
@@ -44,7 +57,7 @@ Nothing. The code is new work on top of Halo's `competition` branch at `base_com
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on the tokenizer of mistralai/Mistral-Small-4-119B-2603 only.
+Only the raw-text mode gets faster; chat mode keeps its per-row path. The `ignore_merges` step applies only where the vocabulary check proves it. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and filter gains. Measured on the tokenizer of mistralai/Mistral-Small-4-119B-2603 only.
 
 ## Acknowledgment
 
