@@ -1,6 +1,6 @@
-2026-12-04 03:39:56,555 INFO Loading tokenizer from /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d
-[INFO|configuration_utils.py:1035] 2026-12-04 03:39:56,555 >> loading configuration file /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d/config.json
-[INFO|configuration_utils.py:1109] 2026-12-04 03:39:56,566 >> Model config Mistral3Config {
+2026-12-04 05:20:37,054 INFO Loading tokenizer from /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d
+[INFO|configuration_utils.py:1035] 2026-12-04 05:20:37,054 >> loading configuration file /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 05:20:37,072 >> Model config Mistral3Config {
   "architectures": [
     "Mistral3ForConditionalGeneration"
   ],
@@ -98,23 +98,22 @@
   "vision_feature_layer": -1
 }
 
-2026-12-04 03:39:57,386 INFO Tokenizer vocab size: 131072
-2026-12-04 03:39:57,386 INFO Pad token: <pad>
-2026-12-04 03:39:57,386 INFO EOS token: </s>
-2026-12-04 03:39:57,386 INFO Loading dataset from /scratch/ref/results/mistral-small-4-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
-2026-12-04 03:39:57,386 INFO Loading dataset from local file: /scratch/ref/results/mistral-small-4-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
-Generating train split: 0 examples [00:00, ? examples/s]Generating train split: 100000 examples [00:00, 101477.71 examples/s]Generating train split: 100000 examples [00:00, 101025.11 examples/s]
-2026-12-04 03:39:58,604 INFO   train: 100000 examples
-2026-12-04 03:39:58,604 INFO     columns: ['id', 'text']
-2026-12-04 03:39:58,604 INFO Tokenizing train split (100000 examples)...
-2026-12-04 03:39:58,604 INFO Raw-text tokenization: TokenizersBackend encodes each batch in one backend call
-2026-12-04 03:39:59,042 INFO [map operation (tokenizing train)] Main (rank 0)...
-tokenizing train (num_proc=16):   0%|          | 0/112 [00:00<?, ? examples/s]tokenizing train (num_proc=16):   1%|          | 1/112 [00:01<03:02,  1.64s/ examples]tokenizing train (num_proc=16):   4%|▍         | 5/112 [00:01<00:29,  3.66 examples/s]tokenizing train (num_proc=16):  14%|█▍        | 16/112 [00:01<00:06, 13.99 examples/s]tokenizing train (num_proc=16):  20%|█▉        | 22/112 [00:02<00:07, 11.43 examples/s]tokenizing train (num_proc=16):  27%|██▋       | 30/112 [00:02<00:04, 16.97 examples/s]tokenizing train (num_proc=16):  31%|███▏      | 35/112 [00:03<00:04, 15.51 examples/s]tokenizing train (num_proc=16):  35%|███▍      | 39/112 [00:03<00:04, 15.50 examples/s]tokenizing train (num_proc=16):  39%|███▉      | 44/112 [00:03<00:03, 18.67 examples/s]tokenizing train (num_proc=16):  43%|████▎     | 48/112 [00:03<00:02, 21.54 examples/s]tokenizing train (num_proc=16):  46%|████▋     | 52/112 [00:04<00:03, 17.02 examples/s]tokenizing train (num_proc=16):  49%|████▉     | 55/112 [00:04<00:03, 16.71 examples/s]tokenizing train (num_proc=16):  54%|█████▎    | 60/112 [00:04<00:02, 19.87 examples/s]tokenizing train (num_proc=16):  57%|█████▋    | 64/112 [00:04<00:02, 22.59 examples/s]tokenizing train (num_proc=16):  60%|█████▉    | 67/112 [00:04<00:02, 15.45 examples/s]tokenizing train (num_proc=16):  63%|██████▎   | 71/112 [00:04<00:02, 18.42 examples/s]tokenizing train (num_proc=16):  67%|██████▋   | 75/112 [00:05<00:01, 21.04 examples/s]tokenizing train (num_proc=16):  70%|██████▉   | 78/112 [00:05<00:01, 20.94 examples/s]tokenizing train (num_proc=16):  72%|███████▏  | 81/112 [00:05<00:02, 14.59 examples/s]tokenizing train (num_proc=16):  76%|███████▌  | 85/112 [00:05<00:01, 16.84 examples/s]tokenizing train (num_proc=16):  83%|████████▎ | 93/112 [00:05<00:00, 25.90 examples/s]tokenizing train (num_proc=16):  87%|████████▋ | 97/112 [00:06<00:00, 19.40 examples/s]tokenizing train (num_proc=16):  89%|████████▉ | 100/112 [00:06<00:00, 16.10 examples/s]tokenizing train (num_proc=16):  96%|█████████▋| 108/112 [00:06<00:00, 25.15 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:06<00:00, 22.87 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:07<00:00, 15.81 examples/s]
-2026-12-04 03:40:06,145 INFO [map operation (tokenizing train)] Main (rank 0) completed
-2026-12-04 03:40:06,147 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
-2026-12-04 03:40:07,086 INFO Loading tokenizer from /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d
-[INFO|configuration_utils.py:1035] 2026-12-04 03:40:07,087 >> loading configuration file /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d/config.json
-[INFO|configuration_utils.py:1109] 2026-12-04 03:40:07,090 >> Model config Mistral3Config {
+2026-12-04 05:20:38,154 INFO Tokenizer vocab size: 131072
+2026-12-04 05:20:38,154 INFO Pad token: <pad>
+2026-12-04 05:20:38,155 INFO EOS token: </s>
+2026-12-04 05:20:38,155 INFO Loading dataset from /scratch/ref/results/mistral-small-4-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 05:20:38,155 INFO Loading dataset from local file: /scratch/ref/results/mistral-small-4-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet
+2026-12-04 05:20:39,289 INFO   train: 100000 examples
+2026-12-04 05:20:39,289 INFO     columns: ['id', 'text']
+2026-12-04 05:20:39,290 INFO Tokenizing train split (100000 examples)...
+2026-12-04 05:20:39,290 INFO Raw-text tokenization: TokenizersBackend encodes each batch in one backend call
+2026-12-04 05:20:39,460 INFO [map operation (tokenizing train)] Main (rank 0)...
+tokenizing train (num_proc=16):   0%|          | 0/112 [00:00<?, ? examples/s]tokenizing train (num_proc=16):   1%|          | 1/112 [00:01<02:51,  1.55s/ examples]tokenizing train (num_proc=16):   8%|▊         | 9/112 [00:01<00:14,  7.32 examples/s]tokenizing train (num_proc=16):  12%|█▎        | 14/112 [00:01<00:08, 11.56 examples/s]tokenizing train (num_proc=16):  17%|█▋        | 19/112 [00:02<00:11,  8.12 examples/s]tokenizing train (num_proc=16):  21%|██▏       | 24/112 [00:02<00:07, 11.46 examples/s]tokenizing train (num_proc=16):  27%|██▋       | 30/112 [00:02<00:05, 15.98 examples/s]tokenizing train (num_proc=16):  30%|███       | 34/112 [00:03<00:07,  9.91 examples/s]tokenizing train (num_proc=16):  34%|███▍      | 38/112 [00:03<00:06, 12.33 examples/s]tokenizing train (num_proc=16):  38%|███▊      | 42/112 [00:04<00:04, 14.87 examples/s]tokenizing train (num_proc=16):  41%|████      | 46/112 [00:04<00:04, 15.33 examples/s]tokenizing train (num_proc=16):  44%|████▍     | 49/112 [00:04<00:05, 10.66 examples/s]tokenizing train (num_proc=16):  46%|████▋     | 52/112 [00:04<00:04, 12.56 examples/s]tokenizing train (num_proc=16):  49%|████▉     | 55/112 [00:05<00:03, 14.34 examples/s]tokenizing train (num_proc=16):  54%|█████▎    | 60/112 [00:05<00:02, 19.08 examples/s]tokenizing train (num_proc=16):  56%|█████▋    | 63/112 [00:05<00:02, 17.41 examples/s]tokenizing train (num_proc=16):  59%|█████▉    | 66/112 [00:05<00:04, 11.02 examples/s]tokenizing train (num_proc=16):  61%|██████    | 68/112 [00:06<00:03, 12.10 examples/s]tokenizing train (num_proc=16):  62%|██████▎   | 70/112 [00:06<00:03, 12.56 examples/s]tokenizing train (num_proc=16):  68%|██████▊   | 76/112 [00:06<00:01, 18.71 examples/s]tokenizing train (num_proc=16):  71%|███████   | 79/112 [00:06<00:01, 18.21 examples/s]tokenizing train (num_proc=16):  73%|███████▎  | 82/112 [00:07<00:02, 10.39 examples/s]tokenizing train (num_proc=16):  77%|███████▋  | 86/112 [00:07<00:01, 13.29 examples/s]tokenizing train (num_proc=16):  80%|████████  | 90/112 [00:07<00:01, 16.16 examples/s]tokenizing train (num_proc=16):  85%|████████▍ | 95/112 [00:07<00:00, 21.29 examples/s]tokenizing train (num_proc=16):  88%|████████▊ | 99/112 [00:08<00:01, 10.99 examples/s]tokenizing train (num_proc=16):  92%|█████████▏| 103/112 [00:08<00:00, 13.89 examples/s]tokenizing train (num_proc=16):  96%|█████████▋| 108/112 [00:08<00:00, 18.13 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:08<00:00, 21.32 examples/s]tokenizing train (num_proc=16): 100%|██████████| 112/112 [00:08<00:00, 12.75 examples/s]
+2026-12-04 05:20:48,276 INFO [map operation (tokenizing train)] Main (rank 0) completed
+2026-12-04 05:20:48,279 INFO Filtered out 0/100000 examples (0.0%) rejected during tokenization of 'train' (rows over max_length=4096)
+2026-12-04 05:20:49,759 INFO Loading tokenizer from /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d
+[INFO|configuration_utils.py:1035] 2026-12-04 05:20:49,760 >> loading configuration file /scratch/hf/hub/models--mistralai--Mistral-Small-4-119B-2603/snapshots/a11f36bebf709121056b1dbcc943d1c6afbe494d/config.json
+[INFO|configuration_utils.py:1109] 2026-12-04 05:20:49,766 >> Model config Mistral3Config {
   "architectures": [
     "Mistral3ForConditionalGeneration"
   ],
@@ -212,7 +211,7 @@
   "vision_feature_layer": -1
 }
 
-2026-12-04 03:40:07,553 INFO Tokenizer vocab size: 131072
-2026-12-04 03:40:07,553 INFO Pad token: <pad>
-2026-12-04 03:40:07,553 INFO EOS token: </s>
-[preparation] RESULT {"tokens_per_second": 10908012.135147909, "content_sha256": "2302182d59ddcbff38381957cfbe464e72e473f94ac58835da16a0c783154a82", "workers": 16}
+2026-12-04 05:20:50,362 INFO Tokenizer vocab size: 131072
+2026-12-04 05:20:50,362 INFO Pad token: <pad>
+2026-12-04 05:20:50,362 INFO EOS token: </s>
+[preparation] RESULT {"tokens_per_second": 9321245.03432677, "content_sha256": "2302182d59ddcbff38381957cfbe464e72e473f94ac58835da16a0c783154a82", "workers": 16}

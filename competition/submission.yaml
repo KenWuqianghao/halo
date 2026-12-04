@@ -45,7 +45,10 @@ description: >-
   inherit the map callable instead of unpickling the tokenizer (_WorkerMapCallable in coordinated_map.py); (5) the
   map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass
   runs (coordinated_balanced_arrow_map); (6) the rejected-row filter of the other modes reads Arrow columns with
-  numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py). The token ids are the same bit for bit: the kit's
+  numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
+  pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
+  tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
+  inside scratch_dataset_maps skip the cache fingerprint. The token ids are the same bit for bit: the kit's
   batch_digests check passes on every repeat.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
@@ -82,17 +85,17 @@ run:
 result:
   metric: "text-tokens per second over the whole pinned text sample, on 16 pinned CPUs"  # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "text-tokens/s"
-  baseline: 6731002.2  # headline number WITHOUT your change (base commit, or the base model)
-  value: 10715470.4     # the same WITH it
+  baseline: 4809261.5  # headline number WITHOUT your change (base commit, or the base model)
+  value: 9409130.7     # the same WITH it
   repeats: 3        # how many times you measured each side. At least 3.
   seed: null
-  conditions: "reference row mistral-small-4-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 1.5920 (+59.20%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 29.7/22.8, 21.6. Seconds the head's median saves in the clock and from launch to exit: whole sample 5.8/6.9. The head's warm-up launch in the clock over its measured median: whole sample 0.98. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.71/0.61 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: "reference row mistral-small-4-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 1.9565 (+95.65%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 40.2/29.1, 28.9. Seconds the head's median saves in the clock and from launch to exit: whole sample 10.6/11.1. The head's warm-up launch in the clock over its measured median: whole sample 1.01. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.70/0.73 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points:
-    - {label: "whole sample", baseline: 6731002.2, value: 10715470.4}
+    - {label: "whole sample", baseline: 4809261.5, value: 9409130.7}
   # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
@@ -175,7 +178,7 @@ agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used:
 notes: >-
   Measured on Modal in a B200 container with 17 CPUs, with the kit of base_commit 2edfc96f; the row uses CPUs only.
   The same code is submitted to the other optimization tracks, each measured on its own reference row in the same
-  container. Each measured launch took 22.8 s (head) and 29.7 s (base) from launch to exit, with the model and
+  container. Each measured launch took 29.1 s (head) and 40.2 s (base) from launch to exit, with the model and
   sample cached.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
