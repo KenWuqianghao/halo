@@ -1,10 +1,13 @@
 {
  "mode": "tokenization",
- "tokenize_s": 13.048,
- "load_s": 2.077,
+ "tokenize_s": 10.325,
+ "load_s": 1.626,
+ "cpu_seconds": 110.8,
+ "cgroup_cpu_seconds": null,
+ "cgroup_outside_run": null,
  "tokenized_rows": 100000,
  "total_tokens": 104641092,
- "tokens_per_second": 8019889.185680012,
+ "tokens_per_second": 10135056.754887747,
  "content_sha256": "f6aa78075f564e8613b6ae08cf685a05d70a7bf597e2ace2ef23305636bce804",
  "batch_digests": {
   "0": [
@@ -407,12 +410,12 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/tmp/job-d38abn92/ref/data/samples/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/scratch/ref/results/nemotron-3.5-lightning-tokenization-cpu16/sample/warm-up-head/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
- "cpu_count": 33,
- "cpus_usable": 33,
+ "cpu_count": 17,
+ "cpus_usable": 17,
  "cpus_pinned": [
   0,
   1,
@@ -447,12 +450,12 @@
   "RAYON_NUM_THREADS": null,
   "OMP_NUM_THREADS": "17"
  },
- "tokenizer": "/__modal/volumes/vo-ky75mVsAEMhDrrdMFUtEqU/hf/hub/models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/snapshots/a9904d24bcc1d289a1950fa9d2b978c47cf903b9",
+ "tokenizer": "/scratch/hf/hub/models--nvidia--NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16/snapshots/a9904d24bcc1d289a1950fa9d2b978c47cf903b9",
  "tokenizer_sha256": "09cb931bc995f3c3241983c8f224d7a0ba02a985f529216f32ebc1866f8d6ae1",
  "tokenizer_backend": "hf",
  "max_length": 4096,
  "packing_strategy": "bfd",
- "halo_commit": "1bfb8ef60d6a0b8119c1df9518d931d092cdc41a",
+ "halo_commit": "df50752739781c346a857c924a65e10d19701cdd",
  "versions": {
   "python": "3.12.3",
   "transformers": "5.24.1",
@@ -463,5 +466,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "3450a312a153d1c813b0c8180238eed36cae57f9f1d6e69509b4aedb5c3ddbca"
+ "config_sha256": "229da451a4de80ce846c79aa8d0a4e838db6e5ee8ad663cc3e95c49d8d7f76a5"
 }
