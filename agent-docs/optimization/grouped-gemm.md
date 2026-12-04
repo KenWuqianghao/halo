@@ -59,9 +59,9 @@ Around the kernel sit the token permutation and, for expert-bias models (GptOss)
 
 PyTorch's default backward for a duplicate-valued gather is `index_add_`, whose bf16 kernel has no native atomic add and emulates one with a CAS loop that serializes under the duplicate-row contention. On a profiled gpt-oss-20b EP step that atomic scatter took about 20% of all GPU time and lengthened the DeepEP combine wait.
 
-Never let a duplicate-valued gather fall back to the default `index_add_` backward in a training forward. Both gathers route through custom autograd Functions that keep the gather forward and replace the backward: `MoEGatherPermute` and `MoEExpertBiasGather` (`halo/kernels/moe_permute.py`).
+Never let a duplicate-valued gather fall back to the default `index_add_` backward in a training forward. Both route through custom autograd Functions in `halo/kernels/moe_permute.py` that replace the backward: `MoEGatherPermute` and `MoEExpertBiasAdd`.
 
-The bias gather, `MoEExpertBiasGather` in `EPGptOssMoELayer`'s grouped path, computes `grad_bias` as one GEMM, `onehot(eids)ᵀ @ grad_out`, accumulated in fp32 on the tensor cores for a bf16 bias. It takes no atomic and is more accurate than the bf16 atomic add.
+The bias add, `MoEExpertBiasAdd` in `EPGptOssMoELayer`'s grouped path, adds `bias[eids]` to each projection's output in one Triton pass, over the output when the sum keeps its dtype, and never builds the gathered `[rows, width]` copy. Each element is the eager add's fp32 sum, rounded once. It computes `grad_bias` as one GEMM, `onehot(eids)ᵀ @ grad_out`, accumulated in fp32 on the tensor cores for a bf16 bias. It takes no atomic and is more accurate than the bf16 atomic add.
 
 On that gpt-oss-20b EP step the atomic-free path runs about 5× faster than the default backward, and board power rises from about 34% to about 56% of the limit. Plain FSDP with grouped GEMM runs about 1.65× faster. The loss curve is identical.
 

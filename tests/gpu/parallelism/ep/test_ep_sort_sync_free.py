@@ -21,7 +21,7 @@ from halo.distributed.expert_parallel.moe_layer.compute import _WARMUP_TOKENS
 from halo.distributed.expert_parallel.moe_layer.layer import EPMoELayerBase, named_ep_layers
 from halo.distributed.expert_parallel.parallelize import apply_ep_layers
 from halo.kernels import moe_route_sort
-from halo.kernels.moe_permute import MoEExpertBiasGather, MoEGatherPermute, warm_permute_kernels
+from halo.kernels.moe_permute import MoEExpertBiasAdd, MoEGatherPermute, warm_permute_kernels
 from halo.kernels.moe_route_sort import sort_routing_by_expert, warm_route_sort_kernels
 from tests.common.ep_reference import (
     GroupedSortLayer,
@@ -76,7 +76,7 @@ GEMM_LAZY_LOAD_CASES = (
 SWEEP_ORDERS = ("ascending", "descending")
 RECEIVE_RANGE = "receive "
 # The one-hot GEMM ``onehot(eids)ᵀ @ grad_out`` of GptOss's expert-bias gradient, in the profiler.
-EXPERT_BIAS_BACKWARD = "MoEExpertBiasGatherBackward"
+EXPERT_BIAS_BACKWARD = "MoEExpertBiasAddBackward"
 # In the profiler's names of torch's CUTLASS grouped-GEMM kernels.
 CUTLASS_GROUPED_GEMM_MARKERS = ("GroupProblemShape", "PtrArray")
 GROUPED_GEMM_PREPARE_KERNEL = "prepare_grouped_gemm_data"
@@ -290,6 +290,10 @@ def lazy_load_findings(device) -> list[str]:
             torch.zeros((local_experts, LAZY_LOAD_HIDDEN), device=device, dtype=dtype)
             for dtype in (torch.bfloat16, torch.float32)
         ]
+        # The EP layer's warm-up runs the bias add once per bias dtype, on one row.
+        for bias in biases:
+            one_row = torch.zeros((1, LAZY_LOAD_HIDDEN), device=device, dtype=torch.bfloat16)
+            MoEExpertBiasAdd.apply(one_row, bias, torch.zeros(1, dtype=torch.long, device=device))
         receives = []
         for n_rows, _, inputs in swept_receives(top_k, local_experts):
             weights = inputs.weights.to(device).requires_grad_(True)
@@ -305,7 +309,8 @@ def lazy_load_findings(device) -> list[str]:
                 torch.autograd.grad(sorted_weights, weights, upstream)
                 MoEGatherPermute.apply(tokens, token_idx, inv_map)
                 for bias in biases:
-                    MoEExpertBiasGather.apply(bias, expert_ids)
+                    rows = torch.zeros((expert_ids.numel(), LAZY_LOAD_HIDDEN), device=device, dtype=torch.bfloat16)
+                    MoEExpertBiasAdd.apply(rows, bias, expert_ids)
 
         findings += [
             f"top_k {top_k}, {local_experts} local experts: CUDA loaded {name} past the warm-up"

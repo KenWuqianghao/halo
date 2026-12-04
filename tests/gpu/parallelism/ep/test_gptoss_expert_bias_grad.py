@@ -1,10 +1,11 @@
 #!/usr/bin/env python
-"""``MoEExpertBiasGather``'s atomic-free expert-bias gradient, a GEMM in place of the ``index_add_`` that serializes
-under eids duplication (~12% of the step)."""
+"""``MoEExpertBiasAdd``: the eager ``x + bias[eids]`` bit for bit, written over ``x`` when the dtype allows, and an
+atomic-free expert-bias gradient, a GEMM in place of the ``index_add_`` that serializes under eids duplication (~12% of
+the step)."""
 
 import torch
 
-from halo.kernels.moe_permute import MoEExpertBiasGather
+from halo.kernels.moe_permute import MoEExpertBiasAdd
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import max_abs_rel_err
 
@@ -38,14 +39,29 @@ def _reference_bias_grad(bias, eids, grad):
 
 def _fix_bias_grad(bias, eids, grad):
     b = bias.clone().requires_grad_(True)
-    (MoEExpertBiasGather.apply(b, eids) * grad).sum().backward()
+    x = torch.zeros(eids.shape[0], DIM, device=eids.device, dtype=bias.dtype, requires_grad=True)
+    (MoEExpertBiasAdd.apply(x * 1, b, eids) * grad).sum().backward()
+    assert torch.equal(x.grad, grad), "the gradient of x is not grad_out"
     return b.grad
 
 
-def test_forward_is_plain_gather():
+def test_forward_matches_the_eager_add_in_place():
     bias, eids, _ = _case(torch.bfloat16)
-    out = MoEExpertBiasGather.apply(bias, eids)
-    assert torch.equal(out, bias.index_select(0, eids))  # Byte-identical forward.
+    x = torch.randn(eids.shape[0], DIM, device=eids.device, dtype=torch.bfloat16)
+    want, before = x + bias.index_select(0, eids), x.data_ptr()
+    out = MoEExpertBiasAdd.apply(x, bias, eids)
+    assert torch.equal(out, want)  # Byte-identical to the eager add.
+    assert out.data_ptr() == before and torch.equal(x, want), "a same-dtype add must write over x"
+
+
+def test_fp32_bias_promotes_like_the_eager_add():
+    """An fp32 master bias under ``fp32_experts`` makes the sum fp32, so x keeps its values."""
+    bias, eids, _ = _case(torch.float32)
+    x = torch.randn(eids.shape[0], DIM, device=eids.device, dtype=torch.bfloat16)
+    kept = x.clone()
+    out = MoEExpertBiasAdd.apply(x, bias, eids)
+    assert out.dtype == torch.float32 and torch.equal(out, x + bias.index_select(0, eids))
+    assert torch.equal(x, kept)
 
 
 def test_bias_grad_matches_reference_fp32():
@@ -75,7 +91,8 @@ def test_empty_expert_gets_zero_grad():
 @gpu_test_main(prefix="gptoss_expert_bias_grad", partial_state=False)
 def run(ctx):
     checks: dict[str, bool] = {}
-    record_check(checks, "forward_is_plain_gather", test_forward_is_plain_gather)
+    record_check(checks, "forward_matches_the_eager_add_in_place", test_forward_matches_the_eager_add_in_place)
+    record_check(checks, "fp32_bias_promotes_like_the_eager_add", test_fp32_bias_promotes_like_the_eager_add)
     record_check(checks, "bias_grad_matches_reference_fp32", test_bias_grad_matches_reference_fp32)
     record_check(checks, "bias_grad_matches_reference_bf16", test_bias_grad_matches_reference_bf16)
     record_check(checks, "empty_expert_gets_zero_grad", test_empty_expert_gets_zero_grad)
