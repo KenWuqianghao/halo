@@ -775,5 +775,28 @@ def test_text_mode_ids_match_the_tokenizer_call_whatever_the_backend_state():
     assert tokenized["input_ids"] == expected
 
 
+def test_text_mode_names_the_per_document_path_for_a_tokenizer_with_its_own_encode(caplog):
+    """A tokenizer class with its own ``_encode_plus`` takes one tokenizer call per document, the bake says so at
+    INFO, and the ids match the stock path's."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    texts = ["The quick brown fox. 12345", "def f(x):\n\treturn x * 2  # comment"] * 4
+    expected = [tokenizer(text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts]
+
+    class OwnEncodeTokenizer(type(tokenizer)):
+        def _encode_plus(self, *args, **kwargs):
+            return super()._encode_plus(*args, **kwargs)
+
+    tokenizer.__class__ = OwnEncodeTokenizer
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B, mode="text", max_length=4096, pack_sequences=True, num_proc=1
+    )
+
+    with caplog.at_level(logging.INFO, logger="halo.data.pipeline.text_rows"):
+        tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+
+    assert tokenized["input_ids"] == expected
+    assert "OwnEncodeTokenizer does not run the stock fast _encode_plus" in caplog.text
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
