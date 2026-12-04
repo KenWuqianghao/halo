@@ -178,11 +178,28 @@ class _WorkerMapCallable:
         return _load_map_callable, (self._payload, self._cache_key)
 
 
+class _MapWorkerCall:
+    """Call ``fn`` with the Rust tokenizer's batch threads on when this process is not the map's parent.
+
+    The parent keeps ``TOKENIZERS_PARALLELISM`` false, so it never starts the Rayon pool a later fork would inherit.
+    ``datasets`` runs the map in ``multiprocess`` workers. Those workers do not set ``multiprocessing.parent_process``,
+    so the worker is recognized by its pid. The library reads the variable on the next encode."""
+
+    def __init__(self, fn: Callable):
+        self.fn = fn
+        self.parent_pid = os.getpid()
+
+    def __call__(self, *args, **kwargs):
+        if os.getpid() != self.parent_pid:
+            os.environ["TOKENIZERS_PARALLELISM"] = "true"
+        return self.fn(*args, **kwargs)
+
+
 @contextlib.contextmanager
 def _worker_map_callable(fn: Callable, fn_kwargs: dict | None, cache_key: str) -> Iterator[_WorkerMapCallable]:
     """A :class:`_WorkerMapCallable` for one multi-worker map. Under the ``fork`` start method it stays registered
     until the map returns, so the workers the map's pool forks inherit it."""
-    bound = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
+    bound = _MapWorkerCall(functools.partial(fn, **fn_kwargs) if fn_kwargs else fn)
     forked = multiprocess.get_start_method() == "fork"
     if not forked:
         yield _WorkerMapCallable(bound, cache_key, forked=False)
