@@ -798,5 +798,49 @@ def test_text_mode_names_the_per_document_path_for_a_tokenizer_with_its_own_enco
     assert "OwnEncodeTokenizer does not run the stock fast _encode_plus" in caplog.text
 
 
+def test_text_mode_falls_back_when_tokenizer_overrides_call_or_instance_methods(caplog):
+    """A tokenizer subclass overriding ``__call__`` or an instance override on ``set_truncation_and_padding`` must not
+    bypass into ``encode_batch_fast`` silently."""
+    tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    texts = ["hello world", "second document"] * 4
+    expected = [
+        tokenizer("PREFIX " + text, add_special_tokens=False)["input_ids"] + [tokenizer.eos_token_id] for text in texts
+    ]
+
+    class CustomCallTokenizer(type(tokenizer)):
+        def __call__(self, text, *args, **kwargs):
+            return super().__call__("PREFIX " + text, *args, **kwargs)
+
+    tokenizer.__class__ = CustomCallTokenizer
+    config = PreprocessingConfig(
+        model_name_or_path=QWEN3_0_6B, mode="text", max_length=4096, pack_sequences=True, num_proc=1
+    )
+    with caplog.at_level(logging.INFO, logger="halo.data.pipeline.text_rows"):
+        tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), tokenizer, config)
+
+    assert tokenized["input_ids"] == expected
+    assert "CustomCallTokenizer does not run the stock fast _encode_plus" in caplog.text
+
+    caplog.clear()
+    stock_tokenizer = load_cached_tokenizer(QWEN3_0_6B)
+    stock_expected = [
+        stock_tokenizer(text, add_special_tokens=False)["input_ids"] + [stock_tokenizer.eos_token_id] for text in texts
+    ]
+    called = []
+    orig_set = stock_tokenizer.set_truncation_and_padding
+
+    def tracked_set(*args, **kwargs):
+        called.append(True)
+        return orig_set(*args, **kwargs)
+
+    stock_tokenizer.set_truncation_and_padding = tracked_set
+    with caplog.at_level(logging.INFO, logger="halo.data.pipeline.text_rows"):
+        instance_tokenized = tokenize_dataset(Dataset.from_dict({"text": texts}), stock_tokenizer, config)
+
+    assert instance_tokenized["input_ids"] == stock_expected
+    assert called
+    assert "does not run the stock fast _encode_plus" in caplog.text
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
