@@ -5,40 +5,51 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## Track
 
-- Track: opt-hf
-- Model: Qwen/Qwen3-4B-Instruct-2507
+- Track: opt-meta
+- Model: meta-models/Muse-Glimmer-30B
 - Category (optimization tracks): tokenization
-- Reference row (optimization tracks): qwen3-4b-tokenization-cpu16
+- Reference row (optimization tracks): muse-glimmer-30b-tokenization-cpu16
 - Best-use tracks: none
 - Team lead: @KenWuqianghao
-- Branch of the public fork that holds the final code: work
+- Branch of the public fork that holds the final code: submit/opt-meta
 
 ## What changed and why
 
-The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, built Python lists for each row, and then filtered rejected rows one Python dict at a time. Now text mode tokenizes each batch of 1,000 documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 directly with `build_text_batch_processor` in `halo/data/pipeline/text_rows.py` and `coordinated_arrow_map` in `halo/data/pipeline/coordinated_map.py`. For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend, which skips the offsets that nobody reads. A tokenizer that overrides `_encode_plus` keeps the per-document `tokenizer()` call. The rejected-row filter reads Arrow columns and finds kept rows with numpy, in `find_valid_rows` (`halo/data/pipeline/rejected_rows.py`). The token ids are the same bit for bit, and the kit's `batch_digests` check passes on every repeat.
+The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, filtered rejected rows one Python dict at a time, and sent the tokenizer to each map worker as a pickle. The changes:
+
+1. Text mode maps each batch of documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend.
+2. The map leaves out the rows that the rejected-row filter would drop, so text mode needs no filter pass. The remaining filter finds kept rows over Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
+3. Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
+4. The raw-text map gives each worker an equal share of characters, in runs of at most 1,000 rows (`balance_row_runs`).
+5. Maps inside `scratch_dataset_maps` skip the cache fingerprint of the captured tokenizer.
+6. A local parquet file loads through a cached Arrow IPC stream (`halo/data/sources/loading.py`), and the bake loads the tokenizer and the dataset in two threads.
+7. BFD packing runs on Arrow columns (`halo/data/pipeline/bfd_pack.py`).
+
+Map workers keep the Rust tokenizer threads off. Per-worker thread pools made this row 1.247x slower on a B200 host. Both Muse `tokenizer.json` files already set `ignore_merges`, so Halo's `ignore_merges` fast path does not engage. The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-3,697,314.6 text-tokens/s without the change and 5,275,426.2 text-tokens/s with it, a gain of 42.68%. The conditions:
+4,802,018.7 text-tokens/s without the change and 8,976,869.9 text-tokens/s with it, a gain of 86.94%. The conditions:
 
-- reference row `qwen3-4b-tokenization-cpu16`, with the tokenizer of Qwen/Qwen3-4B-Instruct-2507
+- reference row `muse-glimmer-30b-tokenization-cpu16`, with the tokenizer of meta-models/Muse-Glimmer-30B
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
+- checks passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
 Measured points:
 
-- whole sample: 3,697,314.6 -> 5,275,426.2 text-tokens/s
+- whole sample: 4,802,018.7 -> 8,976,869.9 text-tokens/s
 
-An earlier kit run of the same commit in another B200 container gave +47.83%, from 4,762,562.5 to 7,040,696.3 text-tokens/s. Its log is in the artifacts.
+The notes in `submission.yaml` give the runs of all four Muse CPU rows on a CPU container.
 
 ## How to reproduce
 
 ```bash
-python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16
+python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 40.7 to 52.3 s with the model and sample cached.
+It uses CPUs only, measured on a B200 node. One launch from an empty scratch root and HF cache took 134 s in a Modal CPU container, the download and the data build included.
 
 ## What it builds on
 
@@ -46,7 +57,7 @@ Nothing. The code is new work on top of Halo's `competition` branch at `base_com
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on Qwen3-4B's tokenizer only.
+Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides `_encode_plus` stays on the per-document path. Measured on the tokenizer of meta-models/Muse-Glimmer-30B only, on Modal containers. The tokenizer load is unchanged, because all of it is inside transformers.
 
 ## Acknowledgment
 
