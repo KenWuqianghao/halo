@@ -1,11 +1,15 @@
 """Dataset loading from S3, the Hub or local disk into the train/test ``DatasetDict`` a trainer reads."""
 
+import contextlib
 import hashlib
 import os
 import pickle
 from collections.abc import Mapping
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 from datasets import Dataset, DatasetDict, concatenate_datasets, load_dataset, load_from_disk
+from filelock import FileLock
 
 from halo.data.pipeline.coordinated_map import datasets_cache_dir, run_load_rank_first
 from halo.data.pipeline.map_cache_key import stamp_cache_key
@@ -34,6 +38,7 @@ from halo.data.sources.paths import (
 from halo.data.sources.replica_identity import reject_divergent_replicas
 from halo.data.sources.s3_dataset_store import load_dataset_from_s3_uri, share_control_files
 from halo.data.sources.sharded_dataset import ShardedDatasetLoader
+from halo.hardware import available_cpu_count
 from halo.log import info_logger
 from halo.runtime.collectives import combine_across_ranks
 from halo.runtime.consensus import (
@@ -54,8 +59,62 @@ _TRAIN_TEST_SPLIT_SEED = 42
 
 _DEFAULT_DATA_SEED = 42
 
+_PARQUET_FULL_READ_LIMIT_BYTES = 1 << 30
+_PARQUET_MAX_THREADS = 16
+
 # Separates the ``conversation`` fallback from a declared column, the only one worth failing on.
 _UNDECLARED = object()
+
+
+@contextlib.contextmanager
+def _bounded_arrow_threads():
+    """Hold PyArrow CPU/IO pools to available CPUs so container limits do not oversubscribe."""
+    threads = max(1, min(_PARQUET_MAX_THREADS, available_cpu_count()))
+    prev_cpu, prev_io = pa.cpu_count(), pa.io_thread_count()
+    pa.set_cpu_count(threads)
+    pa.set_io_thread_count(threads)
+    try:
+        yield
+    finally:
+        pa.set_cpu_count(prev_cpu)
+        pa.set_io_thread_count(prev_io)
+
+
+def _write_parquet_to_ipc(real_path: str, file_size: int, arrow_path: str) -> None:
+    tmp_path = f"{arrow_path}.{os.getpid()}.tmp"
+    try:
+        with _bounded_arrow_threads():
+            if file_size <= _PARQUET_FULL_READ_LIMIT_BYTES:
+                table = pq.read_table(real_path, use_threads=True, memory_map=True)
+                with pa.OSFile(tmp_path, "wb") as sink, pa.ipc.new_stream(sink, table.schema) as writer:
+                    writer.write_table(table)
+            else:
+                parquet_file = pq.ParquetFile(real_path, memory_map=True)
+                with pa.OSFile(tmp_path, "wb") as sink, pa.ipc.new_stream(sink, parquet_file.schema_arrow) as writer:
+                    for rg_index in range(parquet_file.num_row_groups):
+                        writer.write_table(parquet_file.read_row_group(rg_index))
+        os.replace(tmp_path, arrow_path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_path)
+        raise
+
+
+def _load_local_parquet_dataset(path: str) -> DatasetDict:
+    """Decode one local Parquet file into a cached memory-mapped Arrow IPC stream."""
+    real_path = os.path.realpath(path)
+    stat = os.stat(real_path)
+    cache_key = hashlib.sha256(
+        f"{real_path}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}:{pa.__version__}".encode()
+    ).hexdigest()[:24]
+    cache_dir = os.path.join(datasets_cache_dir(), "parquet-ipc")
+    os.makedirs(cache_dir, exist_ok=True)
+    arrow_path = os.path.join(cache_dir, f"{cache_key}.arrow")
+    if not os.path.isfile(arrow_path):
+        with FileLock(f"{arrow_path}.lock"):
+            if not os.path.isfile(arrow_path):
+                _write_parquet_to_ipc(real_path, stat.st_size, arrow_path)
+    return DatasetDict({"train": Dataset.from_file(arrow_path)})
 
 
 def load_dataset_from_source(path: str) -> Dataset | DatasetDict:
@@ -91,6 +150,8 @@ def load_dataset_from_source(path: str) -> Dataset | DatasetDict:
             logger.info(f"Loading dataset from local {'file' if builder else 'path'}: {key}")
         try:
             if builder is not None:
+                if builder == "parquet" and os.path.isfile(key):
+                    return _load_local_parquet_dataset(key)
                 return load_dataset(builder, data_files=key, keep_in_memory=False)
             return load_from_disk(key, keep_in_memory=False)
         except (FileNotFoundError, OSError, ValueError) as e:
