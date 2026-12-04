@@ -1,11 +1,14 @@
 #!/usr/bin/env python
-"""A multi-worker coordinated map or filter pickles its callable once (``datasets`` does per worker task, about a
-second each for a captured tokenizer) and writes what a single-process run writes. The cache name comes from the
-bare callable, so ranks at different worker counts name one file."""
+"""A multi-worker coordinated map or filter never pickles its callable per worker task (``datasets`` does, about two
+seconds each for a captured tokenizer): forked workers inherit it, and under another start method it is pickled once.
+It writes what a single-process run writes. The cache name comes from the bare callable, so ranks at different worker
+counts name one file."""
 
 import functools
 import json
+import multiprocessing
 import os
+import sys
 
 import pytest
 from accelerate import PartialState
@@ -15,6 +18,34 @@ import halo.data.pipeline.coordinated_map as coordination
 from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map
 from halo.data.pipeline.map_cache_key import CACHE_KEY_ATTR, map_cache_file_name
 from tests.common.gloo import run_gloo_ranks
+
+
+def _token_flag() -> str | None:
+    return os.environ.get("TOKENIZERS_PARALLELISM")
+
+
+def _child_token_flag(call, queue) -> None:
+    queue.put(call())
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the map workers are forked")
+def test_map_worker_call_enables_tokenizer_threads_only_in_a_child():
+    """The parent map process stays serial. A forked worker turns tokenizer threads on before the map function."""
+    os.environ["TOKENIZERS_PARALLELISM"] = "false"
+    call = coordination._MapWorkerCall(_token_flag)
+
+    assert call() == "false"
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+    context = multiprocessing.get_context("fork")
+    queue = context.Queue()
+    worker = context.Process(target=_child_token_flag, args=(call, queue))
+    worker.start()
+    worker.join(30)
+
+    assert worker.exitcode == 0
+    assert queue.get(timeout=5) == "true"
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+
 
 _ROWS = Dataset.from_dict({"x": list(range(32))})
 
@@ -76,8 +107,15 @@ def _isolated_cache(monkeypatch, tmp_path):
     _CountedState.pickles = 0
 
 
-@pytest.mark.parametrize("num_proc", [1, _WORKERS])
-def test_a_map_pickles_its_state_once_whatever_the_worker_count(num_proc):
+@pytest.mark.parametrize(
+    ("num_proc", "start_method", "pickles"),
+    [(1, "fork", 1), (_WORKERS, "fork", 0), (_WORKERS, "spawn", 1)],
+    ids=["in-process", "forked-workers-inherit", "other-start-method-pickles-once"],
+)
+def test_a_map_pickles_its_state_at_most_once(monkeypatch, num_proc, start_method, pickles):
+    """In process, ``datasets`` pickles the state once for its fingerprint. Forked workers inherit it; under another
+    start method the one pickle crosses to every worker (the pool here still forks, and runs the pickled copy)."""
+    monkeypatch.setattr(coordination.multiprocess, "get_start_method", lambda: start_method)
     mapped = coordinated_map(
         _ROWS,
         _scaled,
@@ -89,17 +127,17 @@ def test_a_map_pickles_its_state_once_whatever_the_worker_count(num_proc):
         fn_kwargs={"state": _CountedState(3)},
     )
     assert mapped["y"] == [3 * x + x for x in _ROWS["x"]]
-    assert _CountedState.pickles == 1
+    assert _CountedState.pickles == pickles
 
 
-def test_every_split_of_a_dataset_dict_shares_the_one_pickle():
+def test_no_split_of_a_dataset_dict_pickles_the_state_for_forked_workers():
     splits = DatasetDict({"train": _ROWS, "test": _ROWS.select(range(8))})
     filtered = coordinated_filter(
         splits, _divisible, desc="divisible", num_proc=_WORKERS, fn_kwargs={"state": _CountedState(4)}
     )
     assert filtered["train"]["x"] == [x for x in _ROWS["x"] if x % 4 == 0]
     assert filtered["test"]["x"] == [0, 4]
-    assert _CountedState.pickles == 1
+    assert _CountedState.pickles == 0
 
 
 def _rows_and_names(result: Dataset | DatasetDict) -> tuple:
@@ -187,8 +225,8 @@ def _scale_on_rank(rank: int, out_dir: str, per_node: bool) -> None:
 
 @pytest.mark.parametrize("per_node", [False, True], ids=["shared-filesystem", "per-node-storage"])
 def test_every_rank_holds_the_single_process_rows_under_its_cache_name(tmp_path, per_node):
-    """Every rank, writing or reading, pickles the state once and ends on the rows and cache name one process
-    writes without workers."""
+    """Every rank, writing or reading, ends on the rows and cache name one process writes without workers, and none
+    pickles the state its forked workers inherit."""
     reference = coordinated_map(
         _ROWS,
         _scaled,
@@ -203,7 +241,7 @@ def test_every_rank_holds_the_single_process_rows_under_its_cache_name(tmp_path,
     run_gloo_ranks(_scale_on_rank, _RANKS, str(tmp_path), per_node, env=env)
     for rank in range(_RANKS):
         record = json.loads((tmp_path / f"rank-{rank}.json").read_text())
-        assert record == {"y": list(reference["y"]), "name": getattr(reference, CACHE_KEY_ATTR), "pickles": 1}
+        assert record == {"y": list(reference["y"]), "name": getattr(reference, CACHE_KEY_ATTR), "pickles": 0}
 
 
 @pytest.mark.parametrize(

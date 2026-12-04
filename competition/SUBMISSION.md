@@ -15,20 +15,23 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, built Python lists for each row, and then filtered rejected rows one Python dict at a time. Now text mode tokenizes each batch of 1,000 documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 directly with `build_text_batch_processor` in `halo/data/pipeline/text_rows.py` and `coordinated_arrow_map` in `halo/data/pipeline/coordinated_map.py`. For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend, which skips the offsets that nobody reads. A tokenizer that overrides `_encode_plus` keeps the per-document `tokenizer()` call. The rejected-row filter reads Arrow columns and finds kept rows with numpy, in `find_valid_rows` (`halo/data/pipeline/rejected_rows.py`). The token ids are the same bit for bit, and the kit's `batch_digests` check passes on every repeat.
+`tokenize_dataset` in text mode maps each batch as a `pyarrow.Table`. `build_text_batch_processor` in `halo/data/pipeline/text_rows.py` writes `input_ids` as int32 and `attention_mask` as int8. An empty or non-string text is left out of the map. Text mode does not run a second filter pass. `coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py` splits the rows by character count. A stock fast tokenizer encodes one batch with one `encode_batch_fast` call. A tokenizer that overrides `_encode_plus` keeps one `tokenizer()` call per document. A multi-worker map turns tokenizer threads on in each worker through `_MapWorkerCall`. The parent process stays serial. The token ids match the base commit. The kit check `batch_digests` passed on every repeat.
 
 ## Result
 
-4,423,056.3 text-tokens/s without the change and 6,556,674.4 text-tokens/s with it, a gain of 48.24%. The conditions:
+5680383.8 text-tokens/s without the change and 13717230.0 text-tokens/s with it, a gain of 141.48%. The conditions:
 
 - reference row `gpt-oss-20b-tokenization-cpu16`, with the tokenizer of openai/gpt-oss-20b
 - CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
-- 3 interleaved repeats per side; no seed, because the stage is deterministic
+- 3 interleaved repeats per side
+- seed: null
+- measured head: 2ede56a9f8b08ce12501d91affa71ecce355440e
+- the compare of 8 launches took 240.7 s
 
 Measured points:
 
-- whole sample: 4,423,056.3 -> 6,556,674.4 text-tokens/s
+- whole sample: 5680383.8 -> 13717230.0 text-tokens/s
 
 ## How to reproduce
 
@@ -36,7 +39,7 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each launch takes about 1 minute: 36.0 to 46.6 s with the model and sample cached.
+It uses CPUs only. It was measured on a B200 node. The manifest allows 1 minute for the command.
 
 ## What it builds on
 
@@ -44,7 +47,7 @@ Nothing. The code is new work on top of Halo's `competition` branch at `base_com
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode is unchanged. The stage is now about 90% tokenizer time, so the row's pinned `hf` backend limits further gains. A tokenizer that overrides `_encode_plus` gets only the Arrow and filter gains. Measured on the tokenizer of openai/gpt-oss-20b only.
+The parent process stays serial. A map with one process does not turn tokenizer threads on. Chat mode is unchanged. A tokenizer that overrides `_encode_plus` stays on the per-document path. Measured on the tokenizer of openai/gpt-oss-20b only.
 
 ## Acknowledgment
 

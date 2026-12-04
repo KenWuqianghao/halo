@@ -271,15 +271,19 @@ copies, plus the baked dataset for an S3 or Hub output. The directory is named a
 output first removes the copies a killed bake left there. Completion-only labels are stored at the integer
 width of `input_ids` (`int32`).
 
-A map's callable is pickled once per map, not per worker task (`_PickledOnceCallable`,
-`halo/data/pipeline/coordinated_map.py`), so a 190-worker bake of `HuggingFaceH4/ultrachat_200k` takes 69 s as chat
-rows and 50 s as packed text.
+No worker task carries a map's callable in full (`_WorkerMapCallable`, `halo/data/pipeline/coordinated_map.py`). Under
+the `fork` start method, the Linux default, each worker inherits the callable and its task names it by cache key, so a
+captured tokenizer is never pickled. Under another start method the callable is pickled once per map. A 190-worker bake
+of `HuggingFaceH4/ultrachat_200k` took 69 s as chat rows and 50 s as packed text with one pickle per map.
 
 A raw-text bake tokenizes each batch of documents into Arrow columns, `int32` ids and an `int8` mask
 (`build_text_batch_processor`, `halo/data/pipeline/text_rows.py`). A tokenizer on transformers' stock fast encode path
 encodes the batch in one backend call that skips character offsets; any other tokenizer encodes document by document.
-The rejected-row filter reads each batch's Arrow columns (`find_valid_rows`, `halo/data/pipeline/rejected_rows.py`), so
-no step turns a token id into a Python object.
+The ids match on both paths, and the bake logs at INFO which path the tokenizer takes. The map splits the documents
+among its workers by characters, not by count (`coordinated_balanced_arrow_map`), so no worker holds the longest
+documents alone. The map leaves out a document the filter would drop (an empty or non-string text, or one with no ids),
+so a raw-text bake runs no filter pass. A chat bake's rejected-row filter reads each batch's Arrow columns
+(`find_valid_rows`, `halo/data/pipeline/rejected_rows.py`).
 
 The pack runs on the `--num_proc` workers too. TRL packs each 1000-row batch on its own, so every worker
 packs whole batches and the artifact holds the same rows at any worker count. Packed rows store no
