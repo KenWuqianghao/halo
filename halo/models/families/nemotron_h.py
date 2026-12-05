@@ -15,6 +15,7 @@ import transformers.models.nemotron_h_omni.modeling_nemotron_h_omni as omni_mode
 import transformers.models.radio.modeling_radio as radio_modeling
 from torch import nn
 
+from halo.kernels.mamba_scan import mamba_chunk_scan_fla, supports_fla_mamba_scan
 from halo.models.attention.tensor_memo import TensorMemo
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.row_documents import row_documents
@@ -27,6 +28,7 @@ logger = logging.getLogger(__name__)
 # Documents share a scan while the padded batch they make costs at most this over their tokens. A short document's cost
 # is mostly the scan's own, so a row of them gains from sharing, and a skewed row pays the longest for every member.
 _MAX_PADDED_AREA = 1.25
+_FLA_SCAN_DTYPES = (torch.bfloat16, torch.float16)
 # The upstream originals, read here before apply_nemotron_h_patches replaces them.
 UPSTREAM_MAMBA2_CHUNK_SCAN = nemotron_modeling.mamba2_chunk_scan
 UPSTREAM_MAMBA2_SPLIT_CONV1D_SCAN_COMBINED = nemotron_modeling.mamba2_split_conv1d_scan_combined
@@ -38,11 +40,13 @@ UPSTREAM_PEFT_MAMBA_TARGET_CHECK = getattr(peft_tuners_utils, "_check_lora_targe
 
 
 class _RowLayout(NamedTuple):
-    """Every document in row-major order: each row's lengths, and the documents sharing a padded batch, longest
-    first."""
+    """Every document in row-major order: each row's lengths, the documents sharing a padded batch (longest first),
+    and cumulative document offsets for varlen scans."""
 
     lengths_per_row: tuple[tuple[int, ...], ...]
     batches: tuple[tuple[int, ...], ...]
+    cu_seqlens: torch.Tensor
+    cu_seqlens_cpu: torch.Tensor
 
 
 def _padded_batches(lengths: list[int]) -> tuple[tuple[int, ...], ...]:
@@ -65,9 +69,14 @@ def _resolve_row_layout(seq_idx: torch.Tensor) -> _RowLayout:
     per_row: list[list[int]] = [[] for _ in range(batch)]
     for document in row_documents(seq_idx, None, batch, length, seq_idx.device):
         per_row[document.row].append(document.stop - document.start)
+    lengths = [doc_len for row_lengths in per_row for doc_len in row_lengths]
+    cu_seqlens_cpu = torch.tensor([0, *lengths], dtype=torch.int64).cumsum(0)
+    cu_seqlens = cu_seqlens_cpu.to(device=seq_idx.device, non_blocking=True)
     return _RowLayout(
-        tuple(tuple(lengths) for lengths in per_row),
-        _padded_batches([length for lengths in per_row for length in lengths]),
+        tuple(tuple(row_lengths) for row_lengths in per_row),
+        _padded_batches(lengths),
+        cu_seqlens,
+        cu_seqlens_cpu,
     )
 
 
@@ -190,6 +199,7 @@ def _document_chunk_scan(
         "dt_limit": dt_limit,
     }
     with torch.autocast(hidden_states.device.type, enabled=False):
+        use_fla = hidden_states.is_cuda and hidden_states.dtype in _FLA_SCAN_DTYPES and supports_fla_mamba_scan()
         layout = None if seq_idx is None else _row_layout(seq_idx)
         if layout is not None and sum(map(len, layout.lengths_per_row)) > hidden_states.shape[0]:
             if initial_states is not None or return_final_states:
@@ -197,10 +207,42 @@ def _document_chunk_scan(
                     "A row holding several documents has no one state to carry through a cache; seq_idx marks "
                     "training rows, which take none."
                 )
+            if use_fla:
+                output, _ = mamba_chunk_scan_fla(
+                    hidden_states,
+                    dt,
+                    A,
+                    B,
+                    C,
+                    D,
+                    dt_bias,
+                    None,
+                    dt_softplus,
+                    dt_limit,
+                    False,
+                    cu_seqlens=layout.cu_seqlens,
+                    cu_seqlens_cpu=layout.cu_seqlens_cpu,
+                )
+                return output
             return _scan_documents(layout, hidden_states, dt, A, B, C, initial_states=None, **scan_arguments)
-        output, final_state = _grouped_chunk_scan(
-            hidden_states, dt, A, B, C, initial_states=initial_states, **scan_arguments
-        )
+        if use_fla:
+            output, final_state = mamba_chunk_scan_fla(
+                hidden_states,
+                dt,
+                A,
+                B,
+                C,
+                D,
+                dt_bias,
+                initial_states,
+                dt_softplus,
+                dt_limit,
+                return_final_states,
+            )
+        else:
+            output, final_state = _grouped_chunk_scan(
+                hidden_states, dt, A, B, C, initial_states=initial_states, **scan_arguments
+            )
     return (output, final_state) if return_final_states else output
 
 
