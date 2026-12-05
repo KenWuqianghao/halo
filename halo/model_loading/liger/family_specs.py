@@ -42,6 +42,11 @@ class LigerFamilySpec:
     glu_mlp: tuple[str, ...] = ()
     # `*ForCausalLM` classes whose forward the generic fused loss reproduces exactly.
     causal_lm: tuple[str, ...] = ()
+    # A multimodal wrapper whose forward is that same head: `lm_head` then the loss, nothing between.
+    # The dispatch leaves the fused loss on, and the applier installs it on these classes. Empty when
+    # the wrapper's head is a different function, which keeps the fused loss off.
+    composite_module: str = ""
+    composite_causal_lm: tuple[str, ...] = ()
     # The head casts its logits to fp32, which a forward with no labels keeps: a log-softmax over them runs in that dtype.
     fp32_logits: bool = False
     # The head adds the router aux loss after the projection the fused loss replaces, so the fused forward refuses
@@ -79,6 +84,16 @@ class LigerFamilySpec:
             )
         if self.router_aux_loss_in_head and not self.causal_lm:
             raise ValueError(f"LigerFamilySpec for {self.model_types} declares an in-head aux loss but no causal_lm")
+        if bool(self.composite_causal_lm) != bool(self.composite_module):
+            raise ValueError(
+                f"LigerFamilySpec for {self.model_types} sets composite_causal_lm and composite_module "
+                f"together, or neither"
+            )
+        if self.composite_causal_lm and not self.causal_lm:
+            raise ValueError(
+                f"LigerFamilySpec for {self.model_types} names a composite head but no causal_lm, "
+                f"so the fused forward has no text class to match"
+            )
         if self.fp32_logits and not self.causal_lm:
             raise ValueError(f"LigerFamilySpec for {self.model_types} declares fp32 logits but no causal_lm")
         if self.rms_norm_casting_mode not in _RMS_NORM_CASTING_MODES:
@@ -122,12 +137,17 @@ class LigerFamilySpec:
 LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
     # Mistral 4, the text tower of `mistral3` checkpoints such as Mistral Small 4. Rotary is
     # interleaved (`rope_interleave`) YARN; the llama-4 log scale is applied to the queries after it.
+    # FLCE by default: the text vocab is 131072, and every published checkpoint is the `mistral3` wrapper,
+    # whose own head is still that plain `lm_head`. The composite classes take the same fused forward.
     LigerFamilySpec(
         model_types=("mistral4",),
         modeling_module="transformers.models.mistral4.modeling_mistral4",
         rms_norm=("Mistral4RMSNorm",),
         glu_mlp=("Mistral4MLP",),
         causal_lm=("Mistral4ForCausalLM",),
+        composite_module="transformers.models.mistral3.modeling_mistral3",
+        composite_causal_lm=("Mistral3ForConditionalGeneration",),
+        flce_default=True,
     ),
     # Zaya. RMSNorm only besides the loss: the EP layer replaces `ZayaSparseMoeBlock`, and the
     # rotary is partial. FLCE by default, as the `[B*S, 262272]` logits plane is the binding limit.

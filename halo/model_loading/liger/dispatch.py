@@ -284,7 +284,10 @@ def _build_liger_config(
     config = _layered_liger_config(model_type, user_overrides)
 
     flce_requested = bool(user_overrides.get("fused_linear_cross_entropy"))
-    if wrapper_head and "fused_linear_cross_entropy" in valid_params:
+    # A wrapper whose own class takes the fused forward (its head is still `lm_head` then the loss) keeps FLCE.
+    # Every other wrapper would report the flag while the logits plane still materializes.
+    composite_head = bool(getattr(getattr(apply_fn, "spec", None), "composite_causal_lm", ()))
+    if wrapper_head and "fused_linear_cross_entropy" in valid_params and not composite_head:
         if flce_requested and is_global_main_process():
             logger.warning(
                 f"Liger fused_linear_cross_entropy requested for model_type={model_type}, but the "

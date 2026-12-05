@@ -426,6 +426,69 @@ def test_the_head_check_rejects_inklings_rescaled_head():
     assert not any(spec.causal_lm for spec in LIGER_FAMILY_SPECS if "inkling_text" in spec.model_types)
 
 
+def test_mistral3_fused_head_sees_the_language_hidden_state():
+    """The wrapper class takes the fused forward. A labelled training call scores the language hidden state, and
+    ``skip_logits=False`` still matches the stock head. Subprocess: the patch rebinds the class for the process."""
+    script = """
+import inspect, torch
+from halo.model_loading.liger import cross_entropy as ce
+from tests.common.liger_appliers import liger_applier
+from tests.common.tiny_models import TINY_MOE_VLM_FAMILIES, tiny_family_model
+
+failures = []
+torch.manual_seed(0)
+reference = tiny_family_model(TINY_MOE_VLM_FAMILIES["mistral3"]).float()
+reference.train()
+input_ids = torch.randint(0, reference.config.text_config.vocab_size, (2, 8))
+labels = input_ids.clone()
+reference_out = reference(input_ids=input_ids, labels=labels)
+reference_out.loss.backward()
+reference_grads = {n: p.grad.clone() for n, p in reference.named_parameters() if p.grad is not None}
+with torch.no_grad():
+    reference_hidden = reference.model(input_ids=input_ids).last_hidden_state
+
+from transformers.models.mistral3.modeling_mistral3 import Mistral3ForConditionalGeneration
+stock_forward = Mistral3ForConditionalGeneration.forward
+applier = liger_applier("mistral4")
+names = set(inspect.signature(applier).parameters) - {"model"}
+applier(**{name: name == "fused_linear_cross_entropy" for name in names})
+if Mistral3ForConditionalGeneration.forward is stock_forward:
+    failures.append("wrapper forward was not replaced")
+
+seen = {}
+def spy(model, transform, hidden, labels, shift_labels, kwargs):
+    seen["hidden"] = hidden.detach().clone()
+    return hidden.new_zeros(()), None
+ce._fused_causal_lm_loss = spy
+
+torch.manual_seed(0)
+patched = tiny_family_model(TINY_MOE_VLM_FAMILIES["mistral3"]).float()
+patched.load_state_dict(reference.state_dict())
+patched.train()
+fused_out = patched(input_ids=input_ids, labels=labels)
+if fused_out.logits is not None:
+    failures.append("training forward still returned logits")
+if "hidden" not in seen:
+    failures.append("fused loss was not called")
+elif not torch.equal(seen["hidden"], reference_hidden):
+    failures.append("fused loss saw a different hidden state")
+
+patched.zero_grad()
+eager_out = patched(input_ids=input_ids, labels=labels, skip_logits=False)
+eager_out.loss.backward()
+if eager_out.loss.item() != reference_out.loss.item():
+    failures.append(f"loss {eager_out.loss.item()} != {reference_out.loss.item()}")
+if not torch.equal(eager_out.logits, reference_out.logits):
+    failures.append("logits differ")
+for name, p in patched.named_parameters():
+    if p.grad is not None and not torch.equal(p.grad, reference_grads[name]):
+        failures.append(f"gradient {name} differs")
+print("FAILURES:" + "|".join(failures))
+"""
+    failures = probe_findings(script, "FAILURES:")
+    assert not failures, "\n".join(failures)
+
+
 def test_the_fused_head_reproduces_the_family_head_bit_for_bit():
     """``skip_logits=False`` needs no Triton and shares the fused branch's wiring, so any drift shows as a non-zero
     delta. Subprocess: installing the forward rebinds the upstream classes for the rest of the process."""
