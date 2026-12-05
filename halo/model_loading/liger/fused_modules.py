@@ -215,7 +215,11 @@ def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) 
         patched.append("RoPE")
 
     if flags.get("fused_linear_cross_entropy") and spec.causal_lm:
-        lce_forward = build_lce_forward(spec.router_aux_loss_in_head, spec.fp32_logits)
+        lce_forward = build_lce_forward(
+            spec.router_aux_loss_in_head,
+            spec.fp32_logits,
+            min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
+        )
         for name in spec.causal_lm:
             patch_layer_forward(_named_class(module, name, spec), lce_forward)
         patched.append(f"FusedLinearCrossEntropy({', '.join(spec.causal_lm)})")
@@ -228,7 +232,11 @@ def apply_composite_fused_loss(spec: LigerFamilySpec, flags: dict) -> list[str]:
     if not (flags.get("fused_linear_cross_entropy") and spec.composite_causal_lm):
         return []
     module = importlib.import_module(spec.composite_module)
-    forward = build_lce_forward(spec.router_aux_loss_in_head, spec.fp32_logits)
+    forward = build_lce_forward(
+        spec.router_aux_loss_in_head,
+        spec.fp32_logits,
+        min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
+    )
     for name in spec.composite_causal_lm:
         patch_layer_forward(getattr(module, name), forward)
     return [f"FusedLinearCrossEntropy({', '.join(spec.composite_causal_lm)})"]
@@ -273,4 +281,11 @@ def apply_fused_modules_to_model(model, spec: LigerFamilySpec, flags: dict) -> N
     if flags.get("fused_linear_cross_entropy") and type(model).__name__ in spec.causal_lm:
         # A bound method, not `_bind_forward`: the closure cannot be pickled by reference anyway, and
         # `_liger_fused_head_installed` detects the head by the function's module, which a partial hides.
-        model.forward = MethodType(build_lce_forward(spec.router_aux_loss_in_head, spec.fp32_logits), model)
+        model.forward = MethodType(
+            build_lce_forward(
+                spec.router_aux_loss_in_head,
+                spec.fp32_logits,
+                min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
+            ),
+            model,
+        )

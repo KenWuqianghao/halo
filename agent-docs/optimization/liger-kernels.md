@@ -33,7 +33,7 @@ and a dash is left unfused, with the reason.
 
 | Model | model_type | RMSNorm | GLU MLP | RoPE | CE | FLCE |
 |---|---|:--:|:--:|:--:|:--:|:--:|
-| Mistral 4 | `mistral4` (a `mistral3` wrapper resolves through its text tower: `mistral4` here, `mistral` upstream) | ✅ | ✅ | — interleaved YARN; the llama-4 log scale follows it | ✅ | ✅ **default**, on the text class and on `Mistral3ForConditionalGeneration` (its head is still `lm_head` then the loss; vocab 131072) |
+| Mistral 4 | `mistral4` (a `mistral3` wrapper resolves through its text tower: `mistral4` here, `mistral` upstream) | ✅ | ✅ | — interleaved YARN; the llama-4 log scale follows it | ✅ | ✅ **default** on the text class and on `Mistral3ForConditionalGeneration`, once the fp32 logits plane reaches 8 GiB |
 | Zaya | `zaya` | ✅ | — EP layer owns the experts | — partial rotary | ✅ | ✅ **default** |
 | DeepSeek-V4 | `deepseek_v4` | — no parity test covers the swap; the loaders cast the fp32-pinned weights to the run dtype, where the eager norm matches the kernel's output dtype | — clamped SwiGLU | — interleaved partial | ✅ | ✅ **default** |
 | Muse Glimmer | `muse_glimmer`, `muse_glimmer_text` | — no GPU row has compared upstream's swap of the `1 + w` norms with the eager forward | — not compared either | — not compared either | ✅ | — no `*ForCausalLM`; the composite's head scales and softcaps |
@@ -125,8 +125,9 @@ Mistral Small 3.x / 4 checkpoint) and `qwen4_exp`. The applier resolved through 
 and scores the loss itself, so the fused path never runs there either.
 
 `mistral3` is the exception. `Mistral3ForConditionalGeneration.forward` is `lm_head` then the loss, with nothing
-between, so the same fused forward is installed on that class. A labelled training step does not build the
-`[tokens, 131072]` logits plane. `fused_linear_cross_entropy: false` in `liger_kernel_config` leaves the stock head.
+between, so the same fused forward is installed on that class. It runs once the fp32 logits plane reaches 8 GiB.
+Below that, cuBLAS is faster and the stock head stays. `fused_linear_cross_entropy: false` in `liger_kernel_config`
+leaves the stock head at every length.
 
 On every other wrapper a fused loss would report as applied while the logits plane materializes anyway, and
 would trade away the CE kernel that does reach the decoder. The dispatch therefore forces

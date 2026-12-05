@@ -57,6 +57,8 @@ class LigerFamilySpec:
     rope: bool = False
     # True mirrors Liger's own loss default (FLCE on, CE off), for a vocab whose logits plane binds memory.
     flce_default: bool = False
+    # Keep the stock head until the fp32 logits plane reaches this many bytes. 0 fuses every labelled training step.
+    flce_min_fp32_logits_bytes: int = 0
     # The class names that identify a `trust_remote_code` modeling module once transformers loads it,
     # every class a role names included. Empty for a family that only loads from transformers.
     remote_classes: tuple[str, ...] = ()
@@ -148,6 +150,8 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         composite_module="transformers.models.mistral3.modeling_mistral3",
         composite_causal_lm=("Mistral3ForConditionalGeneration",),
         flce_default=True,
+        # cuBLAS is faster until the fp32 plane reaches 8 GiB (16384 tokens at vocab 131072).
+        flce_min_fp32_logits_bytes=8 * 1024**3,
     ),
     # Zaya. RMSNorm only besides the loss: the EP layer replaces `ZayaSparseMoeBlock`, and the
     # rotary is partial. FLCE by default, as the `[B*S, 262272]` logits plane is the binding limit.

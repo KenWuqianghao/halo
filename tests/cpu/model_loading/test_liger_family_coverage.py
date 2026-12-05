@@ -18,6 +18,7 @@ from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
 from liger_kernel.transformers.rope import liger_rotary_pos_emb
 from transformers.models.auto.configuration_auto import CONFIG_MAPPING
 
+from halo.model_loading.liger import cross_entropy as liger_cross_entropy
 from halo.model_loading.liger.cross_entropy import build_lce_forward
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
 from halo.model_loading.liger.fused_modules import _bridge_gated_norm
@@ -426,12 +427,13 @@ def test_the_head_check_rejects_inklings_rescaled_head():
     assert not any(spec.causal_lm for spec in LIGER_FAMILY_SPECS if "inkling_text" in spec.model_types)
 
 
-def test_mistral3_fused_head_sees_the_language_hidden_state():
-    """The wrapper class takes the fused forward. A labelled training call scores the language hidden state, and
-    ``skip_logits=False`` still matches the stock head. Subprocess: the patch rebinds the class for the process."""
+def test_mistral3_short_step_keeps_the_stock_head():
+    """The wrapper class takes the fused forward, and a step under the 8 GiB plane still matches the stock head.
+    Subprocess: the patch rebinds the class for the process. Dropping the byte gate calls the CUDA kernel and the
+    probe dies."""
     script = """
 import inspect, torch
-from halo.model_loading.liger import cross_entropy as ce
+from transformers.models.mistral3.modeling_mistral3 import Mistral3ForConditionalGeneration
 from tests.common.liger_appliers import liger_applier
 from tests.common.tiny_models import TINY_MOE_VLM_FAMILIES, tiny_family_model
 
@@ -444,10 +446,7 @@ labels = input_ids.clone()
 reference_out = reference(input_ids=input_ids, labels=labels)
 reference_out.loss.backward()
 reference_grads = {n: p.grad.clone() for n, p in reference.named_parameters() if p.grad is not None}
-with torch.no_grad():
-    reference_hidden = reference.model(input_ids=input_ids).last_hidden_state
 
-from transformers.models.mistral3.modeling_mistral3 import Mistral3ForConditionalGeneration
 stock_forward = Mistral3ForConditionalGeneration.forward
 applier = liger_applier("mistral4")
 names = set(inspect.signature(applier).parameters) - {"model"}
@@ -455,30 +454,17 @@ applier(**{name: name == "fused_linear_cross_entropy" for name in names})
 if Mistral3ForConditionalGeneration.forward is stock_forward:
     failures.append("wrapper forward was not replaced")
 
-seen = {}
-def spy(model, transform, hidden, labels, shift_labels, kwargs):
-    seen["hidden"] = hidden.detach().clone()
-    return hidden.new_zeros(()), None
-ce._fused_causal_lm_loss = spy
-
 torch.manual_seed(0)
 patched = tiny_family_model(TINY_MOE_VLM_FAMILIES["mistral3"]).float()
 patched.load_state_dict(reference.state_dict())
 patched.train()
-fused_out = patched(input_ids=input_ids, labels=labels)
-if fused_out.logits is not None:
-    failures.append("training forward still returned logits")
-if "hidden" not in seen:
-    failures.append("fused loss was not called")
-elif not torch.equal(seen["hidden"], reference_hidden):
-    failures.append("fused loss saw a different hidden state")
-
-patched.zero_grad()
-eager_out = patched(input_ids=input_ids, labels=labels, skip_logits=False)
-eager_out.loss.backward()
-if eager_out.loss.item() != reference_out.loss.item():
-    failures.append(f"loss {eager_out.loss.item()} != {reference_out.loss.item()}")
-if not torch.equal(eager_out.logits, reference_out.logits):
+out = patched(input_ids=input_ids, labels=labels)
+out.loss.backward()
+if out.logits is None:
+    failures.append("a short step dropped the logits")
+if out.loss.item() != reference_out.loss.item():
+    failures.append(f"loss {out.loss.item()} != {reference_out.loss.item()}")
+elif not torch.equal(out.logits, reference_out.logits):
     failures.append("logits differ")
 for name, p in patched.named_parameters():
     if p.grad is not None and not torch.equal(p.grad, reference_grads[name]):
@@ -487,6 +473,48 @@ print("FAILURES:" + "|".join(failures))
 """
     failures = probe_findings(script, "FAILURES:")
     assert not failures, "\n".join(failures)
+
+
+def test_the_fused_head_waits_for_the_logits_budget():
+    """Under the byte budget the stock head runs. At the budget the fused loss runs and returns no logits."""
+    hidden = torch.zeros(2, 4, 4)
+    calls = []
+
+    class _Backbone:
+        def forward(self, cache=None, **kwargs):
+            return types.SimpleNamespace(last_hidden_state=hidden, cache=cache, hidden_states=None, attentions=None)
+
+        __call__ = forward
+
+    def loss_function(**kwargs):
+        return hidden.new_zeros(())
+
+    head = types.SimpleNamespace(
+        config=types.SimpleNamespace(output_router_logits=False),
+        model=_Backbone(),
+        lm_head=torch.nn.Linear(4, 8, bias=False),
+        training=True,
+        loss_function=loss_function,
+    )
+    labels = torch.zeros(2, 4, dtype=torch.long)
+    # 2 * 4 * vocab 8 * 4 bytes = 256. A 1024-byte budget stays on the stock head.
+    under = build_lce_forward(min_fp32_logits_bytes=1024)(head, input_ids=labels, labels=labels)
+    assert under.logits is not None and under.loss is not None
+
+    def spy(model, transform, hidden_states, labels, shift_labels, kwargs):
+        calls.append(hidden_states.shape)
+        return hidden_states.new_zeros(()), None
+
+    original = liger_cross_entropy._fused_causal_lm_loss
+    liger_cross_entropy._fused_causal_lm_loss = spy
+    try:
+        over = build_lce_forward(min_fp32_logits_bytes=64)(head, input_ids=labels, labels=labels)
+    finally:
+        liger_cross_entropy._fused_causal_lm_loss = original
+    assert over.logits is None
+    assert calls == [(2, 4, 4)]
+    spec = next(item for item in LIGER_FAMILY_SPECS if "mistral4" in item.model_types)
+    assert spec.flce_min_fp32_logits_bytes == 8 * 1024**3
 
 
 def test_the_fused_head_reproduces_the_family_head_bit_for_bit():
