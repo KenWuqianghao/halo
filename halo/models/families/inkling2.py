@@ -13,6 +13,7 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
+from halo.kernels.inkling2_residuals import fused_attention_residual, fused_message_gate_blend
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -46,16 +47,17 @@ def _router_forward(self, hidden_states: torch.Tensor) -> tuple[torch.Tensor, to
 
 
 def _block_attention_residual_forward(self, block_states, partial_block_states):
-    """Each position's queries attend over its block states, as two matmuls and a softmax over the blocks. Under SDPA the
-    memory-efficient kernel's backward holds a gradient tile of a whole query block per position, three times this peak
-    at Inkling-2-Small's width; upstream's attention interface runs the eager attention for this family, the same two
-    matmuls."""
+    """Each position's queries attend over its block states: fused Triton on CUDA for weightless RMSNorm, else two
+    matmuls and a softmax over the blocks."""
+    hidden_size = partial_block_states.shape[-1]
+    queries = self.query.view(-1, hidden_size)
+    fused = fused_attention_residual(block_states, partial_block_states, queries, self.norm)
+    if fused is not None:
+        return fused.unbind(-2)
     stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
     stacked_states = self.norm(stacked_states)
-    hidden_size = stacked_states.shape[-1]
-    queries = self.query.float().view(-1, hidden_size)
     # [..., blocks, queries], normalized over the blocks
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
+    weights = (stacked_states @ queries.float().T * hidden_size**-0.5).softmax(dim=-2)
     return (weights.transpose(-1, -2) @ stacked_states).unbind(-2)
 
 
@@ -63,30 +65,40 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     """``linear`` through its own call, which FSDP2's unshard hooks and a PEFT adapter wrap, on input at its weight's
     dtype: fp32 where the run keeps the pin (fp32 masters), the run dtype where it casts it, which upstream's fp32
     input would not meet."""
-    return linear(inputs.to(linear.weight.dtype)).float()
+    return linear(inputs.to(linear.weight.dtype))
 
 
 def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
     """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
     inputs against the weights it pins to fp32, which the run dtype casts."""
-    hidden_states, message = hidden_states.float(), message.float()
-    gate_hidden_states = torch.cat([self.norm(hidden_states), self.norm(message)], dim=-1)
-    gate_hidden_states = self.down_proj(gate_hidden_states.to(self.down_proj.weight.dtype)).float()
-    forget_gate = torch.tanh(_gate_projection(self.forget_gate_proj, gate_hidden_states))
-    message_gate = torch.tanh(_gate_projection(self.message_gate_proj, gate_hidden_states))
-    return (1 - forget_gate) * hidden_states + message_gate * message
+    eps = float(getattr(self.norm, "eps", getattr(self.norm, "variance_epsilon", 1e-6)))
+    norm_weight = getattr(self.norm, "weight", None)
+    if norm_weight is None:
+        h_norm = F.rms_norm(hidden_states.float(), (hidden_states.shape[-1],), eps=eps)
+        m_norm = F.rms_norm(message.float(), (message.shape[-1],), eps=eps)
+    else:
+        h_norm = self.norm(hidden_states.float())
+        m_norm = self.norm(message.float())
+    down_dtype = self.down_proj.weight.dtype
+    gate_hidden_states = torch.cat([h_norm.to(down_dtype), m_norm.to(down_dtype)], dim=-1)
+    gate_hidden_states = self.down_proj(gate_hidden_states)
+    forget_pre = _gate_projection(self.forget_gate_proj, gate_hidden_states)
+    message_pre = _gate_projection(self.message_gate_proj, gate_hidden_states)
+    return fused_message_gate_blend(hidden_states, message, forget_pre, message_pre)
 
 
 def _message_attention_residual_forward(self, block_states, partial_block_states, loop_layer_idx):
     """Inkling-2-Mini's messages: a looped layer's four queries (query, key, value, MLP) attend over the previous
-    pass's block states, as :func:`_block_attention_residual_forward`. Upstream hands them to the attention interface,
-    which under ``inkling2_relative_flex`` would run the toolkit kernel on a call that has no heads."""
+    pass's block states, fused on CUDA."""
+    queries = self.query[loop_layer_idx]
+    fused = fused_attention_residual(block_states, partial_block_states, queries, self.norm)
+    if fused is not None:
+        return fused
     stacked_states = torch.cat([block_states, partial_block_states.unsqueeze(-2)], dim=-2).float()
     stacked_states = self.norm(stacked_states)
     hidden_size = stacked_states.shape[-1]
-    queries = self.query[loop_layer_idx].float()
     # [..., blocks, 4], normalized over the blocks -> [..., 4, hidden]
-    weights = (stacked_states @ queries.T * hidden_size**-0.5).softmax(dim=-2)
+    weights = (stacked_states @ queries.float().T * hidden_size**-0.5).softmax(dim=-2)
     return weights.transpose(-1, -2) @ stacked_states
 
 
