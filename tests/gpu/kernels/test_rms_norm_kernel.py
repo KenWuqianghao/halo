@@ -1,20 +1,27 @@
 #!/usr/bin/env python
 """Halo's Triton RMSNorm against an fp64 copy of torch's fused norm, no worse than torch's own bf16 kernel, forward and
 backward, with and without a weight and with an fp32 weight; repeatable bitwise; Muse Glimmer's patched norms against
-their upstream forwards in the layouts the model runs; and, after Glimmer's warm-up, no compile for any row count."""
+their upstream forwards in the layouts the model runs, and its patched MLP; and, after Glimmer's warm-up, no compile for
+any row count."""
 
 import torch
 import torch.nn.functional as F
 from transformers.models.muse_glimmer.configuration_muse_glimmer import MuseGlimmerTextConfig
-from transformers.models.muse_glimmer.modeling_muse_glimmer import MuseGlimmerRMSNorm, MuseGlimmerTextCenteredRMSNorm
+from transformers.models.muse_glimmer.modeling_muse_glimmer import (
+    MuseGlimmerRMSNorm,
+    MuseGlimmerTextCenteredRMSNorm,
+    MuseGlimmerTextMLP,
+)
 
+from halo.kernels import fused_glu
 from halo.kernels import rms_norm as kernels
 from halo.kernels.rms_norm import rms_norm
 from halo.models.families.muse_glimmer import (
     UPSTREAM_CENTERED_RMS_NORM_FORWARD,
+    UPSTREAM_MLP_FORWARD,
     UPSTREAM_RMS_NORM_FORWARD,
     apply_muse_glimmer_patches,
-    warm_muse_glimmer_norm_kernels,
+    warm_muse_glimmer_kernels,
 )
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import fro_rel_err
@@ -25,11 +32,16 @@ STOCK_ERROR_RATIO = 1.5
 ERROR_FLOOR = 1e-6
 # (rows, width): Muse Glimmer's head and hidden widths, other head widths, an odd width, and ragged row counts.
 SHAPES = ((4096, 128), (513, 6656), (4096, 256), (37, 2816), (1, 96), (2049, 512))
-_KERNEL_FUNCTIONS = (kernels._rms_norm_fwd_kernel, kernels._rms_norm_bwd_kernel)
+_KERNEL_FUNCTIONS = (
+    kernels._rms_norm_fwd_kernel,
+    kernels._rms_norm_bwd_kernel,
+    fused_glu._glu_fwd_kernel,
+    fused_glu._glu_bwd_kernel,
+)
 # Triton specializes an integer argument on divisibility by 16, so 512 and 4096 are in beside the odd counts.
 ROW_COUNTS = (1, 37, 512, 513, 4096, 4100)
 # A small Muse Glimmer text layout: the release's head_dim, a hidden size off the power of two.
-HIDDEN, HEADS, HEAD_DIM = 832, 4, 128
+HIDDEN, HEADS, HEAD_DIM, INTERMEDIATE = 832, 4, 128, 2496
 
 
 def _outputs(fn, x, weight, dy):
@@ -136,6 +148,36 @@ def test_patched_glimmer_norms_match_upstream():
         _assert_close_to_fp64(ours, stock, reference, label)
 
 
+def _tiny_text_config() -> MuseGlimmerTextConfig:
+    return MuseGlimmerTextConfig(
+        hidden_size=HIDDEN, head_dim=HEAD_DIM, num_attention_heads=HEADS, intermediate_size=INTERMEDIATE
+    )
+
+
+def test_patched_glimmer_mlp_matches_upstream():
+    """The fused ``silu(gate) * up`` rounds once where upstream rounds the SiLU first; the output and every gradient
+    hold the fp64 reference no worse than upstream does."""
+    apply_muse_glimmer_patches()
+    torch.manual_seed(1)
+    mlp = MuseGlimmerTextMLP(_tiny_text_config()).cuda().bfloat16()
+    x = torch.randn(2, 300, HIDDEN, device="cuda").bfloat16()
+    dy = torch.randn(2, 300, HIDDEN, device="cuda").bfloat16()
+
+    def run(module, forward, inputs, grad):
+        inputs = inputs.detach().clone().requires_grad_()
+        module.zero_grad(set_to_none=True)
+        out = forward(module, inputs)
+        out.backward(grad)
+        return out, inputs.grad, module.gate_proj.weight.grad.clone(), module.up_proj.weight.grad.clone()
+
+    stock, ours = run(mlp, UPSTREAM_MLP_FORWARD, x, dy), run(mlp, MuseGlimmerTextMLP.forward, x, dy)
+    reference = run(mlp.double(), UPSTREAM_MLP_FORWARD, x.double(), dy.double())
+    for name, kernel, torch_out, exact in zip(("out", "dx", "dgate_w", "dup_w"), ours, stock, reference, strict=True):
+        bound = max(STOCK_ERROR_RATIO * fro_rel_err(torch_out, exact), ERROR_FLOOR)
+        error = fro_rel_err(kernel, exact)
+        assert error <= bound, f"mlp {name}: {error:.2e} > {bound:.2e}"
+
+
 def _compiled_binaries() -> int:
     device = torch.cuda.current_device()
     return sum(len(fn.device_caches[device][0]) for fn in _KERNEL_FUNCTIONS)
@@ -147,20 +189,23 @@ def _clear_kernel_caches() -> None:
 
 
 class _TinyGlimmerText(torch.nn.Module):
-    """The norm layout of a Muse Glimmer text model: a centered and a final norm, the embedding and head norms."""
+    """The kernel layout of a Muse Glimmer text model: a centered and a final norm, the embedding and head norms, the
+    MLP."""
 
     def __init__(self):
         super().__init__()
-        self.config = MuseGlimmerTextConfig(hidden_size=HIDDEN, head_dim=HEAD_DIM, num_attention_heads=HEADS)
+        self.config = _tiny_text_config()
         self.centered = MuseGlimmerTextCenteredRMSNorm(HIDDEN, eps=EPS)
         self.final = MuseGlimmerRMSNorm(HIDDEN, eps=EPS)
         self.embed_norm = MuseGlimmerRMSNorm(eps=EPS, with_scale=False)
         self.head_norm = MuseGlimmerRMSNorm(eps=EPS, with_scale=False)
+        self.mlp = MuseGlimmerTextMLP(self.config)
 
     def step(self, rows: int) -> None:
         x = torch.randn(1, rows, HIDDEN, device="cuda", dtype=torch.bfloat16, requires_grad=True)
         heads = torch.randn(1, rows, HEADS, HEAD_DIM, device="cuda", dtype=torch.bfloat16, requires_grad=True)
-        out = self.final(self.centered(self.embed_norm(x))).sum() + self.head_norm(heads.transpose(1, 2)).sum()
+        hidden = self.final(self.mlp(self.centered(self.embed_norm(x))))
+        out = hidden.sum() + self.head_norm(heads.transpose(1, 2)).sum()
         out.backward()
 
 
@@ -168,7 +213,7 @@ def test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast():
     apply_muse_glimmer_patches()
     model = _TinyGlimmerText().to(device="cuda", dtype=torch.bfloat16)
     _clear_kernel_caches()
-    warm_muse_glimmer_norm_kernels(model)
+    warm_muse_glimmer_kernels(model)
     warm = _compiled_binaries()
     assert warm > 0, "the warm-up compiled nothing"
     for rows in ROW_COUNTS:
@@ -200,6 +245,7 @@ def run(ctx) -> dict:
     record_check(checks, "frozen_weight", test_a_frozen_weight_gets_no_gradient)
     record_check(checks, "repeatable", test_runs_repeat_bitwise)
     record_check(checks, "glimmer_norms_match_upstream", test_patched_glimmer_norms_match_upstream)
+    record_check(checks, "glimmer_mlp_matches_upstream", test_patched_glimmer_mlp_matches_upstream)
     record_check(
         checks, "no_compile_after_warm_up", test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast
     )

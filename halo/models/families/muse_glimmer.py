@@ -1,11 +1,13 @@
-"""Muse Glimmer's RMS norms on Halo's Triton kernel: each upstream norm runs about eight eager fp32 kernels per call,
-four centered norms and two head norms per decoder layer, forward, recompute and backward. The kernel computes the
-same fp32 function in one pass each way; CPU tensors keep the upstream forward."""
+"""Muse Glimmer's RMS norms and SwiGLU on Halo's Triton kernels: each upstream norm runs about eight eager fp32 kernels
+per call, four centered norms and two head norms per decoder layer, forward, recompute and backward, and the MLP's
+``act(gate) * up`` two more. The kernels compute the same function in one pass each way, rounding once; CPU tensors keep
+the upstream forwards."""
 
 import torch
 from torch import nn
 from transformers.models.muse_glimmer import modeling_muse_glimmer
 
+from halo.kernels.fused_glu import GluCombine, resolve_fused_glu_mul
 from halo.kernels.rms_norm import rms_norm, warm_rms_norm_kernels
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
@@ -14,6 +16,9 @@ from halo.models.upstream.upstream_guard import verify_upstream_parameters
 # The forwards transformers ships, before apply_muse_glimmer_patches replaces them.
 UPSTREAM_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerRMSNorm.forward
 UPSTREAM_CENTERED_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm.forward
+UPSTREAM_MLP_FORWARD = modeling_muse_glimmer.MuseGlimmerTextMLP.forward
+# Rows the GLU warm-up runs; the kernel binary is keyed on the width alone.
+_GLU_WARM_ROWS = 8
 
 
 def _rows_first(x: torch.Tensor) -> bool:
@@ -40,9 +45,24 @@ def _centered_rms_norm_forward(self, x: torch.Tensor) -> torch.Tensor:
     return _norm(x, 1.0 + self.weight.float(), self.eps)
 
 
-def warm_muse_glimmer_norm_kernels(model: nn.Module) -> None:
-    """Compile the norm kernels of a CUDA Muse Glimmer: the hidden-size norms with their fp32 weight and without (the
-    embedding norm), the weightless head norm, at fp32 and at the load dtype, as the trainer may upcast later."""
+def _glu_combine(mlp: nn.Module) -> GluCombine | None:
+    """Latched per module at first use, as the activation probe runs on the host."""
+    if not hasattr(mlp, "_halo_glu_combine"):
+        mlp._halo_glu_combine = resolve_fused_glu_mul(mlp.act_fn)
+    return mlp._halo_glu_combine
+
+
+def _mlp_forward(self, x: torch.Tensor) -> torch.Tensor:
+    combine = _glu_combine(self)
+    if combine is None or not x.is_cuda:
+        return UPSTREAM_MLP_FORWARD(self, x)
+    return self.down_proj(combine(self.gate_proj(x), self.up_proj(x)))
+
+
+def warm_muse_glimmer_kernels(model: nn.Module) -> None:
+    """Compile the kernels of a CUDA Muse Glimmer: the hidden-size norms with their fp32 weight and without (the
+    embedding norm), the weightless head norm and the MLP's GLU, at fp32 and at the load dtype, as the trainer may
+    upcast later."""
     text_config = getattr(model.config, "text_config", model.config)
     if getattr(text_config, "model_type", None) != "muse_glimmer_text":
         return
@@ -50,16 +70,32 @@ def warm_muse_glimmer_norm_kernels(model: nn.Module) -> None:
     if parameter.device.type != "cuda":
         return
     layouts = ((text_config.hidden_size, torch.float32), (text_config.hidden_size, None), (text_config.head_dim, None))
+    combines = {
+        _glu_combine(module)
+        for module in model.modules()
+        if isinstance(module, modeling_muse_glimmer.MuseGlimmerTextMLP)
+    }
     for dtype in {torch.float32, parameter.dtype}:
         warm_rms_norm_kernels(parameter.device, dtype, layouts)
+        for combine in combines - {None}:
+            gate, up = (
+                torch.zeros(
+                    _GLU_WARM_ROWS, text_config.intermediate_size, device=parameter.device, dtype=dtype
+                ).requires_grad_()
+                for _ in range(2)
+            )
+            torch.autograd.grad(combine(gate, up).sum(), (gate, up))
 
 
 def apply_muse_glimmer_patches() -> None:
     """Idempotent."""
     norm, centered = modeling_muse_glimmer.MuseGlimmerRMSNorm, modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm
+    mlp = modeling_muse_glimmer.MuseGlimmerTextMLP
     if centered.forward is not _centered_rms_norm_forward:
         verify_upstream_parameters(norm.forward, ("self", "hidden_states"), "_rms_norm_forward")
         verify_upstream_parameters(centered.forward, ("self", "x"), "_centered_rms_norm_forward")
+        verify_upstream_parameters(mlp.forward, ("self", "x"), "_mlp_forward")
         patch_layer_forward(norm, _rms_norm_forward)
         patch_layer_forward(centered, _centered_rms_norm_forward)
-    register_kernel_warmup(warm_muse_glimmer_norm_kernels)
+        patch_layer_forward(mlp, _mlp_forward)
+    register_kernel_warmup(warm_muse_glimmer_kernels)
