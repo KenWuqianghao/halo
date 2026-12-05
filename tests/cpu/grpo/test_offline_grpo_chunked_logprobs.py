@@ -168,6 +168,41 @@ def test_drop_degenerate_groups_off_keeps_everything():
     assert out["group_id"] == [0, 0, 1, 1, 1, 2, 3, 3]
 
 
+@pytest.mark.parametrize("chunked", [False, True])
+def test_offline_packed_and_compacted_head_match_stock_on_real_tokens(chunked):
+    """Packed varlen scoring and compacted head projection match stock log-probs and gradients on attended completion
+    tokens, and each row is isolated from its neighbours."""
+    input_ids, attention_mask, logits_to_keep = _collated_batch(TINY_QWEN3_CONFIG["vocab_size"])
+    comp_mask = attention_mask[:, -logits_to_keep:].bool()
+
+    def run(mode: str):
+        model = _tiny_model()
+        trainer = _stub_trainer(chunked=chunked)
+        trainer._packs_offline_rows = mode == "packed"
+        trainer._compacts_offline_head = mode == "compacted"
+        calls = []
+        backbone_fwd = model.model.forward
+        model.model.forward = lambda *a, **kw: calls.append(kw["input_ids"].shape) or backbone_fwd(*a, **kw)
+        logps = trainer._get_per_token_logps(model, input_ids, attention_mask, logits_to_keep)
+        (logps * comp_mask).sum().backward()
+        grads = {n: p.grad.clone() for n, p in model.named_parameters() if p.grad is not None}
+        return logps.detach(), grads, calls
+
+    ref_logps, ref_grads, _ = run("stock")
+    packed_logps, packed_grads, packed_calls = run("packed")
+    assert len(packed_calls) == 1 and packed_calls[0][0] == 1
+    assert packed_calls[0][1] == int(attention_mask.sum()), "packed forward must carry only real tokens"
+    torch.testing.assert_close(packed_logps[comp_mask], ref_logps[comp_mask], atol=1e-4, rtol=1e-4)
+    for name, ref_grad in ref_grads.items():
+        torch.testing.assert_close(packed_grads[name], ref_grad, atol=1e-3, rtol=1e-3, msg=f"packed {name}")
+
+    if not chunked:
+        comp_logps, comp_grads, _ = run("compacted")
+        torch.testing.assert_close(comp_logps[comp_mask], ref_logps[comp_mask], atol=1e-4, rtol=1e-4)
+        for name, ref_grad in ref_grads.items():
+            torch.testing.assert_close(comp_grads[name], ref_grad, atol=1e-3, rtol=1e-3, msg=f"compacted {name}")
+
+
 def test_verify_degenerate_drop_refuses_empty_dataset():
     args = SimpleNamespace(drop_degenerate_groups=True)
     kept = Dataset.from_dict({"group_id": [0, 0]})

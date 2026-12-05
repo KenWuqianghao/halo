@@ -48,13 +48,15 @@ from halo.kernels.logprobs import LABEL_IGNORE_INDEX, loss_token_counts_per_row
 from halo.model_loading.parallel.frozen_models import place_and_freeze
 from halo.model_loading.parallel.peft_setup import peft_bf16_autocast, prepare_policy_model
 from halo.model_loading.parallel.whole_model import resolve_trainer_model
+from halo.models.attention.selection import effective_attn_implementation
 from halo.models.introspection.context_window import is_bounded_length
-from halo.runtime.collectives import all_gather_cat
+from halo.models.moe.balancing import iter_balancing_routers
+from halo.runtime.collectives import all_gather_cat, barrier
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.construction.training_args_overrides import keep_all_dataset_columns
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from halo.trainers.full_logits_memory import LogitsWidth
-from halo.trainers.grpo.logprob_scoring import LogprobScoringMixin
+from halo.trainers.grpo.logprob_scoring import LogprobScoringMixin, completion_window, packed_segment_markers
 from halo.trainers.grpo.objective.advantages import GROUP_ADVANTAGE_METHODS
 from halo.trainers.grpo.objective.offline_loss import (
     LOSS_TYPES,
@@ -77,6 +79,8 @@ from halo.trainers.grpo.offline.offline_rules import (
 )
 from halo.trainers.grpo.offline.pipeline_loss import OfflineGRPOPipelineMixin
 from halo.trainers.grpo.offline.reference import OfflineGRPOReferenceMixin
+from halo.trainers.grpo.packed_forward import build_packed_rows
+from halo.trainers.grpo.rounds.packed_rules import reject_unpackable_model, resolve_dispatch_ceiling
 from halo.trainers.metrics.world_metrics import WorldMetrics
 
 logger = logging.getLogger(__name__)
@@ -112,6 +116,8 @@ class OfflineGRPOTrainer(
         "ref_logps": ("positive", "negative"),
         "ref_logps_unclamped": ("negative",),
     }
+    _packs_offline_rows: bool = False
+    _compacts_offline_head: bool = False
 
     def __init__(
         self,
@@ -290,6 +296,7 @@ class OfflineGRPOTrainer(
         self._configure_distributed_modes()
         self._reject_unreproducible_chunked_head()
         self._verify_full_logits_fit(self._loss_logits_width())
+        self._configure_offline_packed_scoring()
         if self._precompute_reference:
             self.train_dataset = self._precompute_reference_logps(self.train_dataset, "training")
             if self.eval_dataset is not None:
@@ -423,7 +430,76 @@ class OfflineGRPOTrainer(
         attention_mask = torch.cat([batch["prompt_attention_mask"], batch["completion_attention_mask"]], dim=1)
         return input_ids, attention_mask, completion_ids.size(1)
 
+    def _configure_offline_packed_scoring(self) -> None:
+        """Enable varlen multi-row packing and compacted head projection when the model's attention and head support
+        them, then warm the varlen kernel on CUDA so no rank compiles mid-run."""
+        if self.parallelism_config.is_cp_mode or self._pp_runner is not None or self.accelerator.device.type != "cuda":
+            return
+        unwrapped = self.accelerator.unwrap_model(self.model)
+        try:
+            self._resolve_output_embedding(unwrapped)
+        except ValueError:
+            return
+        self._compacts_offline_head = True
+        try:
+            reject_unpackable_model(unwrapped, effective_attn_implementation(unwrapped.config))
+        except ValueError:
+            return
+        ceiling = resolve_dispatch_ceiling(self.parallelism_config)
+        max_batch = max(self.args.per_device_train_batch_size, self.args.per_device_eval_batch_size)
+        if ceiling is not None and (
+            not is_bounded_length(self.args.max_prompt_length)
+            or not is_bounded_length(self.args.max_completion_length)
+            or max_batch * (self.args.max_prompt_length + self.args.max_completion_length) > ceiling
+        ):
+            return
+        self._packs_offline_rows = True
+        if max_batch > 1:
+            self._warm_offline_packed_kernels()
+
+    def _warm_offline_packed_kernels(self) -> None:
+        """COLLECTIVE. Warm the packed varlen forward and backward before training so no rank compiles between MoE
+        dispatches."""
+        model = self.model
+        keep = 4
+        ids = torch.zeros(2, 2 * keep, dtype=torch.long, device=self.accelerator.device)
+        mask = torch.ones_like(ids)
+        was_training = model.training
+        model.train()
+        try:
+            logps = self._get_per_token_logps(model, ids, mask, keep)
+            logps.sum().backward()
+            self._finish_fsdp2_backward(model)
+        finally:
+            model.zero_grad(set_to_none=True)
+            model.train(was_training)
+            for router in iter_balancing_routers(model):
+                router.expert_load_counter = None
+        barrier()
+
     def _get_per_token_logps(self, model, input_ids, attention_mask, logits_to_keep):
+        if input_ids.size(0) > 1 and self._packs_offline_rows:
+            unwrapped = self.accelerator.unwrap_model(model)
+            return self._chunked_forward_redirection(
+                model,
+                unwrapped,
+                self._offline_packed_logps_impl,
+                unwrapped,
+                input_ids,
+                attention_mask,
+                logits_to_keep,
+            )
+        if input_ids.size(0) > 1 and self._compacts_offline_head and self._scores_full_logits:
+            unwrapped = self.accelerator.unwrap_model(model)
+            return self._chunked_forward_redirection(
+                model,
+                unwrapped,
+                self._offline_compacted_head_logps_impl,
+                unwrapped,
+                input_ids,
+                attention_mask,
+                logits_to_keep,
+            )
         if self._scores_full_logits:
             # +1 because the last logit (next-token pred) is excluded below.
             logits = model(
@@ -437,6 +513,35 @@ class OfflineGRPOTrainer(
         else:
             selected_logps, _ = self._chunked_completion_logps(model, input_ids, attention_mask, logits_to_keep)
         return selected_logps
+
+    def _score_compacted_completion_hidden(self, unwrapped_model, hidden, targets, widths, logits_to_keep):
+        head = self._head_projector(unwrapped_model)
+        inputs = head.head_inputs(hidden)
+        if self._scores_full_logits:
+            logits = head.project(*inputs)
+            # 3D (1, N, V) hits TRL's fused Triton log-prob kernel and avoids a per-token fallback loop.
+            logps = selective_log_softmax(logits.unsqueeze(0), targets.unsqueeze(0)).squeeze(0)
+        else:
+            logps, _ = head.logprobs(inputs, targets, self.temperature, compute_entropy=False)
+        return completion_window(logps.split(widths), logits_to_keep)
+
+    def _offline_packed_logps_impl(self, unwrapped_model, input_ids, attention_mask, logits_to_keep):
+        spans, n_comps = self._row_spans_for(attention_mask, logits_to_keep)
+        widths = [max(n_comp, 1) for n_comp in n_comps]
+        rows = build_packed_rows(input_ids, spans, widths, packed_segment_markers(unwrapped_model.config))
+        hidden = self._packed_hidden_state(unwrapped_model, rows)
+        completion_ids = input_ids[:, -logits_to_keep:]
+        targets = torch.cat([row_ids[:width] for row_ids, width in zip(completion_ids, widths, strict=True)])
+        return self._score_compacted_completion_hidden(unwrapped_model, hidden, targets, widths, logits_to_keep)
+
+    def _offline_compacted_head_logps_impl(self, unwrapped_model, input_ids, attention_mask, logits_to_keep):
+        hidden = self._backbone_hidden_state(unwrapped_model, input_ids, attention_mask, logits_to_keep)
+        n_comps = attention_mask[:, -logits_to_keep:].bool().sum(dim=1).tolist()
+        widths = [max(n_comp, 1) for n_comp in n_comps]
+        flat_hidden = torch.cat([row[:width] for row, width in zip(hidden, widths, strict=True)])
+        completion_ids = input_ids[:, -logits_to_keep:]
+        targets = torch.cat([row_ids[:width] for row_ids, width in zip(completion_ids, widths, strict=True)])
+        return self._score_compacted_completion_hidden(unwrapped_model, flat_hidden, targets, widths, logits_to_keep)
 
     @property
     def _scores_full_logits(self) -> bool:
