@@ -284,7 +284,15 @@ def _build_liger_config(
     config = _layered_liger_config(model_type, user_overrides)
 
     flce_requested = bool(user_overrides.get("fused_linear_cross_entropy"))
-    if wrapper_head and "fused_linear_cross_entropy" in valid_params:
+    spec = next((item for item in LIGER_FAMILY_SPECS if model_type in item.model_types), None)
+    # A wrapper whose own class is in causal_lm runs this head. Forcing FLCE off would leave the plane.
+    wrapper_runs_flce = wrapper_head and spec is not None and spec.wrapper_owns_head
+    if wrapper_runs_flce and is_global_main_process():
+        logger.info(
+            f"Liger fused_linear_cross_entropy stays on for {model_type}: the wrapper's own head "
+            f"is listed in causal_lm, and a softcap runs inside the kernel."
+        )
+    if wrapper_head and not wrapper_runs_flce and "fused_linear_cross_entropy" in valid_params:
         if flce_requested and is_global_main_process():
             logger.warning(
                 f"Liger fused_linear_cross_entropy requested for model_type={model_type}, but the "

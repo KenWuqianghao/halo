@@ -578,6 +578,11 @@ def test_fused_first_step_lands_where_float64_adamw_does_interpreted():
     assert probe_findings(_CANCELLATION_PROBE, _FIRST_STEP_MARKER) == []
 
 
+def test_multi_tensor_launch_covers_hopper_and_blackwell():
+    """H200 is sm_90. The grouped launch is the same binary as the one-tensor launch."""
+    assert {(9, 0), (10, 0), (10, 3)} == _MULTI_TENSOR_LAUNCH_CAPABILITIES
+
+
 def test_fused_first_step_matches_the_eager_step_interpreted():
     """At beta2 0.99999, against the eager step, which takes 1 - beta from the float64 betas."""
     assert probe_findings(_FUSED_VS_EAGER_PROBE, _FIRST_STEP_MARKER) == []

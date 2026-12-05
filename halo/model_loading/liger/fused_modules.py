@@ -24,6 +24,10 @@ _PATCHED_MARKER = "_halo_liger_patched_role"
 # The resolved fused activation-and-multiply, latched per module at construction.
 _GLU_MUL_ATTR = "_halo_glu_mul"
 
+# The class forward from before the fused-loss patch. A second apply must not save the patched forward,
+# and image inputs call this one.
+_STOCK_FORWARD_ATTR = "_halo_liger_stock_forward"
+
 # Liger's two spellings of the gated-MLP flag; a non-delegating spec offers the first, a delegating one
 # whichever upstream declares. The kernel follows the module's own activation, not the spelling.
 GLU_FLAGS = ("swiglu", "geglu")
@@ -186,6 +190,15 @@ def _fused_glu_mlp_class(original: type) -> type:
     return _rebrand(_FusedGluMLP, original, "glu_mlp")
 
 
+def _stock_forward(cls: type) -> Callable:
+    """The class's pre-patch ``forward``, saved once so a re-apply stays idempotent."""
+    stock = getattr(cls, _STOCK_FORWARD_ATTR, None)
+    if stock is None:
+        stock = cls.forward
+        setattr(cls, _STOCK_FORWARD_ATTR, stock)
+    return stock
+
+
 def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) -> list[str]:
     """Swap every role the spec fills and the flags enable; idempotent, returns the roles patched."""
     patched: list[str] = []
@@ -214,9 +227,14 @@ def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) 
         patched.append("RoPE")
 
     if flags.get("fused_linear_cross_entropy") and spec.causal_lm:
-        lce_forward = build_lce_forward(spec.router_aux_loss_in_head, spec.fp32_logits)
         for name in spec.causal_lm:
-            patch_layer_forward(_named_class(module, name, spec), lce_forward)
+            cls = _named_class(module, name, spec)
+            lce_forward = build_lce_forward(
+                spec.router_aux_loss_in_head,
+                spec.fp32_logits,
+                multimodal_fallback=_stock_forward(cls),
+            )
+            patch_layer_forward(cls, lce_forward)
         patched.append(f"FusedLinearCrossEntropy({', '.join(spec.causal_lm)})")
 
     return patched
@@ -261,4 +279,11 @@ def apply_fused_modules_to_model(model, spec: LigerFamilySpec, flags: dict) -> N
     if flags.get("fused_linear_cross_entropy") and type(model).__name__ in spec.causal_lm:
         # A bound method, not `_bind_forward`: the closure cannot be pickled by reference anyway, and
         # `_liger_fused_head_installed` detects the head by the function's module, which a partial hides.
-        model.forward = MethodType(build_lce_forward(spec.router_aux_loss_in_head, spec.fp32_logits), model)
+        model.forward = MethodType(
+            build_lce_forward(
+                spec.router_aux_loss_in_head,
+                spec.fp32_logits,
+                multimodal_fallback=_stock_forward(type(model)),
+            ),
+            model,
+        )

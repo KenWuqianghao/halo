@@ -91,6 +91,17 @@ def test_an_appliers_own_swiglu_default_off_is_honored(monkeypatch):
     assert dispatch.apply_liger_kernel(config, {"swiglu": True})["swiglu"] is True
 
 
+def test_gemma4_wrapper_keeps_flce():
+    """The checkpoint loads ``Gemma4ForConditionalGeneration``. FLCE has to stay on that class.
+
+    Builds the flag dict only. Applying the real applier would swap Gemma classes for the rest of the process.
+    """
+    applier = dispatch._TOOLKIT_LIGER_APPLIERS["gemma4_text"]
+    applied = dispatch._build_liger_config(applier, "gemma4_text", {}, frozenset(), wrapper_head=True)
+    assert applied["fused_linear_cross_entropy"] is True
+    assert applied["cross_entropy"] is False
+
+
 def test_flce_is_never_applied_through_a_multimodal_wrappers_text_tower(monkeypatch, caplog):
     """The fused loss patches a causal-LM class the wrapper never instantiates, and trades away the CE kernel that
     reaches the decoder."""
