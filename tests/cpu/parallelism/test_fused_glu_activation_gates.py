@@ -184,5 +184,14 @@ def test_gptoss_glu_combine_name_follows_the_switch(monkeypatch):
     assert layer._glu_combine_name() == "eager"
 
 
+def test_inkling2_softcapped_swiglu_combine_matches_eager_and_tracks_switch(monkeypatch):
+    combine = GluCombine.softcapped_swiglu(4.0, 25.0)
+    gate, up = torch.randn(7, M) * 3, torch.randn(7, M) * 10
+    expected = (torch.tanh(gate / 4.0) * 4.0) * torch.sigmoid(gate) * (torch.tanh(up / 25.0) * 25.0)
+    torch.testing.assert_close(combine(gate, up), expected, atol=1e-6, rtol=1e-6)
+    torch.testing.assert_close(combine.packed(torch.cat([gate, up], dim=-1)), expected, atol=1e-6, rtol=1e-6)
+    assert combine.name == "softcapped_swiglu"
+
+
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
