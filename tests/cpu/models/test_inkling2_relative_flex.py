@@ -61,8 +61,15 @@ def _model(dtype: torch.dtype = torch.float32, family: str = "inkling2_text"):
     return model.to(dtype)
 
 
-def _layer_calls(model) -> int:
-    return sum(layer_passes(model.config))
+def _kernel_calls(model, length: int) -> int:
+    """Per row: one kernel call per layer pass, and a second on a full-attention layer past the relative extent, which
+    attends there without the relative logits."""
+    text = model.config.get_text_config()
+    split = length > text.rel_extent
+    return sum(
+        passes * (2 if split and kind != "hybrid_sliding" else 1)
+        for passes, kind in zip(layer_passes(model.config), text.layer_types, strict=True)
+    )
 
 
 def _ids(model, *shape, seed: int = 1) -> torch.Tensor:
@@ -183,7 +190,7 @@ def test_a_padded_batch_matches_eager():
     calls: list = []
     with kernel_on_cpu(calls):
         flex = _logits(model, INKLING2_RELATIVE_FLEX, input_ids, attention_mask=attention_mask)
-    assert len(calls) == 2 * model.config.num_hidden_layers, "one call per row and layer"
+    assert len(calls) == 2 * _kernel_calls(model, LENGTH)
     real = attention_mask.bool()
     assert _gap(flex[real], eager[real]) < TOLERANCE
 
@@ -316,7 +323,7 @@ def test_generation_decodes_on_the_eager_attention():
         flex = generate(INKLING2_RELATIVE_FLEX)
     assert flex.shape == (2, 30 + new_tokens)
     assert torch.equal(flex, eager)
-    prefill = [(kernel._MIN_ROW_LENGTH,) * 2] * (2 * model.config.num_hidden_layers)
+    prefill = [(kernel._MIN_ROW_LENGTH,) * 2] * (2 * _kernel_calls(model, 30))
     assert calls == prefill, "the prefill alone runs the compiled kernel, each row padded past one tile"
 
 
@@ -347,8 +354,8 @@ def test_a_warmed_model_compiles_nothing_on_its_first_rows(frozen, family):
     with kernel_on_cpu(calls):
         warm_inkling2_relative_flex_kernels(model, dtype=torch.bfloat16, device=torch.device("cpu"))
         # Sliding and full layers share the tiny config's heads and relative extent: one signature, training and
-        # forward-only.
-        assert len(calls) == 2
+        # forward-only, each a call within the relative extent and one past it.
+        assert len(calls) == 4
         with mock.patch.object(torch._dynamo.config, "error_on_recompile", True):
             for row in rows:
                 for train in (True, False):
@@ -357,7 +364,8 @@ def test_a_warmed_model_compiles_nothing_on_its_first_rows(frozen, family):
                         logits = model(**row, use_cache=False).logits
                     if train:
                         logits.float().square().mean().backward()
-                    assert len(calls) == row["input_ids"].shape[0] * _layer_calls(model)
+                    batch, length = row["input_ids"].shape
+                    assert len(calls) == batch * _kernel_calls(model, length)
 
 
 def test_the_warmup_skips_a_model_on_another_attention():
