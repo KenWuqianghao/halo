@@ -48,6 +48,9 @@ _forked_map_callables: dict[str, Callable] = {}
 
 # The rows TRL's ``pack_dataset`` packs as one unit: its batched map leaves ``batch_size`` at the datasets default.
 _PACK_BATCH_ROWS = inspect.signature(Dataset.map).parameters["batch_size"].default
+# Rust tokenizer threads per usable CPU, summed over a map's workers. On 16 workers and 16 CPUs, 2 per CPU encoded
+# faster than 1 (a worker idles while the others finish) and than 4 or 16 (the threads contend for the CPUs).
+_RAYON_THREADS_PER_CPU = 2
 
 
 def _pack_wrapped_with_document_lengths(examples: pa.Table, seq_length: int) -> pa.Table:
@@ -179,11 +182,38 @@ class _WorkerMapCallable:
         return _load_map_callable, (self._payload, self._cache_key)
 
 
+class _MapWorkerCall:
+    """Call ``fn`` with the Rust tokenizer's batch threads on when this process is not the map's parent.
+
+    The parent keeps ``TOKENIZERS_PARALLELISM`` false, so it never starts the Rayon pool a later fork would inherit.
+    ``datasets`` runs the map in ``multiprocess`` workers. Those workers do not set ``multiprocessing.parent_process``,
+    so the worker is recognized by its pid. The library reads the variable on the next encode. Each worker's pool
+    takes ``rayon_threads`` threads unless ``RAYON_NUM_THREADS`` is exported."""
+
+    def __init__(self, fn: Callable, rayon_threads: int):
+        self.fn = fn
+        self.parent_pid = os.getpid()
+        self.rayon_threads = rayon_threads
+
+    def __call__(self, *args, **kwargs):
+        if os.getpid() != self.parent_pid:
+            os.environ["TOKENIZERS_PARALLELISM"] = "true"
+            os.environ.setdefault("RAYON_NUM_THREADS", str(self.rayon_threads))
+        return self.fn(*args, **kwargs)
+
+
+def _rayon_threads_per_worker(workers: int) -> int:
+    """Each map worker's share of :data:`_RAYON_THREADS_PER_CPU` threads per usable CPU, at least one."""
+    return max(1, -(-_RAYON_THREADS_PER_CPU * available_cpu_count() // workers))
+
+
 @contextlib.contextmanager
-def _worker_map_callable(fn: Callable, fn_kwargs: dict | None, cache_key: str) -> Iterator[_WorkerMapCallable]:
-    """A :class:`_WorkerMapCallable` for one multi-worker map. Under the ``fork`` start method it stays registered
-    until the map returns, so the workers the map's pool forks inherit it."""
-    bound = functools.partial(fn, **fn_kwargs) if fn_kwargs else fn
+def _worker_map_callable(
+    fn: Callable, fn_kwargs: dict | None, cache_key: str, workers: int
+) -> Iterator[_WorkerMapCallable]:
+    """A :class:`_WorkerMapCallable` for one map on ``workers`` processes. Under the ``fork`` start method it stays
+    registered until the map returns, so the workers the map's pool forks inherit it."""
+    bound = _MapWorkerCall(functools.partial(fn, **fn_kwargs) if fn_kwargs else fn, _rayon_threads_per_worker(workers))
     forked = multiprocess.get_start_method() == "fork"
     if not forked:
         yield _WorkerMapCallable(bound, cache_key, forked=False)
@@ -319,7 +349,7 @@ def _cached_map_or_filter(
     # Wrapped after the naming, which reads the bare callable's source and closure. A coroutine function stays bare:
     # datasets' map and filter pick their async path off the callable they are handed.
     if _maps_in_workers(num_proc) and not inspect.iscoroutinefunction(fn):
-        shipped = _worker_map_callable(fn, op_kwargs.pop("fn_kwargs", None), cache_file_name)
+        shipped = _worker_map_callable(fn, op_kwargs.pop("fn_kwargs", None), cache_file_name, num_proc)
     else:
         shipped = contextlib.nullcontext(fn)
 
@@ -425,7 +455,7 @@ def coordinated_balanced_arrow_map(
     runs = Dataset.from_dict({"start": starts, "stop": stops})
     run_fn = functools.partial(_map_row_run, rows=dataset.with_format("arrow"), batch_fn=batch_fn)
     shipped = (
-        _worker_map_callable(run_fn, None, cache_file_name)
+        _worker_map_callable(run_fn, None, cache_file_name, effective_workers)
         if _maps_in_workers(effective_workers)
         else contextlib.nullcontext(run_fn)
     )
@@ -672,7 +702,7 @@ def coordinated_pack(
         _pack_batches, rows=documents.with_format("arrow"), seq_length=seq_length, strategy=strategy
     )
     shipped = (
-        _worker_map_callable(pack, None, cache_file_name)
+        _worker_map_callable(pack, None, cache_file_name, num_proc)
         if _maps_in_workers(num_proc)
         else contextlib.nullcontext(pack)
     )
