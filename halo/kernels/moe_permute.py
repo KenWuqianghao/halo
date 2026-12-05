@@ -10,6 +10,9 @@ import triton.language as tl
 from halo.kernels.histogram import sync_free_bincount
 
 _BLOCK_H = 1024
+# The bias gradient's tile: rows summed per step, and columns per program.
+_BIAS_GRAD_BLOCK_ROWS = 64
+_BIAS_GRAD_BLOCK_H = 64
 # index_select reads an index of up to this many rows with a kernel of its own, and a longer one through gather's.
 _SMALL_INDEX_ROWS = 16
 
@@ -82,6 +85,38 @@ def _expert_bias_add_kernel(x_ptr, bias_ptr, eids_ptr, out_ptr, width, BLOCK_H: 
     x = tl.load(x_ptr + row * width + cols, mask=mask).to(tl.float32)
     bias = tl.load(bias_ptr + expert * width + cols, mask=mask).to(tl.float32)
     tl.store(out_ptr + row * width + cols, x + bias, mask=mask)
+
+
+@triton.jit
+def _lower_bound(sorted_ptr, n, value):
+    """The first index in ``[0, n)`` whose element is not below ``value``, or ``n``."""
+    lo = 0
+    hi = n
+    while lo < hi:
+        mid = (lo + hi) // 2
+        below = tl.load(sorted_ptr + mid) < value
+        lo = tl.where(below, mid + 1, lo)
+        hi = tl.where(below, hi, mid)
+    return lo
+
+
+# ``n_rows`` changes every step; see ``fused_glu._glu_fwd_kernel``.
+@triton.jit(do_not_specialize=["n_rows"])
+def _expert_bias_grad_kernel(
+    grad_ptr, eids_ptr, out_ptr, n_rows, width, BLOCK_ROWS: tl.constexpr, BLOCK_H: tl.constexpr
+):
+    # One program per (expert, column block): the fp32 sum of the expert's rows, found by bisecting the sorted ids.
+    expert = tl.program_id(0)
+    first = _lower_bound(eids_ptr, n_rows, expert).to(tl.int64)
+    end = _lower_bound(eids_ptr, n_rows, expert + 1).to(tl.int64)
+    cols = tl.program_id(1) * BLOCK_H + tl.arange(0, BLOCK_H)
+    col_mask = cols < width
+    acc = tl.zeros((BLOCK_ROWS, BLOCK_H), dtype=tl.float32)
+    for start in range(first, end, BLOCK_ROWS):
+        rows = start + tl.arange(0, BLOCK_ROWS)
+        mask = (rows < end)[:, None] & col_mask[None, :]
+        acc += tl.load(grad_ptr + rows[:, None] * width + cols[None, :], mask=mask, other=0.0).to(tl.float32)
+    tl.store(out_ptr + expert * width + cols, tl.sum(acc, axis=0).to(out_ptr.dtype.element_ty), mask=col_mask)
 
 
 def build_inv_map(sorted_token_idx: torch.Tensor, recv_N: int, width: int) -> torch.Tensor:
@@ -204,12 +239,13 @@ class MoEWeightedUnpermute(torch.autograd.Function):
 class MoEExpertBiasAdd(torch.autograd.Function):
     """``x + bias[eids]`` per expert-sorted row, written over ``x`` when the sum keeps its dtype: one read and one write
     of ``x``, where a gather then an add would also write and read a gathered copy. Each element is the fp32 sum
-    rounded once to the result dtype, as the eager add rounds it. The default ``index_add_`` backward of the gather is
-    a bf16 atomic scatter that serializes, as all of an expert's tokens hit one bias row; here ``grad_bias`` is the one
-    GEMM ``onehot(eids)ᵀ @ grad_out``, accumulated in fp32 (on the tensor cores for a bf16 bias)."""
+    rounded once to the result dtype, as the eager add rounds it. ``eids`` must be sorted, as expert-sorted rows are:
+    ``grad_bias`` sums each expert's run of rows in fp32 in one launch, where the default ``index_add_`` backward is a
+    bf16 atomic scatter that serializes, as all of an expert's tokens hit one bias row."""
 
     @staticmethod
     def forward(ctx, x: torch.Tensor, bias: torch.Tensor, eids: torch.Tensor):
+        eids = eids.contiguous()
         ctx.save_for_backward(eids)
         ctx.num_experts = bias.shape[0]
         out_dtype = torch.promote_types(x.dtype, bias.dtype)
@@ -225,16 +261,29 @@ class MoEExpertBiasAdd(torch.autograd.Function):
         if x.numel():
             width = x.shape[-1]
             _expert_bias_add_kernel[(x.shape[0], triton.cdiv(width, _BLOCK_H))](
-                x, bias.contiguous(), eids.contiguous(), out, width, BLOCK_H=_BLOCK_H
+                x, bias.contiguous(), eids, out, width, BLOCK_H=_BLOCK_H
             )
         return out
 
     @staticmethod
     def backward(ctx, grad_out):
         (eids,) = ctx.saved_tensors
-        # onehot[e, t] = 1 where token t routed to expert e; ([E, N] @ [N, I]) sums grad per expert.
-        onehot = (torch.arange(ctx.num_experts, device=eids.device).unsqueeze(1) == eids).to(grad_out.dtype)
-        return grad_out, onehot @ grad_out, None
+        if not grad_out.is_cuda:
+            onehot = (torch.arange(ctx.num_experts, device=eids.device).unsqueeze(1) == eids).to(grad_out.dtype)
+            return grad_out, onehot @ grad_out, None
+        grad_out = grad_out.contiguous()
+        width = grad_out.shape[-1]
+        grad_bias = torch.empty((ctx.num_experts, width), device=grad_out.device, dtype=grad_out.dtype)
+        _expert_bias_grad_kernel[(ctx.num_experts, triton.cdiv(width, _BIAS_GRAD_BLOCK_H))](
+            grad_out,
+            eids,
+            grad_bias,
+            eids.shape[0],
+            width,
+            BLOCK_ROWS=_BIAS_GRAD_BLOCK_ROWS,
+            BLOCK_H=_BIAS_GRAD_BLOCK_H,
+        )
+        return grad_out, grad_bias, None
 
 
 def warm_permute_kernels(num_tokens: int, hidden: int, top_k: int, device: torch.device, dtype: torch.dtype) -> None:
