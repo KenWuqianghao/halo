@@ -14,6 +14,7 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
+from halo.kernels.tensor_table import DIVISIBILITY, ROW_FIRST_PROGRAM, ROW_NUMEL, program_blocks
 from halo.optimizers.param_groups import decay_groups
 from halo.optimizers.step_skip import DeviceStepSkipMixin, write_unless_skipped
 from halo.optimizers.stochastic_rounding import (
@@ -33,9 +34,7 @@ logger = logging.getLogger(__name__)
 _SR_KEY = 0xB165EED
 # One thread per Philox lane of four elements, which beats Triton's default 4 warps on a memory-bound step.
 _ADAM_NUM_WARPS = SR_BLOCK_SIZE // 4 // 32
-# Rows of the int64 index table (_launch_tables): first program, element count, seed, each role's element offset.
-_ROW_FIRST_PROGRAM = tl.constexpr(0)
-_ROW_NUMEL = tl.constexpr(1)
+# Rows of the int64 index table (_launch_tables) after tensor_table's two: seed, each role's element offset.
 _ROW_SEED = tl.constexpr(2)
 _ROW_P = tl.constexpr(3)
 _ROW_GRAD = tl.constexpr(4)
@@ -66,39 +65,7 @@ _BLOCKS_PER_PROGRAM = 16
 # 64K registers over 2,048 threads, a lone tensor's launch's count. Uncapped, the per-tensor scalars a program holds
 # across its blocks take 48, and an SM fits 5 programs instead of 8.
 _ADAM_MAX_REGISTERS = 32
-# Triton's launcher specializes an integer argument as divisible when it is a multiple of this, and a pointer
-# argument when its address is.
-_DIVISIBILITY = tl.constexpr(16)
 _DIVISIBILITY_FLAGS = ("NUMEL_DIVISIBLE", "P_ALIGNED", "GRAD_ALIGNED", "EA_ALIGNED", "EASQ_ALIGNED")
-
-
-@triton.constexpr_function
-def _halvings(size: int) -> int:
-    return size.bit_length() - 1
-
-
-@triton.jit
-def _program_blocks(
-    index_table,
-    num_tensors,
-    NUMEL_DIVISIBLE: tl.constexpr,
-    TABLE_SIZE: tl.constexpr,
-    BLOCKS_PER_PROGRAM: tl.constexpr,
-    BLOCK_SIZE: tl.constexpr,
-):
-    """The tensor slot this program steps, its element count and the range ``[first, end)`` of its blocks. The slot is
-    binary-searched in the sorted first-program row; a probe past ``num_tensors`` reads the last tensor's entry."""
-    pid = tl.program_id(0)
-    tensor = 0
-    for level in tl.static_range(_halvings(TABLE_SIZE)):
-        probe = tl.minimum(tensor + (TABLE_SIZE >> (level + 1)), num_tensors - 1)
-        tensor = tl.where(tl.load(index_table + probe) <= pid, probe, tensor)
-    n_elements = tl.load(index_table + _ROW_NUMEL * num_tensors + tensor)
-    # Hinted on the load, as Triton drops a hint applied to the value this call returns.
-    if NUMEL_DIVISIBLE:
-        n_elements = tl.multiple_of(n_elements, _DIVISIBILITY)
-    first = (pid - tl.load(index_table + tensor)) * BLOCKS_PER_PROGRAM
-    return tensor, n_elements, first, tl.minimum(first + BLOCKS_PER_PROGRAM, tl.cdiv(n_elements, BLOCK_SIZE))
 
 
 @triton.jit(do_not_specialize=["num_tensors"])
@@ -132,7 +99,7 @@ def _adam_bf16_sr_kernel(
     # One Philox call per lane of four elements: 4 x 32 bits give each element two 16-bit draws (high half for the
     # second moment, low half for the weight). A call per element would make the Philox rounds the bound over memory.
     QUARTER: tl.constexpr = BLOCK_SIZE // 4
-    tensor, n_elements, first_block, end_block = _program_blocks(
+    tensor, n_elements, first_block, end_block = program_blocks(
         index_table, num_tensors, NUMEL_DIVISIBLE, TABLE_SIZE, BLOCKS_PER_PROGRAM, BLOCK_SIZE
     )
     if HAS_SKIP:
@@ -149,13 +116,13 @@ def _adam_bf16_sr_kernel(
     eps = tl.load(hparam_table + _ROW_EPS * num_tensors + tensor)
     wd_factor = tl.load(hparam_table + _ROW_WD_FACTOR * num_tensors + tensor)
     if P_ALIGNED:
-        p_off = tl.multiple_of(p_off, _DIVISIBILITY // p_base.dtype.element_ty.itemsize)
+        p_off = tl.multiple_of(p_off, DIVISIBILITY // p_base.dtype.element_ty.itemsize)
     if GRAD_ALIGNED:
-        grad_off = tl.multiple_of(grad_off, _DIVISIBILITY // grad_base.dtype.element_ty.itemsize)
+        grad_off = tl.multiple_of(grad_off, DIVISIBILITY // grad_base.dtype.element_ty.itemsize)
     if EA_ALIGNED:
-        ea_off = tl.multiple_of(ea_off, _DIVISIBILITY // ea_base.dtype.element_ty.itemsize)
+        ea_off = tl.multiple_of(ea_off, DIVISIBILITY // ea_base.dtype.element_ty.itemsize)
     if EASQ_ALIGNED:
-        easq_off = tl.multiple_of(easq_off, _DIVISIBILITY // easq_base.dtype.element_ty.itemsize)
+        easq_off = tl.multiple_of(easq_off, DIVISIBILITY // easq_base.dtype.element_ty.itemsize)
 
     for block in range(first_block, end_block):
         lane = tl.arange(0, QUARTER)
@@ -233,7 +200,7 @@ def _flagged_fp32_operands(
 
 def _divisibility(tensors: Sequence[Tensor]) -> tuple[bool, bool, bool, bool, bool]:
     """What Triton would mark divisible in a launch over ``tensors`` alone: the element count, each tensor's start."""
-    divisor = _DIVISIBILITY.value
+    divisor = DIVISIBILITY.value
     return (tensors[0].numel() % divisor == 0, *(tensor.data_ptr() % divisor == 0 for tensor in tensors))
 
 
@@ -263,7 +230,7 @@ def _launch_tables(updates: Sequence[_FusedUpdate]) -> tuple[Tensor, Tensor, int
     sizes = [tensor.element_size() for tensor in updates[0].tensors]
     per_program = SR_BLOCK_SIZE * _BLOCKS_PER_PROGRAM
     rows: list[list[int]] = [[] for _ in range(_INDEX_ROWS)]
-    first_programs, numels, seeds = rows[_ROW_FIRST_PROGRAM], rows[_ROW_NUMEL], rows[_ROW_SEED]
+    first_programs, numels, seeds = rows[ROW_FIRST_PROGRAM], rows[ROW_NUMEL], rows[_ROW_SEED]
     offsets = [rows[row] for row in _ROLE_ROWS]
     num_programs = 0
     for update in updates:

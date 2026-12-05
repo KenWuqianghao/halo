@@ -15,6 +15,7 @@ from triton.backends.compiler import BaseBackend, GPUTarget
 from triton.compiler import ASTSource
 from triton.runtime.jit import create_function_from_signature, native_specialize_impl
 
+from halo.kernels.tensor_table import ROW_FIRST_PROGRAM, ROW_NUMEL
 from halo.optimizers import adamw_bf16
 from halo.optimizers.adamw_bf16 import (
     _ADAM_MAX_REGISTERS,
@@ -23,8 +24,6 @@ from halo.optimizers.adamw_bf16 import (
     _MAX_TENSORS_PER_LAUNCH,
     _MULTI_TENSOR_LAUNCH_CAPABILITIES,
     _ROLE_ROWS,
-    _ROW_FIRST_PROGRAM,
-    _ROW_NUMEL,
     _ROW_SEED,
     _SR_KEY,
     AdamWBF16,
@@ -208,8 +207,8 @@ def test_tables_address_every_tensor_and_count_its_programs():
     programs = [1, 1, 1, 2, 1]
     assert [triton.cdiv(triton.cdiv(p.numel(), SR_BLOCK_SIZE), _BLOCKS_PER_PROGRAM) for p in params] == programs
     assert num_programs == sum(programs)
-    assert rows[_ROW_FIRST_PROGRAM] == [sum(programs[:i]) for i in range(len(programs))]
-    assert rows[_ROW_NUMEL] == [p.numel() for p in params]
+    assert rows[ROW_FIRST_PROGRAM] == [sum(programs[:i]) for i in range(len(programs))]
+    assert rows[ROW_NUMEL] == [p.numel() for p in params]
     assert rows[_ROW_SEED] == [11, 22, 33, 44, 55]
     for row, role in zip(_ROLE_ROWS, range(4), strict=True):
         base = updates[0].tensors[role]
