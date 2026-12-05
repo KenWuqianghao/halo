@@ -37,6 +37,10 @@ class LigerFamilySpec:
     # Gated norm classes: `norm(x) * weight * act(gate)` over the last dim, served by `fla`'s fused kernel
     # under the same `rms_norm` flag. A grouped gated norm is a different function and must not be listed.
     gated_rms_norm: tuple[str, ...] = ()
+    # Grouped gated norm classes: `x * silu(gate)` first, then each `group_size` slice of the last dim normalized
+    # alone and scaled by `weight`, as Mamba-2's mixer norm. Served by `fla`'s grouped `rmsnorm_fn` under the same
+    # `rms_norm` flag.
+    group_gated_rms_norm: tuple[str, ...] = ()
     # MLP classes whose forward is exactly `down(act(gate(x)) * up(x))` over `gate_proj`/`up_proj`/
     # `down_proj`. A clamped, scaled or differently-named GLU must not be listed.
     glu_mlp: tuple[str, ...] = ()
@@ -61,6 +65,11 @@ class LigerFamilySpec:
     # variant is not the family's function or does not survive the EP layer.
     upstream_off: tuple[str, ...] = ()
 
+    @property
+    def norm_classes(self) -> tuple[str, ...]:
+        """Every norm class the `rms_norm` flag swaps."""
+        return self.rms_norm + self.gated_rms_norm + self.group_gated_rms_norm
+
     def __post_init__(self) -> None:
         if not (self.modeling_module or self.remote_classes):
             raise ValueError(
@@ -69,9 +78,7 @@ class LigerFamilySpec:
             )
         # The remote patch runs only on a module defining every identifying class, which is what lets
         # a revision that renamed one be reported rather than fail its model load.
-        unidentified = sorted(
-            set(self.rms_norm + self.gated_rms_norm + self.glu_mlp + self.causal_lm) - set(self.remote_classes)
-        )
+        unidentified = sorted(set(self.norm_classes + self.glu_mlp + self.causal_lm) - set(self.remote_classes))
         if self.remote_classes and unidentified:
             raise ValueError(
                 f"LigerFamilySpec for {self.model_types} patches {unidentified} on the remote module "
@@ -107,7 +114,7 @@ class LigerFamilySpec:
                 )
         # A role upstream also claims is caught at patch time, on the class upstream replaced.
         if self.delegates_to_upstream and not (
-            self.modeling_module and (self.rms_norm or self.gated_rms_norm or self.glu_mlp or self.causal_lm)
+            self.modeling_module and (self.norm_classes or self.glu_mlp or self.causal_lm)
         ):
             raise ValueError(
                 f"LigerFamilySpec for {self.model_types} delegates to upstream Liger but adds no role "
@@ -182,12 +189,13 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         gated_rms_norm=("Glm5NextTextRMSNormGated",),
     ),
     # Nemotron-H, whose `nemotron_h_omni` composite resolves here through `text_config` and keeps its tower's stock head.
-    # `NemotronHRMSNormGated` reduces per group, which the fused gated kernel cannot express. No GLU: its experts and
-    # `NemotronHMLP` have no gate half. Its attention takes no rotary. FLCE by default, as the `[B*S, 131072]` plane binds.
+    # `NemotronHRMSNormGated` gates first and reduces per Mamba group. No GLU: its experts and `NemotronHMLP` have no
+    # gate half. Its attention takes no rotary. FLCE by default, as the `[B*S, 131072]` plane binds.
     LigerFamilySpec(
         model_types=("nemotron_h",),
         modeling_module="transformers.models.nemotron_h.modeling_nemotron_h",
         rms_norm=("NemotronHRMSNorm",),
+        group_gated_rms_norm=("NemotronHRMSNormGated",),
         rms_norm_casting_mode="gemma",
         rms_norm_kernel="native",
         causal_lm=("NemotronHForCausalLM",),
