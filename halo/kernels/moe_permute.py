@@ -1,4 +1,4 @@
-"""Atomic-free token permute/unpermute and per-expert bias gather for grouped-GEMM MoE expert compute. Both directions
+"""Atomic-free token permute/unpermute and per-expert bias add for grouped-GEMM MoE expert compute. Both directions
 reduce through ``inv_map`` in fp32 instead of the bf16 CAS-loop ``index_add_`` that serializes under high ``top_k``."""
 
 from __future__ import annotations
@@ -70,6 +70,18 @@ def _weighted_unpermute_bwd_kernel(
             dot += grad * y
     if weight_grad:
         tl.store(grad_weight_ptr + row, tl.sum(dot, axis=0))
+
+
+# The row count (the grid) changes every step and is no kernel argument, so one binary per dtype pair serves them all.
+@triton.jit
+def _expert_bias_add_kernel(x_ptr, bias_ptr, eids_ptr, out_ptr, width, BLOCK_H: tl.constexpr):
+    row = tl.program_id(0).to(tl.int64)
+    cols = tl.program_id(1) * BLOCK_H + tl.arange(0, BLOCK_H)
+    mask = cols < width
+    expert = tl.load(eids_ptr + row).to(tl.int64)
+    x = tl.load(x_ptr + row * width + cols, mask=mask).to(tl.float32)
+    bias = tl.load(bias_ptr + expert * width + cols, mask=mask).to(tl.float32)
+    tl.store(out_ptr + row * width + cols, x + bias, mask=mask)
 
 
 def build_inv_map(sorted_token_idx: torch.Tensor, recv_N: int, width: int) -> torch.Tensor:
@@ -189,23 +201,40 @@ class MoEWeightedUnpermute(torch.autograd.Function):
         return grad_expert, grad_weights.to(weights.dtype) if ctx.weight_grad else None, None, None
 
 
-class MoEExpertBiasGather(torch.autograd.Function):
-    """``bias[eids]`` to expert-sorted tokens. The default index_add_ backward is a bf16 atomic scatter that
-    serializes, as all of an expert's tokens hit one bias row; here ``grad_bias`` is the one GEMM
-    ``onehot(eids)ᵀ @ grad_out``, accumulated in fp32 (on the tensor cores for a bf16 bias)."""
+class MoEExpertBiasAdd(torch.autograd.Function):
+    """``x + bias[eids]`` per expert-sorted row, written over ``x`` when the sum keeps its dtype: one read and one write
+    of ``x``, where a gather then an add would also write and read a gathered copy. Each element is the fp32 sum
+    rounded once to the result dtype, as the eager add rounds it. The default ``index_add_`` backward of the gather is
+    a bf16 atomic scatter that serializes, as all of an expert's tokens hit one bias row; here ``grad_bias`` is the one
+    GEMM ``onehot(eids)ᵀ @ grad_out``, accumulated in fp32 (on the tensor cores for a bf16 bias)."""
 
     @staticmethod
-    def forward(ctx, bias: torch.Tensor, eids: torch.Tensor):
+    def forward(ctx, x: torch.Tensor, bias: torch.Tensor, eids: torch.Tensor):
         ctx.save_for_backward(eids)
         ctx.num_experts = bias.shape[0]
-        return bias.index_select(0, eids)
+        out_dtype = torch.promote_types(x.dtype, bias.dtype)
+        if out_dtype == x.dtype:
+            ctx.mark_dirty(x)
+            out = x
+        else:
+            out = torch.empty_like(x, dtype=out_dtype)
+        if not x.is_cuda:
+            return torch.add(x, bias.index_select(0, eids), out=out)
+        if not x.is_contiguous():
+            raise ValueError(f"MoEExpertBiasAdd reads x by row with unit strides; got strides {x.stride()}")
+        if x.numel():
+            width = x.shape[-1]
+            _expert_bias_add_kernel[(x.shape[0], triton.cdiv(width, _BLOCK_H))](
+                x, bias.contiguous(), eids.contiguous(), out, width, BLOCK_H=_BLOCK_H
+            )
+        return out
 
     @staticmethod
     def backward(ctx, grad_out):
         (eids,) = ctx.saved_tensors
         # onehot[e, t] = 1 where token t routed to expert e; ([E, N] @ [N, I]) sums grad per expert.
         onehot = (torch.arange(ctx.num_experts, device=eids.device).unsqueeze(1) == eids).to(grad_out.dtype)
-        return onehot @ grad_out, None
+        return grad_out, onehot @ grad_out, None
 
 
 def warm_permute_kernels(num_tokens: int, hidden: int, top_k: int, device: torch.device, dtype: torch.dtype) -> None:
@@ -224,10 +253,8 @@ def warm_permute_kernels(num_tokens: int, hidden: int, top_k: int, device: torch
 
 
 def _warm_index_select(width: int, device: torch.device, dtype: torch.dtype) -> None:
-    """At ``dtype`` and fp32, as expert biases are fp32 masters under ``fp32_experts``. Which of the two kernels a
-    gather takes follows the routing, and CUDA loads a kernel on its first launch, which mid-step blocks the host while
-    every peer waits in the next combine."""
-    for value_dtype in dict.fromkeys((dtype, torch.float32)):
-        rows = torch.zeros((1, width), device=device, dtype=value_dtype)
-        for count in (1, _SMALL_INDEX_ROWS + 1):
-            rows.index_select(0, torch.zeros(count, dtype=torch.long, device=device))
+    """Which of the two kernels a gather takes follows the routing, and CUDA loads a kernel on its first launch, which
+    mid-step blocks the host while every peer waits in the next combine."""
+    rows = torch.zeros((1, width), device=device, dtype=dtype)
+    for count in (1, _SMALL_INDEX_ROWS + 1):
+        rows.index_select(0, torch.zeros(count, dtype=torch.long, device=device))

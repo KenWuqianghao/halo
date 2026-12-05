@@ -186,10 +186,11 @@ class EPExpertComputeMixin:
     def _warm_expert_gemm(self, device: torch.device, dtype: torch.dtype, hidden: int) -> None:
         """Run :meth:`_grouped_expert_ffn`, forward and backward, over zero tokens at one row per local expert and at
         one past :data:`GROUPED_MM_SMALL_TILE_DIM`: torch's bf16 grouped GEMM picks its tile by mean rows per group,
-        which change with every receive. The backward also covers the expert-bias gather, whose one-hot GEMM cuBLAS
-        picks by receive length. The RNG is restored, since expert-LoRA dropout draws; adapters run even if the first
-        forward has them off, as training does. Under the native fp8 backward each trainable bank's weight gradient
-        also has a kernel for long groups, which these few rows per expert never reach."""
+        which change with every receive. The forward compiles the expert-bias add, and the backward runs its one-hot
+        GEMM, whose kernel cuBLAS picks by receive length. The RNG is restored, since expert-LoRA dropout draws;
+        adapters run even if the first forward has them off, as training does. Under the native fp8 backward
+        each trainable bank's weight gradient also has a kernel for long groups, which these few rows per expert never
+        reach."""
         experts, adapters_enabled = self.experts_per_rank, self._expert_adapters_enabled
         self._expert_adapters_enabled = True
         try:
@@ -322,7 +323,7 @@ class EPExpertComputeMixin:
         lowp: bool = True,
     ) -> torch.Tensor:
         """Grouped GEMM at this layer's quantization format; ``lowp=False`` keeps bf16 (the LoRA adapters).
-        Expert biases go through ``MoEExpertBiasGather``, never a fused bias."""
+        Expert biases go through ``MoEExpertBiasAdd``, never a fused bias."""
         return expert_gemm(
             mat_a,
             mat_b,

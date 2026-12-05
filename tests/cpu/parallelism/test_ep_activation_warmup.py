@@ -262,12 +262,8 @@ def _gather_kernels(top_k: int, local_slots: int, padded: bool) -> set[tuple]:
     tokens = torch.zeros(rows, width, dtype=torch.bfloat16)[:, :HIDDEN]
     token_idx = torch.arange(local_slots) % rows
     inv_map = torch.zeros(rows, top_k, dtype=torch.long)
-    expert_ids = torch.arange(local_slots) % LOCAL_EXPERTS
-    biases = [torch.zeros(LOCAL_EXPERTS, HIDDEN, dtype=dtype) for dtype in (torch.bfloat16, torch.float32)]
     with KernelLaunches() as launches:
         moe_permute.MoEGatherPermute.apply(tokens, token_idx, inv_map)
-        for bias in biases:
-            moe_permute.MoEExpertBiasGather.apply(bias, expert_ids)
     return launches.kernels
 
 
@@ -294,7 +290,6 @@ def test_the_gather_check_fails_its_negative_control(monkeypatch, top_k):
     cold = _gathers_left_cold(top_k)
     path = "small, rank 2" if top_k > 1 else "gather"
     assert ("index_select", torch.bfloat16, torch.int64, path) in cold, cold
-    assert any(kernel[1] == torch.float32 for kernel in cold), cold
 
 
 def _warm_up_launches(layer) -> KernelLaunches:
@@ -344,7 +339,7 @@ def test_the_grouped_gemm_check_fails_with_one_row_per_expert_only(monkeypatch, 
 _GROUPED_COMPUTE_FUNCTIONS = (
     moe_permute.MoEGatherPermute,
     moe_permute.MoEWeightedUnpermute,
-    moe_permute.MoEExpertBiasGather,
+    moe_permute.MoEExpertBiasAdd,
 )
 
 
@@ -374,8 +369,6 @@ def _cold_backwards(monkeypatch, layer, warm_up=None) -> set[str]:
 @pytest.mark.parametrize("layout", tuple(GEMM_LAYOUTS))
 @pytest.mark.parametrize("family", tuple(GEMM_FAMILIES))
 def test_every_backward_of_the_grouped_compute_runs_in_the_warm_up(monkeypatch, family, layout):
-    """The bias gather sits off the tokens' path, so the warm-up's backward reaches it through the expert
-    parameters' gradients."""
     assert _cold_backwards(monkeypatch, gemm_layer(family, layout, "defaults")) == set()
 
 
@@ -385,20 +378,6 @@ def test_the_backward_check_fails_without_the_permute_warm_up(monkeypatch, layou
     monkeypatch.setattr(compute, "warm_permute_kernels", lambda *args: None)
     cold = _cold_backwards(monkeypatch, gemm_layer("qwen3_5_moe", layout, "defaults"))
     assert cold == {"MoEGatherPermute", "MoEWeightedUnpermute"}, cold
-
-
-def test_the_backward_check_fails_with_the_tokens_gradient_only(monkeypatch):
-    """GptOss's expert-bias gather takes the bias parameter as input, so the tokens' gradient never reaches it."""
-    layer = gemm_layer("gpt_oss", "ep2", "defaults")
-
-    def without_parameters(warmed):
-        warmed.expert_named_params = lambda: []
-        try:
-            _warm_up_launches(warmed)
-        finally:
-            del warmed.expert_named_params
-
-    assert _cold_backwards(monkeypatch, layer, without_parameters) == {"MoEExpertBiasGather"}
 
 
 def _adapters_off_warm_up_kernels(layer) -> set[tuple]:
