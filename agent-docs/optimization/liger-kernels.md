@@ -122,6 +122,17 @@ head weight for its logits GEMM and again for its input gradient. Liger's defaul
 hidden states, about `vocab / hidden` chunks at any length: 64 on Inkling-2-Mini, 16 rows each at 1,024 tokens, so
 those reads set the time. The budget gives Inkling-2-Mini 1,024-row chunks.
 
+The fused loss runs over supervised rows only. Liger's kernel runs the logits GEMM and both gradient GEMMs over every
+row and reads the label after, so a row labelled `-100` costs what a supervised one does and adds nothing.
+`fused_loss_on_supervised_rows` replaces `fixed_fused_linear_cross_entropy` in Liger's `loss_utils`
+(`patch_fused_loss_supervised_rows`, installed by `sanitize_liger_config`, which both Liger applications call), so
+Liger's own fused forwards and Halo's take it alike. It drops the ignored rows when they are at least 1/16 of the
+plane, which `train_on_completions_only` rows are and unpadded causal rows (one ignored label each) are not. The
+normalizer, the token accuracy and the predicted tokens are those of the whole-row call, and an ignored row's hidden
+state gets the same zero gradient. The loss and the head gradient differ from the whole-row call only in rounding,
+since the chunk boundaries move. The chunk budget above is still sized from the whole plane. The CP wrapper's fused
+loss and the MTP head's term call the kernel directly and run every row.
+
 There the term would silently leave the objective, so use `moe_balancing: bias_update`, or
 `bias_update_transient` on Qwen3.8-Flash-Next, which has no bias slot. A head that only
 forwards the flag (Zaya, Mistral 4, LFM-2, Cohere 2) passes it through to the backbone, whose router logits
