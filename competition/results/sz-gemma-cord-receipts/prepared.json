@@ -1,0 +1,32 @@
+{
+  "dataset": "naver-clova-ix/cord-v2",
+  "revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+  "counts": {
+    "test": {
+      "source_rows": 100,
+      "selected": 100,
+      "selected_items": 251,
+      "known_totals": 95
+    },
+    "validation": {
+      "source_rows": 100,
+      "selected": 48,
+      "selected_items": 106,
+      "known_totals": 47,
+      "cross_split_overlaps": 1
+    },
+    "train": {
+      "source_rows": 800,
+      "selected": 501,
+      "selected_items": 1319,
+      "known_totals": 485,
+      "cross_split_overlaps": 19
+    }
+  },
+  "sha256": {
+    "train.parquet": "541ecc38490ef4cdd1e27c3a1fc9a29858de2f430a896ae50e800d9081c34b0b",
+    "train.jsonl": "aee662d4733f59d4bb493da5c22a9a7bb72e3600109ebbce71b43da69ec2c8d6",
+    "validation.jsonl": "c5cfebdef36af454495db94e052677d42906ef931294e6706ccffcfba961ffc1",
+    "test.jsonl": "a4c3a109c4d1d33e4f3a012d9f48644f3c503eed782e87dc1b1797fbe25188b4"
+  }
+}

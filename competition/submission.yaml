@@ -28,13 +28,13 @@ track: "ft-gemma"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "Receipt extraction with Gemma 4 E2B"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Halo attention LoRA learns to extract annotated receipt totals and menu line items from CORD v2 images."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,10 +54,10 @@ base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "python -m competition.receipt_extraction.evaluate --data /mnt/halo-cord/data/test.jsonl --split test --seed 42 --output /tmp/cord-evaluation.json"       # ONE command that reproduces your result
+  config: "competition/receipt_extraction/train.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  hardware: "H100"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
   minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
@@ -68,18 +68,23 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "Exact menu-item micro F1 averaged across three greedy repetitions"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "item tuple micro F1"
+  baseline: 0.2899628252788104    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.5119047619047619       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 42
+  conditions: "A single H100, BF16 eager attention, the Gemma 280-token image processor configuration and greedy generation in batches of two. Each seed scored all 100 official test images. Attention LoRA trained for 63 Halo SFT steps on 501 separate receipts from the official training split."    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:
+    - {"label": "Schema-valid responses, count out of 300 repeated trials", "baseline": 213, "value": 297}
+    - {"label": "Exact receipts, count out of 300 repeated trials", "baseline": 27, "value": 93}
+    - {"label": "Annotated totals, count out of 285 repeated trials", "baseline": 165, "value": 237}
+    - {"label": "Unannotated totals returned as null, count out of 15 repeated trials", "baseline": 0, "value": 0}
+    - {"label": "ARC-Challenge on the first 100 questions, seed 42", "baseline": 76, "value": 80}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -104,12 +109,12 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "competition/receipt_extraction/train.yaml"            # path of the Halo config you trained with
+  command: "python scripts/training/sft.py competition/receipt_extraction/train.yaml --seed=42"           # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
+  dataset_code: "competition/receipt_extraction/prepare.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_command: "python -m competition.receipt_extraction.evaluate --data /mnt/halo-cord/data/test.jsonl --split test --seed 42 --output /tmp/cord-evaluation.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
@@ -120,7 +125,7 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
+  used: "Modal ran the CPU data preparation, the single-H100 training and validation job, and all six held-out evaluations."          # which partner platforms you used, and for what
   url: ""           # where to look at what you built, for example a demo
   video: ""
 
@@ -155,10 +160,10 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts: ["competition/results/sz-gemma-cord-receipts"]       # paths with logs, traces or profiles
+agents: [{"name": "Codex", "model": "GPT-6"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: "The data is naver-clova-ix/cord-v2 at 7f0115a4b758a71d6473b8d085751692da2fef98, released by Clova AI under CC BY 4.0. Repeated item tuples count with their multiplicity."           # free form: anything else the judges should know
+limitations: "Scores use printed label strings, including currency marks and separators, and the CORD v2 Indonesian receipt set. The overlap audit uses exact image digests and a perceptual check with matching annotations. The test repetitions reuse the same examples. Public model, dataset and writeup publication is pending."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

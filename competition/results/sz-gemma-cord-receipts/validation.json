@@ -1,0 +1,87 @@
+{
+  "run_id": "cord-dev-f821651c",
+  "hardware": "H100",
+  "split": "validation",
+  "data": {
+    "dataset": "naver-clova-ix/cord-v2",
+    "revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+    "counts": {
+      "test": {
+        "source_rows": 100,
+        "selected": 100,
+        "selected_items": 251,
+        "known_totals": 95
+      },
+      "validation": {
+        "source_rows": 100,
+        "selected": 48,
+        "selected_items": 106,
+        "known_totals": 47,
+        "cross_split_overlaps": 1
+      },
+      "train": {
+        "source_rows": 800,
+        "selected": 501,
+        "selected_items": 1319,
+        "known_totals": 485,
+        "cross_split_overlaps": 19
+      }
+    },
+    "sha256": {
+      "train.parquet": "541ecc38490ef4cdd1e27c3a1fc9a29858de2f430a896ae50e800d9081c34b0b",
+      "train.jsonl": "aee662d4733f59d4bb493da5c22a9a7bb72e3600109ebbce71b43da69ec2c8d6",
+      "validation.jsonl": "c5cfebdef36af454495db94e052677d42906ef931294e6706ccffcfba961ffc1",
+      "test.jsonl": "a4c3a109c4d1d33e4f3a012d9f48644f3c503eed782e87dc1b1797fbe25188b4"
+    }
+  },
+  "adapter": "/mnt/halo-cord/runs/cord-dev-f821651c/checkpoints/checkpoint-63",
+  "adapter_sha256": "aefca9a3da1a8dab747444fda6222cdf0a783ac3422336d6d16c165b441309de",
+  "metrics": {
+    "base-42": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 48,
+      "data_sha256": "c5cfebdef36af454495db94e052677d42906ef931294e6706ccffcfba961ffc1",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 26,
+        "exact": 5,
+        "known_totals": 47,
+        "correct_total": 21,
+        "missing_totals": 1,
+        "correct_missing_total": 0,
+        "reference_items": 106,
+        "predicted_items": 106,
+        "correct_items": 37
+      },
+      "item_micro_f1": 0.3490566037735849
+    },
+    "adapter-42": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": "/mnt/halo-cord/runs/cord-dev-f821651c/checkpoints/checkpoint-63",
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 48,
+      "data_sha256": "c5cfebdef36af454495db94e052677d42906ef931294e6706ccffcfba961ffc1",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 48,
+        "exact": 18,
+        "known_totals": 47,
+        "correct_total": 43,
+        "missing_totals": 1,
+        "correct_missing_total": 0,
+        "reference_items": 106,
+        "predicted_items": 126,
+        "correct_items": 64
+      },
+      "item_micro_f1": 0.5517241379310345
+    }
+  }
+}

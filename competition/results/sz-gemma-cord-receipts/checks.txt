@@ -1,0 +1,4 @@
+Ruff, three focused tests, and 185 hosted conventions passed in the Halo Hopper image.
+The broader convention suite reproduced all 24 failures and 19 setup errors by test ID on the team base.
+The CPU collator audit verified 501 prepared training rows and the first image-language batch.
+Both arms matched all eight pilot outputs on the clean competition-base and candidate archives.

@@ -1,0 +1,32 @@
+{
+  "base-42": {
+    "receipts": 48,
+    "item_micro_f1": 0.3490566037735849,
+    "counts": {
+      "valid": 26,
+      "exact": 5,
+      "known_totals": 47,
+      "correct_total": 21,
+      "missing_totals": 1,
+      "correct_missing_total": 0,
+      "reference_items": 106,
+      "predicted_items": 106,
+      "correct_items": 37
+    }
+  },
+  "adapter-42": {
+    "receipts": 48,
+    "item_micro_f1": 0.5517241379310345,
+    "counts": {
+      "valid": 48,
+      "exact": 18,
+      "known_totals": 47,
+      "correct_total": 43,
+      "missing_totals": 1,
+      "correct_missing_total": 0,
+      "reference_items": 106,
+      "predicted_items": 126,
+      "correct_items": 64
+    }
+  }
+}

@@ -1,0 +1,594 @@
+{
+  "base-base": {
+    "metrics": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 8,
+      "data_sha256": "a76b645387dd8a63e6bbc86257428e93886ee118b84b1ed590ecda0e233751ad",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 5,
+        "exact": 1,
+        "known_totals": 8,
+        "correct_total": 3,
+        "missing_totals": 0,
+        "correct_missing_total": 0,
+        "reference_items": 16,
+        "predicted_items": 24,
+        "correct_items": 6
+      },
+      "item_micro_f1": 0.3
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "id": "validation-000",
+        "response": "```json\n{\n  \"total\": \"45,500\",\n  \"items\": [\n    {\n      \"name\": \"REAL GANACHE\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16,500\"\n    },\n    {\n      \"name\": \"EGG TART\",\n      \"quantity\": \"1\",\n      \"line_total\": \"13,000\"\n    },\n    {\n      \"name\": \"PIZZA TOAST\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-002",
+        "response": "```json\n{\n  \"total\": \"100,000\",\n  \"items\": [\n    {\n      \"name\": \"PB1:\",\n      \"quantity\": null,\n      \"line_total\": \"20,000\"\n    },\n    {\n      \"name\": \"Subtotal:\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"Total:\",\n      \"quantity\": null,\n      \"line_total\": \"100,000\"\n    },\n    {\n      \"name\": \"Cash:\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"CHANGE:\",\n      \"quantity\": null,\n      \"line_total\": \"80,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 5,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-003",
+        "response": "```json\n{\n  \"total\": \"28,000\",\n  \"items\": [\n    {\n      \"name\": \"1X M-Caramel Black Tea @28,000\",\n      \"quantity\": \"1\",\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Less Ice\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"PB1:\",\n      \"quantity\": null,\n      \"line_total\": \"0.\"\n    },\n    {\n      \"name\": \"Subtotal:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Total:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Cash:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"CHANGE:\",\n      \"quantity\": null,\n      \"line_total\": \"0\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 7,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-004",
+        "response": "```json\n{\n  \"total\": \"41,000\",\n  \"items\": [\n    {\n      \"name\": \"BBQ Chicken - Sedang\",\n      \"quantity\": 1,\n      \"line_total\": \"41,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-005",
+        "response": "```json\n{\n  \"total\": \"8.000\",\n  \"items\": [\n    {\n      \"name\": \"LE MINERAL\",\n      \"quantity\": null,\n      \"line_total\": \"1.00\"\n    },\n    {\n      \"name\": \"NETI AMT\",\n      \"quantity\": null,\n      \"line_total\": \"7.273\"\n    },\n    {\n      \"name\": \"TAX AMT\",\n      \"quantity\": null,\n      \"line_total\": \"727\"\n    },\n    {\n      \"name\": \"TOTAL\",\n      \"quantity\": null,\n      \"line_total\": \"8.000\"\n    },\n    {\n      \"name\": \"CASH\",\n      \"quantity\": null,\n      \"line_total\": \"8.000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 5,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-006",
+        "response": "```json\n{\n  \"total\": \"123,000\",\n  \"items\": [\n    {\n      \"name\": \"POTATO SAUSAGE BREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"19,000\"\n    },\n    {\n      \"name\": \"OREO GREEN TEA SPREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"52,000\"\n    },\n    {\n      \"name\": \"WHITE CHOCO BANANA SPREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"52,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-011",
+        "response": "```json\n{\n  \"total\": \"89.100\",\n  \"items\": [\n    {\n      \"name\": \"Se'I Sapi Sambal Matah (R)\",\n      \"quantity\": \"1\",\n      \"line_total\": \"20.000\"\n    },\n    {\n      \"name\": \"Se'I Sapi Lada Hitam (J)\",\n      \"quantity\": \"1\",\n      \"line_total\": \"35.000\"\n    },\n    {\n      \"name\": \"Nasi Putih\",\n      \"quantity\": \"2\",\n      \"line_total\": \"10.000\"\n    },\n    {\n      \"name\": \"Milk Shake Coklat\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16.000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 4,
+          "predicted_items": 4,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-013",
+        "response": "```json\n{\n  \"total\": \"45,500\",\n  \"items\": [\n    {\n      \"name\": \"1 MINERAL 600 ML\",\n      \"quantity\": 1,\n      \"line_total\": \"7,727\"\n    },\n    {\n      \"name\": \"1 BULGOGI RICE R\",\n      \"quantity\": 1,\n      \"line_total\": \"33,636\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 2,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      }
+    ]
+  },
+  "base-adapter": {
+    "metrics": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": "/mnt/halo-cord/runs/cord-dev-f821651c/checkpoints/checkpoint-63",
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 8,
+      "data_sha256": "a76b645387dd8a63e6bbc86257428e93886ee118b84b1ed590ecda0e233751ad",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 8,
+        "exact": 6,
+        "known_totals": 8,
+        "correct_total": 7,
+        "missing_totals": 0,
+        "correct_missing_total": 0,
+        "reference_items": 16,
+        "predicted_items": 16,
+        "correct_items": 13
+      },
+      "item_micro_f1": 0.8125
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "id": "validation-000",
+        "response": "{\"total\":\"45,500\",\"items\":[{\"name\":\"REAL GANACHE\",\"quantity\":\"1\",\"line_total\":\"16,500\"},{\"name\":\"EGG TART\",\"quantity\":\"1\",\"line_total\":\"13,000\"},{\"name\":\"PIZZA TOAST\",\"quantity\":\"1\",\"line_total\":\"16,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-002",
+        "response": "{\"total\":\"100,000\",\"items\":[{\"name\":\"S-Ovaltine\",\"quantity\":\"1\",\"line_total\":\"20,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-003",
+        "response": "{\"total\":\"28,000\",\"items\":[{\"name\":\"M-Caramel Black Tea\",\"quantity\":\"1X\",\"line_total\":\"28,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-004",
+        "response": "{\"total\":\"41,000\",\"items\":[{\"name\":\"BBQ Chicken\",\"quantity\":\"1\",\"line_total\":\"41,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-005",
+        "response": "{\"total\":\"8,000\",\"items\":[{\"name\":\"LE MINERAL\",\"quantity\":\"1.00\",\"line_total\":\"8,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-006",
+        "response": "{\"total\":\"123,000\",\"items\":[{\"name\":\"POTATO SAUSAGE BREAD\",\"quantity\":\"1\",\"line_total\":\"19,000\"},{\"name\":\"OREO GREEN TEA SPREAD\",\"quantity\":\"1\",\"line_total\":\"52,000\"},{\"name\":\"WHITE CHOCO BANANA SPREAD\",\"quantity\":\"1\",\"line_total\":\"52,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-011",
+        "response": "{\"total\":\"89.100\",\"items\":[{\"name\":\"Se'i Sapi Sambal Matah (R)\",\"quantity\":\"1\",\"line_total\":\"20.000\"},{\"name\":\"Se'i Sapi Lada Hitam (J)\",\"quantity\":\"1\",\"line_total\":\"35.000\"},{\"name\":\"Nasi Putih\",\"quantity\":\"2\",\"line_total\":\"10.000\"},{\"name\":\"Milk Shake Coklat\",\"quantity\":\"1\",\"line_total\":\"16.000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 4,
+          "predicted_items": 4,
+          "correct_items": 2
+        }
+      },
+      {
+        "id": "validation-013",
+        "response": "{\"total\":\"45,500\",\"items\":[{\"name\":\"MINERAL 600 ML\",\"quantity\":\"1\",\"line_total\":\"7,727\"},{\"name\":\"BULGOGI RICE R\",\"quantity\":\"1\",\"line_total\":\"33,636\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 2,
+          "predicted_items": 2,
+          "correct_items": 2
+        }
+      }
+    ]
+  },
+  "candidate-base": {
+    "metrics": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 8,
+      "data_sha256": "a76b645387dd8a63e6bbc86257428e93886ee118b84b1ed590ecda0e233751ad",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 5,
+        "exact": 1,
+        "known_totals": 8,
+        "correct_total": 3,
+        "missing_totals": 0,
+        "correct_missing_total": 0,
+        "reference_items": 16,
+        "predicted_items": 24,
+        "correct_items": 6
+      },
+      "item_micro_f1": 0.3
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "id": "validation-000",
+        "response": "```json\n{\n  \"total\": \"45,500\",\n  \"items\": [\n    {\n      \"name\": \"REAL GANACHE\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16,500\"\n    },\n    {\n      \"name\": \"EGG TART\",\n      \"quantity\": \"1\",\n      \"line_total\": \"13,000\"\n    },\n    {\n      \"name\": \"PIZZA TOAST\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-002",
+        "response": "```json\n{\n  \"total\": \"100,000\",\n  \"items\": [\n    {\n      \"name\": \"PB1:\",\n      \"quantity\": null,\n      \"line_total\": \"20,000\"\n    },\n    {\n      \"name\": \"Subtotal:\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"Total:\",\n      \"quantity\": null,\n      \"line_total\": \"100,000\"\n    },\n    {\n      \"name\": \"Cash:\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"CHANGE:\",\n      \"quantity\": null,\n      \"line_total\": \"80,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 5,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-003",
+        "response": "```json\n{\n  \"total\": \"28,000\",\n  \"items\": [\n    {\n      \"name\": \"1X M-Caramel Black Tea @28,000\",\n      \"quantity\": \"1\",\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Less Ice\",\n      \"quantity\": null,\n      \"line_total\": null\n    },\n    {\n      \"name\": \"PB1:\",\n      \"quantity\": null,\n      \"line_total\": \"0.\"\n    },\n    {\n      \"name\": \"Subtotal:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Total:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"Cash:\",\n      \"quantity\": null,\n      \"line_total\": \"28,000\"\n    },\n    {\n      \"name\": \"CHANGE:\",\n      \"quantity\": null,\n      \"line_total\": \"0\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 7,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-004",
+        "response": "```json\n{\n  \"total\": \"41,000\",\n  \"items\": [\n    {\n      \"name\": \"BBQ Chicken - Sedang\",\n      \"quantity\": 1,\n      \"line_total\": \"41,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-005",
+        "response": "```json\n{\n  \"total\": \"8.000\",\n  \"items\": [\n    {\n      \"name\": \"LE MINERAL\",\n      \"quantity\": null,\n      \"line_total\": \"1.00\"\n    },\n    {\n      \"name\": \"NETI AMT\",\n      \"quantity\": null,\n      \"line_total\": \"7.273\"\n    },\n    {\n      \"name\": \"TAX AMT\",\n      \"quantity\": null,\n      \"line_total\": \"727\"\n    },\n    {\n      \"name\": \"TOTAL\",\n      \"quantity\": null,\n      \"line_total\": \"8.000\"\n    },\n    {\n      \"name\": \"CASH\",\n      \"quantity\": null,\n      \"line_total\": \"8.000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 5,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-006",
+        "response": "```json\n{\n  \"total\": \"123,000\",\n  \"items\": [\n    {\n      \"name\": \"POTATO SAUSAGE BREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"19,000\"\n    },\n    {\n      \"name\": \"OREO GREEN TEA SPREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"52,000\"\n    },\n    {\n      \"name\": \"WHITE CHOCO BANANA SPREAD\",\n      \"quantity\": 1,\n      \"line_total\": \"52,000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-011",
+        "response": "```json\n{\n  \"total\": \"89.100\",\n  \"items\": [\n    {\n      \"name\": \"Se'I Sapi Sambal Matah (R)\",\n      \"quantity\": \"1\",\n      \"line_total\": \"20.000\"\n    },\n    {\n      \"name\": \"Se'I Sapi Lada Hitam (J)\",\n      \"quantity\": \"1\",\n      \"line_total\": \"35.000\"\n    },\n    {\n      \"name\": \"Nasi Putih\",\n      \"quantity\": \"2\",\n      \"line_total\": \"10.000\"\n    },\n    {\n      \"name\": \"Milk Shake Coklat\",\n      \"quantity\": \"1\",\n      \"line_total\": \"16.000\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 4,
+          "predicted_items": 4,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-013",
+        "response": "```json\n{\n  \"total\": \"45,500\",\n  \"items\": [\n    {\n      \"name\": \"1 MINERAL 600 ML\",\n      \"quantity\": 1,\n      \"line_total\": \"7,727\"\n    },\n    {\n      \"name\": \"1 BULGOGI RICE R\",\n      \"quantity\": 1,\n      \"line_total\": \"33,636\"\n    }\n  ]\n}\n```",
+        "counts": {
+          "valid": 0,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 2,
+          "predicted_items": 0,
+          "correct_items": 0
+        }
+      }
+    ]
+  },
+  "candidate-adapter": {
+    "metrics": {
+      "model": "google/gemma-4-E2B-it",
+      "model_revision": "4adf15748de9e1a0097b6274cee9c15836c41c37",
+      "adapter": "/mnt/halo-cord/runs/cord-dev-f821651c/checkpoints/checkpoint-63",
+      "adapter_revision": null,
+      "split": "validation",
+      "receipts": 8,
+      "data_sha256": "a76b645387dd8a63e6bbc86257428e93886ee118b84b1ed590ecda0e233751ad",
+      "seed": 42,
+      "batch_size": 2,
+      "counts": {
+        "valid": 8,
+        "exact": 6,
+        "known_totals": 8,
+        "correct_total": 7,
+        "missing_totals": 0,
+        "correct_missing_total": 0,
+        "reference_items": 16,
+        "predicted_items": 16,
+        "correct_items": 13
+      },
+      "item_micro_f1": 0.8125
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "id": "validation-000",
+        "response": "{\"total\":\"45,500\",\"items\":[{\"name\":\"REAL GANACHE\",\"quantity\":\"1\",\"line_total\":\"16,500\"},{\"name\":\"EGG TART\",\"quantity\":\"1\",\"line_total\":\"13,000\"},{\"name\":\"PIZZA TOAST\",\"quantity\":\"1\",\"line_total\":\"16,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-002",
+        "response": "{\"total\":\"100,000\",\"items\":[{\"name\":\"S-Ovaltine\",\"quantity\":\"1\",\"line_total\":\"20,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 0,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 0
+        }
+      },
+      {
+        "id": "validation-003",
+        "response": "{\"total\":\"28,000\",\"items\":[{\"name\":\"M-Caramel Black Tea\",\"quantity\":\"1X\",\"line_total\":\"28,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-004",
+        "response": "{\"total\":\"41,000\",\"items\":[{\"name\":\"BBQ Chicken\",\"quantity\":\"1\",\"line_total\":\"41,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-005",
+        "response": "{\"total\":\"8,000\",\"items\":[{\"name\":\"LE MINERAL\",\"quantity\":\"1.00\",\"line_total\":\"8,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 1,
+          "predicted_items": 1,
+          "correct_items": 1
+        }
+      },
+      {
+        "id": "validation-006",
+        "response": "{\"total\":\"123,000\",\"items\":[{\"name\":\"POTATO SAUSAGE BREAD\",\"quantity\":\"1\",\"line_total\":\"19,000\"},{\"name\":\"OREO GREEN TEA SPREAD\",\"quantity\":\"1\",\"line_total\":\"52,000\"},{\"name\":\"WHITE CHOCO BANANA SPREAD\",\"quantity\":\"1\",\"line_total\":\"52,000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 3,
+          "predicted_items": 3,
+          "correct_items": 3
+        }
+      },
+      {
+        "id": "validation-011",
+        "response": "{\"total\":\"89.100\",\"items\":[{\"name\":\"Se'i Sapi Sambal Matah (R)\",\"quantity\":\"1\",\"line_total\":\"20.000\"},{\"name\":\"Se'i Sapi Lada Hitam (J)\",\"quantity\":\"1\",\"line_total\":\"35.000\"},{\"name\":\"Nasi Putih\",\"quantity\":\"2\",\"line_total\":\"10.000\"},{\"name\":\"Milk Shake Coklat\",\"quantity\":\"1\",\"line_total\":\"16.000\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 0,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 4,
+          "predicted_items": 4,
+          "correct_items": 2
+        }
+      },
+      {
+        "id": "validation-013",
+        "response": "{\"total\":\"45,500\",\"items\":[{\"name\":\"MINERAL 600 ML\",\"quantity\":\"1\",\"line_total\":\"7,727\"},{\"name\":\"BULGOGI RICE R\",\"quantity\":\"1\",\"line_total\":\"33,636\"}]}",
+        "counts": {
+          "valid": 1,
+          "exact": 1,
+          "known_totals": 1,
+          "correct_total": 1,
+          "missing_totals": 0,
+          "correct_missing_total": 0,
+          "reference_items": 2,
+          "predicted_items": 2,
+          "correct_items": 2
+        }
+      }
+    ]
+  }
+}

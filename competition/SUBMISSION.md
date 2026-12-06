@@ -2,11 +2,34 @@
 
 - Track: `ft-gemma`
 - Model: `google/gemma-4-E2B-it`
+- Best-use track: Modal
 - Team lead: @KenWuqianghao
+- Branch of the public fork: pending the team's selection and publication
 
-The candidate will compare a Halo LoRA adapter and the base model on item and payment total
-extraction from CORD v2 receipt images. The official validation split is for development and the
-official test split is reserved for the frozen comparison. [CORD v2](https://huggingface.co/datasets/naver-clova-ix/cord-v2)
+## What changed
+
+Halo attention LoRA learned to extract menu line items and receipt totals from CORD v2 images.
+The image and text pipeline preserves repeated item tuples and annotated amount strings.
+Training and validation exclude matches to held-out images under the overlap screen.
+
+## Result
+
+On one H100, item micro-F1 rose from 0.289963 to 0.511905 across three paired greedy passes.
+Exact receipts rose from 27/300 to 93/300 and annotated totals from 165/285 to 237/285.
+Each pass used the same 100 official test receipts. ARC-Challenge went from
+76/100 to 80/100 on the fixed diagnostic. [Measurements](results/sz-gemma-cord-receipts/tables.md)
+
+## Reproduce
+
+Prepare the pinned public data, train with `competition/receipt_extraction/train.yaml` and
+score both model arms with the documented evaluator. A private Modal Volume holds the measured
+checkpoint. [Recipe and evaluation](receipt_extraction/README.md)
+
+## Sources and limits
+
+The source is CORD v2 under CC BY 4.0. The result covers the official Indonesian receipt corpus
+under the pinned default Gemma image processor. The public model, derived dataset and writeup
+are pending. [Dataset](https://huggingface.co/datasets/naver-clova-ix/cord-v2/tree/7f0115a4b758a71d6473b8d085751692da2fef98)
 
 ## Acknowledgment
 
