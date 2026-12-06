@@ -393,14 +393,12 @@ class _ElasticBackend(DeepEPBackend):
         return self._slice(grad_x)
 
     def _pad(self, t: torch.Tensor) -> torch.Tensor:
-        """Zero-pad the feature dim to the wire width in one pass (``F.pad`` makes two)."""
+        """Zero-pad the feature dim to the wire width, as a new contiguous tensor."""
         if not self._needs_pad:
             return t
-        hidden = self._d.hidden_dim
-        out = t.new_empty((*t.shape[:-1], self._padded_hidden))
-        out[..., :hidden].copy_(t)
-        out[..., hidden:].zero_()
-        return out
+        # One concatenation: a copy into a column slice of the wire tensor runs torch's strided kernel, at half the rate.
+        tail = t.new_zeros((*t.shape[:-1], self._padded_hidden - self._d.hidden_dim))
+        return torch.cat((t, tail), dim=-1)
 
     def _slice(self, t: torch.Tensor) -> torch.Tensor:
         """Drop the wire padding as a view: every consumer reads the padded row stride like a contiguous row."""

@@ -210,6 +210,29 @@ def test_an_uncached_forward_builds_no_dense_relative_distance():
     assert all(d.shape == (LENGTH, LENGTH) and d.untyped_storage().nbytes() == d.element_size() for d in seen)
 
 
+def test_the_compact_logits_leave_the_projection_contiguous_with_upstreams_values():
+    """The patch moves the heads ahead of the projection, so the ``[batch, heads, q_len, rel_extent]`` logits are no
+    transposed view, whose gradient autograd would copy; each value is upstream's ``(states @ proj).transpose(1, 2)``,
+    and so is the gradient of the layer's linear."""
+    model = _model()
+    bias = next(m for m in model.modules() if isinstance(m, inkling2_modeling.Inkling2RelativePositionBias))
+    bias.emits_compact_logits = True
+    hidden = torch.randn(2, LENGTH, bias.linear.in_features, generator=torch.Generator().manual_seed(3))
+    position_ids = torch.arange(LENGTH).unsqueeze(0)
+    probe = torch.randn(2, bias.num_heads, LENGTH, bias.rel_extent, generator=torch.Generator().manual_seed(4))
+
+    def linear_gradient(logits: torch.Tensor) -> torch.Tensor:
+        return torch.autograd.grad(logits, bias.linear.weight, probe)[0]
+
+    logits = bias(hidden, torch.zeros((), dtype=torch.long).expand(LENGTH, LENGTH), position_ids)
+    states = bias.norm(bias.linear(hidden).view(2, LENGTH, bias.num_heads, -1), position_ids)
+    upstream = (states @ bias.proj).transpose(1, 2)
+    assert logits.shape == (2, bias.num_heads, LENGTH, bias.rel_extent)
+    assert logits.is_contiguous()
+    torch.testing.assert_close(logits, upstream, rtol=1e-6, atol=1e-7)
+    torch.testing.assert_close(linear_gradient(logits), linear_gradient(upstream), rtol=1e-5, atol=1e-7)
+
+
 def test_the_eager_bias_rebuilds_the_distances_upstream_builds():
     model = _model()
     input_ids = _ids(model, 2, LENGTH)
