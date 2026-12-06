@@ -16,7 +16,9 @@ TEXT = "hello <tool> world<eos> hi<mask>"
 
 
 def _write_tokenizer(path, tokenizer_class: str, *, added_tokens_last: bool = False, **files) -> None:
-    vocab = {token: index for index, token in enumerate([*SPECIAL, "h", "e", "l", "o", "w", "r", "d", "i", "he", "ll"])}
+    vocab = {
+        token: index for index, token in enumerate([*SPECIAL, "h", "e", "l", "o", "w", "r", "d", "i", "he", "ll"])
+    }
     backend = Tokenizer(models.BPE(vocab=vocab, merges=[("h", "e"), ("l", "l")], unk_token="<unk>"))
     backend.pre_tokenizer = pre_tokenizers.Whitespace()
     backend.add_special_tokens([AddedToken(token, normalized=False) for token in SPECIAL])
@@ -71,3 +73,7 @@ def test_skips_python_decode_of_tokenizer_json(tmp_path, monkeypatch):
     assert not [name for name in decoded if name.endswith("tokenizer.json")]
     AutoTokenizer.from_pretrained(str(tmp_path))
     assert [name for name in decoded if name.endswith("tokenizer.json")]
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
