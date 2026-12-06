@@ -1,5 +1,6 @@
 id	hypothesis	job	base	head	result	decision	notes
 C1	rejected-row filter over Arrow batches (find_valid_rows)	2 runs, qwen3-4b-tokenization-cpu16, CPU container	2,826,646 / 2,819,584 tok/s	3,312,645 / 3,429,952 tok/s	+17.2% / +21.6%	kept (ae6f6b78)	outside noise both runs
+SZ188	Train Muse Glimmer attention LoRA to count objects across CLEVR-CoGenT color and shape conditions	Modal one B200 ap-zGbCtVEzJRJz64ByNJiKrz, three paired passes per condition	A 123/360, B 122/360	A 260/360, B 276/360	A +38.06 and B +42.78 percentage points	kept as a private ft-meta candidate	ARC 96/100 in both arms. Clean-checkout condition B replay matched all raw logits.
 C2	text mode tokenizes in batched Arrow maps (build_text_batch_processor)	same row, CPU container	3,217,477 tok/s	4,269,720 tok/s	+32.7% (C1+C2)	kept (c519646b)	
 C3	one encode_batch_fast backend call per batch on the stock path	same row, CPU container	3,039,736 tok/s	4,728,806 tok/s	+55.6% (C1+C2+C3)	kept (f7010d52)	ids identical; per-document path for tokenizers that override _encode_plus
 D1	data-processing row on the same commit	qwen3-4b-data-processing-cpu16, CPU container	2,773.7 rows/s	3,774.3 rows/s	+36.1%	finding	
