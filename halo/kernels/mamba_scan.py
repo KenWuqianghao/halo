@@ -53,7 +53,9 @@ def _time_step(dt_ptr, bias_ptr, rows, heads, mask, stride_dt_row, H, lo, hi, SO
     if SOFTPLUS:
         # torch's softplus returns its input above 20 (beta 1).
         soft = tl.where(pre > 20.0, pre, libdevice.log1p(libdevice.exp(pre))).to(dtype).to(tl.float32)
-    step = tl.minimum(tl.maximum(soft, lo), hi).to(dtype).to(tl.float32)
+    clamped = tl.minimum(tl.maximum(soft, lo), hi)
+    # torch's clamp keeps a NaN, where Triton's minimum and maximum return the other operand.
+    step = tl.where(soft != soft, soft, clamped).to(dtype).to(tl.float32)
     return pre, soft, step
 
 
@@ -150,7 +152,7 @@ def _scan_inputs_bwd_kernel(
     d_pre = d_soft
     if SOFTPLUS:
         z = libdevice.exp(pre)
-        d_pre = tl.where(pre > 20.0, d_soft, d_soft * z / (z + 1.0)).to(dtype).to(tl.float32)
+        d_pre = tl.where(pre > 20.0, d_soft, tl.math.div_rn(d_soft * z, z + 1.0)).to(dtype).to(tl.float32)
     tl.store(ddt_ptr + rows[:, None] * H + heads[None, :], d_pre.to(dtype), mask=row_head)
     partial = tl.program_id(0) * H + heads
     tl.store(da_partial_ptr + partial, tl.sum(tl.where(row_head, dg * step, 0.0), axis=0), mask=heads < H)
@@ -256,6 +258,8 @@ class _ScanInputs(torch.autograd.Function):
             BLOCK_ROWS=_BLOCK_ROWS,
             BLOCK_HEADS=_BLOCK_HEADS,
             BLOCK_P=triton.next_power_of_2(head_dim),
+            # Eager rounds each product before a sum; a fused multiply-add would not.
+            enable_fp_fusion=False,
         )
         # Eager adds the bias in dt's dtype, so its gradient rounds to that dtype once.
         d_bias = dbias_partial.sum(0).to(step.dtype).to(dt_bias.dtype)
@@ -323,13 +327,16 @@ def mamba_chunk_scan_fla(
 
 
 def _cuda_mamba_mixers(model: torch.nn.Module) -> list[torch.nn.Module]:
-    """One Mamba-2 mixer per distinct shape, projection layout and device on CUDA."""
+    """One Mamba-2 mixer with a grouped gated norm per distinct shape, projection layout and device on CUDA."""
     mixers: dict[tuple, torch.nn.Module] = {}
     for module in model.modules():
-        if not hasattr(module, "A_log"):
+        if not all(hasattr(module, name) for name in ("A_log", "D", "dt_bias", "time_step_limit")):
             continue
         dims = tuple(getattr(module, name, None) for name in _MIXER_DIMS)
-        if not all(isinstance(dim, int) for dim in dims) or module.dt_bias.device.type != "cuda":
+        norm = getattr(module, "norm", None)
+        if not (all(isinstance(dim, int) for dim in dims) and isinstance(getattr(norm, "group_size", None), int)):
+            continue
+        if not isinstance(getattr(norm, "weight", None), torch.Tensor) or module.dt_bias.device.type != "cuda":
             continue
         mixers.setdefault((*dims, module.dt_bias.device), module)
     return list(mixers.values())
@@ -362,6 +369,17 @@ def _warm_fla_scan(mixer: torch.nn.Module, dtype: torch.dtype) -> None:
         out.sum().backward()
 
 
+def _gated_norm_warm_rows(mixer: torch.nn.Module) -> tuple[int, ...]:
+    """Row counts that give fla's grouped norm backward each of the three rows-per-program values Triton specializes:
+    1, a multiple of 16, and any other. Its grid, from fla's layer_norm_bwd: ``ns`` programs of ``ceil(rows / ns)``."""
+    group_size = mixer.norm.group_size
+    block = min(16384, triton.next_power_of_2(group_size))
+    warps_per_program = max(block // 256, 1)
+    sms = torch.cuda.get_device_properties(mixer.dt_bias.device).multi_processor_count
+    ns = -(-sms * -(-4 // min(warps_per_program, 8)) // (mixer.intermediate_size // group_size))
+    return 1, 3 * ns, 16 * ns
+
+
 def _warm_scan_inputs_and_norm(mixer: torch.nn.Module, dtype: torch.dtype) -> None:
     """The scan-input kernels on views laid out as the mixer's projections, since Triton specializes on their strides,
     and the mixer's gated norm, both forward and backward. The parameters are cast to ``dtype``, as FSDP2's mixed
@@ -370,17 +388,19 @@ def _warm_scan_inputs_and_norm(mixer: torch.nn.Module, dtype: torch.dtype) -> No
     projected = torch.zeros(
         1, _WARM_TOKENS, inner + mixer.conv_dim + heads, device=device, dtype=dtype, requires_grad=True
     )
-    gate, _, dt = projected.split([inner, mixer.conv_dim, heads], dim=-1)
+    dt = projected[..., inner + mixer.conv_dim :]
     conv_out = torch.zeros(1, _WARM_TOKENS, mixer.conv_dim, device=device, dtype=dtype, requires_grad=True)
     hidden_states = conv_out[..., :inner].view(1, _WARM_TOKENS, heads, mixer.head_dim)
     A = -torch.exp(mixer.A_log.detach().to(dtype).float())
     dt_bias, D = mixer.dt_bias.detach().to(dtype), mixer.D.detach().to(dtype)
     v, g, residual = _ScanInputs.apply(hidden_states, dt, dt_bias, A, D, True, tuple(mixer.time_step_limit))
     torch.autograd.grad(v.float().sum() + g.sum() + residual.sum(), (conv_out, projected))
-    scan_output = torch.zeros(1, _WARM_TOKENS, inner, device=device, dtype=torch.float32, requires_grad=True)
     weight = {"weight": mixer.norm.weight.detach().to(dtype)}
-    normed = torch.func.functional_call(mixer.norm, weight, (scan_output, gate))
-    torch.autograd.grad(normed.sum(), (scan_output, projected))
+    for rows in _gated_norm_warm_rows(mixer):
+        scan_output = torch.zeros(1, rows, inner, device=device, dtype=torch.float32, requires_grad=True)
+        gate = torch.zeros(1, rows, inner, device=device, dtype=dtype, requires_grad=True)
+        normed = torch.func.functional_call(mixer.norm, weight, (scan_output, gate))
+        torch.autograd.grad(normed.sum(), (scan_output, gate))
 
 
 def warm_mamba_scan_kernels(model: torch.nn.Module, *, dtype: torch.dtype) -> None:

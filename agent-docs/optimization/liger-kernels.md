@@ -304,10 +304,11 @@ With it `outputs.logits` is `None`, which disables entropy logging, and it serve
 need logits for log-probs.
 
 Liger splits the rows into chunks, and each chunk reads the whole head weight in its forward and in both gradient
-GEMMs. Its default chunk holds about as many logits as the hidden states hold values, so a 128k vocabulary runs about
-32 chunks at any row count. Halo passes the `chunk_mem_const` (`flce_chunk_mem_const`) that gives the fewest chunks of
-at most `FLCE_LOGITS_CHUNK_BYTES` (1 GiB) of logits each: one chunk up to 4,096 rows at Nemotron-H's 131,072
-vocabulary, and never smaller chunks than Liger's default.
+GEMMs. Its default chunk holds about as many logits as the hidden states hold values, so Nemotron-H's 131,072 × 2,688
+head runs 32 chunks at every row count from 1,024 to 32,768. Halo passes the largest `chunk_mem_const`
+(`resolve_flce_chunk_mem_const`) whose chunk holds at most `FLCE_LOGITS_CHUNK_BYTES` (1 GiB) of logits: one chunk up
+to 4,096 rows at that head, and never smaller chunks than Liger's default. The transient logits chunk grows to that
+budget on every family with the fused loss.
 
 In eval, Liger's `lce_forward` defaults `skip_logits` to `self.training and labels is not None`, so a plain
 `model.eval()` forward with labels materializes full fp32 logits: at 75k eval tokens × 155k vocabulary

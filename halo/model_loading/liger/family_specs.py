@@ -65,11 +65,6 @@ class LigerFamilySpec:
     # variant is not the family's function or does not survive the EP layer.
     upstream_off: tuple[str, ...] = ()
 
-    @property
-    def norm_classes(self) -> tuple[str, ...]:
-        """Every norm class the `rms_norm` flag swaps."""
-        return self.rms_norm + self.gated_rms_norm + self.group_gated_rms_norm
-
     def __post_init__(self) -> None:
         if not (self.modeling_module or self.remote_classes):
             raise ValueError(
@@ -120,6 +115,11 @@ class LigerFamilySpec:
                 f"LigerFamilySpec for {self.model_types} delegates to upstream Liger but adds no role "
                 f"of its own to a native modeling module; drop it and resolve on the upstream registry."
             )
+
+    @property
+    def norm_classes(self) -> tuple[str, ...]:
+        """Every norm class the `rms_norm` flag swaps."""
+        return self.rms_norm + self.gated_rms_norm + self.group_gated_rms_norm
 
 
 # A multimodal wrapper is listed only where its text tower can be nothing but the family named here; one

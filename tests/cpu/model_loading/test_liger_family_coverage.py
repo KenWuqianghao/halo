@@ -190,7 +190,7 @@ def test_every_declared_class_exists(subtests):
     for spec in NATIVE_SPECS:
         with subtests.test(spec.model_types[0]):
             module = importlib.import_module(spec.modeling_module)
-            for name in spec.rms_norm + spec.gated_rms_norm + spec.glu_mlp + spec.causal_lm:
+            for name in spec.norm_classes + spec.glu_mlp + spec.causal_lm:
                 assert isinstance(getattr(module, name, None), type), (
                     f"{spec.modeling_module} defines no class {name!r}"
                 )
