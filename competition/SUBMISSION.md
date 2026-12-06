@@ -68,3 +68,4 @@ Only the raw-text mode gets faster; chat mode keeps its per-row path. The `ignor
 <!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
 
 - Rules read and accepted by: @KenWuqianghao, 2026-12-02
+- Rules read and accepted by: @Sam120204, 2026-12-05
