@@ -17,8 +17,22 @@ Train and score on one B200 in the public Halo Blackwell image. The recipe saves
 
 ```bash
 python -m competition.muse_chess.train --data "$scratch/chess/train.jsonl" --output "$scratch/train"
-python -m competition.muse_chess.evaluate --data "$scratch/chess/dev.jsonl" --split dev \
-  --adapter "$scratch/train/checkpoint/checkpoint-80" --output "$scratch/dev-80"
+for step in 80 160; do
+  python -m competition.muse_chess.evaluate --data "$scratch/chess/dev.jsonl" --split dev \
+    --adapter "$scratch/train/checkpoint/checkpoint-$step" --output "$scratch/dev-$step" \
+    --batch-size 4 --max-new-tokens 3072 --seed 42
+done
+```
+
+The development run selected step 160. Evaluate the frozen adapter on the held-out split with the same batch size
+and token cap. Each repeat reads the same 128 boards.
+
+```bash
+for seed in 42 43 44; do
+  python -m competition.muse_chess.evaluate --data "$scratch/chess/test.jsonl" --split test \
+    --adapter "$scratch/train/checkpoint/checkpoint-160" --output "$scratch/test-$seed" \
+    --batch-size 4 --max-new-tokens 3072 --seed "$seed"
+done
 ```
 
 The evaluator writes the scores to `metrics.json`. It also saves both prediction files when an adapter is supplied.
