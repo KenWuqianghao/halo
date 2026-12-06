@@ -411,11 +411,11 @@ def run(ctx) -> dict:
         "step3p7_single_document_full_layers_keep_sdpa",
         lambda: test_step3p7_matches_sdpa(_packed([300]), flex_calls=LAYERS // 2),
     )
-    # Each row runs alone, so every layer calls FlexAttention once per row.
+    # One call serves the batch, so every layer calls FlexAttention once for the two rows.
     record_check(
         checks,
         "step3p7_padded_matches_sdpa",
-        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=2 * LAYERS),
+        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=LAYERS),
     )
     record_check(checks, "real_shapes_match_fp64_no_worse_than_sdpa", test_real_shapes_match_fp64_no_worse_than_sdpa)
     record_check(checks, "documents_are_isolated_bitwise", test_documents_are_isolated_bitwise)

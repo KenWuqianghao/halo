@@ -26,13 +26,13 @@ def flex_layers(model: torch.nn.Module, lengths: list[int]) -> int:
     return sum(1 for call in calls if len(lengths) > 1 or call.window)
 
 
-def train_row(model: torch.nn.Module, lengths: list[int], *, train: bool = True) -> None:
-    """A forward over one row of ``lengths`` packed documents, and its backward when ``train``."""
+def train_row(model: torch.nn.Module, lengths: list[int], *, train: bool = True, rows: int = 1) -> None:
+    """A forward over ``rows`` rows of ``lengths`` packed documents, and its backward when ``train``."""
     device = next(model.parameters()).device
     generator = torch.Generator().manual_seed(sum(lengths))
     vocab = model.config.get_text_config().vocab_size
-    ids = torch.randint(3, vocab, (1, sum(lengths)), generator=generator).to(device)
-    position_ids = torch.cat([torch.arange(n) for n in lengths]).unsqueeze(0).to(device)
+    ids = torch.randint(3, vocab, (rows, sum(lengths)), generator=generator).to(device)
+    position_ids = torch.cat([torch.arange(n) for n in lengths]).expand(rows, -1).to(device)
     with torch.set_grad_enabled(train):
         out = model(input_ids=ids, position_ids=position_ids, use_cache=False)
     if train:

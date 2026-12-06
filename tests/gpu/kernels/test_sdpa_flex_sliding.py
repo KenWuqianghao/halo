@@ -30,7 +30,7 @@ WINDOW = 32
 PACKINGS = ([100, 7, 45], [150])
 
 
-def _config(attn: str, global_head_dim: int = 128) -> Gemma4TextConfig:
+def _config(attn: str, global_head_dim: int = 128, window: int = WINDOW) -> Gemma4TextConfig:
     config = Gemma4TextConfig(
         vocab_size=256,
         hidden_size=128,
@@ -41,7 +41,7 @@ def _config(attn: str, global_head_dim: int = 128) -> Gemma4TextConfig:
         head_dim=64,
         global_head_dim=global_head_dim,
         num_global_key_value_heads=1,
-        sliding_window=WINDOW,
+        sliding_window=window,
         layer_types=["sliding_attention", "sliding_attention", "full_attention", "full_attention"],
         enable_moe_block=False,
         hidden_size_per_layer_input=0,
@@ -113,6 +113,33 @@ def test_flex_sliding_wiring_matches_sdpa(lengths):
         candidate.load_state_dict(reference.state_dict())
         _assert_model_matches(reference, candidate, lengths)
     assert len(calls) == 2, "the two sliding layers must run FlexAttention on the one packed row"
+
+
+def test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only():
+    """Gemma 4's loader leaves SDPA its mem-efficient kernel alone, which computes every tile of a dense mask. A masked
+    row no longer than the window (one of exactly the window, a packed one) then runs FlexAttention, attends as the
+    SDPA model does and compiles nothing after the warm-up. On a device whose shared memory per block is under the
+    tuned forward's 147,456 bytes (sm_120), such a row keeps SDPA and compiles no kernel."""
+    window = 2 * sdpa_flex_sliding._TILE
+    patch_sdpa_for_wide_heads()
+    name = register_flex_sliding_attention()
+    torch.manual_seed(0)
+    reference = Gemma4ForCausalLM(_config("sdpa", window=window)).cuda().float()
+    candidate = Gemma4ForCausalLM(_config(name, window=window)).cuda().float()
+    candidate.load_state_dict(reference.state_dict())
+    served = torch.cuda.get_device_properties(0).shared_memory_per_block_optin >= 147456
+    for lengths in ([window], [150, 60]):
+        calls = []
+        with patch.object(sdpa_flex_sliding, "_compiled_flex", _counting(flex_attention, calls)):
+            _assert_model_matches(reference, candidate, lengths)
+        assert len(calls) == (2 if served else 0), f"{lengths}: {len(calls)} FlexAttention calls on the sliding layers"
+    if not served:
+        return
+    torch._dynamo.reset()
+    warm_flex_sliding_kernels(candidate, dtype=torch.float32)
+    with patch.object(torch._dynamo.config, "error_on_recompile", True):
+        for lengths in ([window], [150, 60]):
+            _loss_and_grads(candidate, *_packed_batch(lengths))
 
 
 def test_compiled_flex_kernel_matches_fp64_reference():
@@ -360,23 +387,27 @@ def test_bidirectional_modules_keep_sdpa():
 
 
 def test_block_masks_live_and_die_with_their_mask():
-    """Sliding layers of a forward share one mask's block masks; a new mask of the same shape (which may reuse freed
-    storage) gets its own; a mask's block masks and padded copies are freed with it, not held until the next
+    """Sliding layers of a forward share one mask's block mask; a new mask of the same shape (which may reuse freed
+    storage) gets its own; a mask's block mask and padded copies are freed with it, not held until the next
     forward."""
+
+    def from_intervals(dense: torch.Tensor):
+        first, last = sdpa_flex_sliding.key_intervals(dense)
+        return sdpa_flex_sliding.interval_block_mask(first, last, 200)
+
     first = _sliding_mask([200])[None, None]
-    a = sdpa_flex_sliding.row_block_masks(first)
-    assert sdpa_flex_sliding.row_block_masks(first) is a
-    a_alive = weakref.ref(a[0])
+    a = sdpa_flex_sliding.batch_block_mask(first)
+    assert sdpa_flex_sliding.batch_block_mask(first) is a
+    a_alive = weakref.ref(a)
     del first, a
-    assert a_alive() is None, "the block masks outlived their mask"
+    assert a_alive() is None, "the block mask outlived its mask"
     # Split at the 128-token tile boundary, so the second tile's key blocks differ from the first mask's.
     second = _sliding_mask([128, 72])[None, None]
-    b = sdpa_flex_sliding.row_block_masks(second)
-    expected = sdpa_flex_sliding.interval_block_mask(*sdpa_flex_sliding.key_intervals(second[0, 0]), 200)
-    stale = sdpa_flex_sliding.interval_block_mask(*sdpa_flex_sliding.key_intervals(_sliding_mask([200])), 200)
+    b = sdpa_flex_sliding.batch_block_mask(second)
+    expected, stale = from_intervals(second[0, 0]), from_intervals(_sliding_mask([200]))
     assert not torch.equal(stale.kv_num_blocks, expected.kv_num_blocks)  # Premise: a stale mask would show.
-    assert torch.equal(b[0].kv_num_blocks, expected.kv_num_blocks)
-    assert torch.equal(b[0].full_kv_num_blocks, expected.full_kv_num_blocks)
+    assert torch.equal(b.kv_num_blocks, expected.kv_num_blocks)
+    assert torch.equal(b.full_kv_num_blocks, expected.full_kv_num_blocks)
 
 
 def test_building_block_masks_holds_no_copy_of_the_mask():
@@ -387,7 +418,7 @@ def test_building_block_masks_holds_no_copy_of_the_mask():
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     base = torch.cuda.memory_allocated()
-    assert sdpa_flex_sliding.row_block_masks(dense) is not None
+    assert sdpa_flex_sliding.batch_block_mask(dense) is not None
     torch.cuda.synchronize()
     added = torch.cuda.max_memory_allocated() - base
     assert added < 0.25 * seq * seq, f"building block masks took {added / 2**20:.0f} MiB"
@@ -692,6 +723,11 @@ def run(ctx) -> dict:
             f"flex_sliding_wiring_matches_sdpa[{lengths}]",
             lambda: test_flex_sliding_wiring_matches_sdpa(lengths),
         )
+    record_check(
+        checks,
+        "rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only",
+        test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only,
+    )
     record_check(
         checks, "compiled_flex_kernel_matches_fp64_reference", test_compiled_flex_kernel_matches_fp64_reference
     )
