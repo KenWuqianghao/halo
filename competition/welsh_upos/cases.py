@@ -177,7 +177,7 @@ def _build_row(split: str, sentence: Sentence, lookup: dict[str, str], fallback:
     return {
         "id": f"{split}:{sentence.source_id}",
         "messages": messages,
-        "answer_format": "corrections" if corrections else "sequence",
+        **({"answer_format": "corrections"} if corrections else {}),
         "tokens": list(sentence.tokens),
         "tags": list(sentence.tags),
         "lookup": suggestions,
@@ -232,7 +232,7 @@ def build_cases(sources: dict[str, str], *, corrections: bool = False) -> tuple[
     removed = {"train": train_removed, "dev": dev_removed, "test": {"removed_exact": 0, "removed_near": 0}}
     audit = {
         "source_revision": SOURCE_REVISION,
-        "answer_format": "corrections" if corrections else "sequence",
+        **({"answer_format": "corrections"} if corrections else {}),
         "source_license": "CC-BY-SA-4.0",
         "sample_seed": _SAMPLE_SEED,
         "near_min_words": _NEAR_MIN_WORDS,

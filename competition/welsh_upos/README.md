@@ -16,7 +16,7 @@ Halo Hopper 1.3.0 image and the checkout mounted at `/workspace`. The runner use
 Modal Volume named `halo-sz-nemotron-newspaper` for the cached public base model and checkpoint.
 
 ```bash
-python3.12 -m competition.welsh_upos.cases --corrections --output-dir /tmp/welsh-upos-data
+python3.12 -m competition.welsh_upos.cases --output-dir /tmp/welsh-upos-data
 export WELSH_UPOS_DATA=/tmp/welsh-upos-data
 export PYTHONPATH="$PWD"
 modal run --detach competition/welsh_upos/modal_run.py \
@@ -33,5 +33,5 @@ python -m competition.welsh_upos.evaluate --data /tmp/welsh-upos/test.jsonl \
 ```
 
 Supply `--adapter /path/to/adapter` for the trained configuration. Add `--arc` for the fixed
-ARC-Challenge diagnostic. The report separates strict scoring and a lookup fallback for malformed model responses. The three greedy repeats check repeatability over the same test
+ARC-Challenge diagnostic. The measured recipe uses complete tag sequences. The report separates strict scoring and a lookup fallback for malformed model responses. Use `--corrections` in the data builder for the sparse development variant. The three greedy repeats check repeatability over the same test
 sentences. The score assumes that the words are already segmented.
