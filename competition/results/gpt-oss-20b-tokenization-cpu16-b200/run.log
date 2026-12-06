@@ -1,18 +1,32 @@
-[compare] scratch root /scratch/ref (from --root)
+[compare] scratch root /tmp/ref (from REF_ROOT)
 [compare] gpt-oss-20b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+{
+ "repo": "HuggingFaceFW/fineweb-edu",
+ "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+ "file": "sample/10BT/000_00000.parquet",
+ "rows": 100000,
+ "columns": [
+  "id",
+  "text"
+ ],
+ "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf",
+ "text_sha256": "387c4828c71b4461d730216b73216f3bd748445a3dada02bd49e5a1d554933c5"
+}
 Fetching 9 files:   0%|          | 0/9 [00:00<?, ?it/s]Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-Fetching 9 files:  11%|█         | 1/9 [00:00<00:00,  9.05it/s]Fetching 9 files:  89%|████████▉ | 8/9 [00:00<00:00, 42.39it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 13.89it/s]
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/warm-up-head
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/warm-up-base
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-1
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-1
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-2
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-2
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-3
-[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-3
-gpt-oss-20b-tokenization-cpu16: base 2edfc96f2051, head 615a3b9f0ffb
+Fetching 9 files:  33%|███▎      | 3/9 [00:00<00:00, 27.40it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 13.99it/s]Fetching 9 files: 100%|██████████| 9/9 [00:00<00:00, 14.68it/s]
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /tmp/out/gptoss-tok-c16/sample/warm-up-head
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /tmp/out/gptoss-tok-c16/sample/warm-up-base
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /tmp/out/gptoss-tok-c16/sample/base-1
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /tmp/out/gptoss-tok-c16/sample/head-1
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /tmp/out/gptoss-tok-c16/sample/head-2
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /tmp/out/gptoss-tok-c16/sample/base-2
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample base in /tmp/out/gptoss-tok-c16/sample/base-3
+[compare] gpt-oss-20b-tokenization-cpu16 whole sample head in /tmp/out/gptoss-tok-c16/sample/head-3
+gpt-oss-20b-tokenization-cpu16: base 2edfc96f2051, head 604c04fd862b
 CPU only: 16 map workers on CPUs 0-15
 point                   base text-tokens/s  head text-tokens/s  speedup  checks
-whole sample                   4,447,837.1         8,797,507.7    1.978  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
-gain (geometric mean over 1 of 1 points): 1.978 (+97.8%, 1 points outside noise)
-[compare] wrote /scratch/ref/results/gpt-oss-20b-tokenization-cpu16/result.json
+whole sample                   6,372,842.1        13,510,823.4    2.120  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.120 (+112.0%, 1 points outside noise)
+[compare] wrote /tmp/out/gptoss-tok-c16/result.json
