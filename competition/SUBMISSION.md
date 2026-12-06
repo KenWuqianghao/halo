@@ -14,7 +14,7 @@ Training and validation exclude matches to held-out images under the overlap scr
 
 ## Result
 
-On one H100, item micro-F1 rose from 0.289963 to 0.511905 across three paired greedy passes.
+On one H100, item micro-F1 rose from 0.2899628252788104 to 0.5119047619047619 across three paired greedy passes.
 Exact receipts rose from 27/300 to 93/300 and annotated totals from 165/285 to 237/285.
 Each pass used the same 100 official test receipts. ARC-Challenge went from
 76/100 to 80/100 on the fixed diagnostic. [Measurements](results/sz-gemma-cord-receipts/tables.md)
