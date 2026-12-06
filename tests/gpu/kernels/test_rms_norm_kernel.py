@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """Halo's Triton RMSNorm against an fp64 copy of torch's fused norm, no worse than torch's own bf16 kernel, forward and
 backward, with and without a weight and with an fp32 weight; repeatable bitwise; Muse Glimmer's patched norms against
-their upstream forwards in the layouts the model runs, and its patched MLP; and, after Glimmer's warm-up, no compile for
-any row count."""
+their upstream forwards in the layouts the model runs, its residual junction and its patched MLP; and, after Glimmer's
+warm-up, no compile for any row count."""
 
 import torch
 import torch.nn.functional as F
@@ -15,7 +15,7 @@ from transformers.models.muse_glimmer.modeling_muse_glimmer import (
 
 from halo.kernels import fused_glu
 from halo.kernels import rms_norm as kernels
-from halo.kernels.rms_norm import rms_norm
+from halo.kernels.rms_norm import rms_norm, rms_norm_add_rms_norm
 from halo.models.families.muse_glimmer import (
     UPSTREAM_CENTERED_RMS_NORM_FORWARD,
     UPSTREAM_MLP_FORWARD,
@@ -35,6 +35,8 @@ SHAPES = ((4096, 128), (513, 6656), (4096, 256), (37, 2816), (1, 96), (2049, 512
 _KERNEL_FUNCTIONS = (
     kernels._rms_norm_fwd_kernel,
     kernels._rms_norm_bwd_kernel,
+    kernels._norm_add_norm_fwd_kernel,
+    kernels._norm_add_norm_bwd_kernel,
     fused_glu._glu_fwd_kernel,
     fused_glu._glu_bwd_kernel,
 )
@@ -148,6 +150,44 @@ def test_patched_glimmer_norms_match_upstream():
         _assert_close_to_fp64(ours, stock, reference, label)
 
 
+def test_residual_junction_matches_the_upstream_chain():
+    """``post`` norm, residual add and ``pre`` norm as the decoder layer chains them upstream, with trained weights:
+    both outputs and every gradient hold the fp64 reference no worse than the upstream chain."""
+    apply_muse_glimmer_patches()
+    torch.manual_seed(2)
+    post, pre = (MuseGlimmerTextCenteredRMSNorm(HIDDEN, eps=EPS) for _ in range(2))
+    for norm in (post, pre):
+        torch.nn.init.normal_(norm.weight, 0.0, 0.3)
+    norms = torch.nn.ModuleList((post, pre)).cuda().bfloat16()
+    x, residual = ((torch.randn(2, 300, HIDDEN, device="cuda") * 3).bfloat16() for _ in range(2))
+    grads = [torch.randn(2, 300, HIDDEN, device="cuda").bfloat16() for _ in range(2)]
+
+    def upstream(x, residual):
+        total = residual + UPSTREAM_CENTERED_RMS_NORM_FORWARD(post, x)
+        return total, UPSTREAM_CENTERED_RMS_NORM_FORWARD(pre, total)
+
+    def fused(x, residual):
+        return rms_norm_add_rms_norm(
+            x, residual, 1.0 + post.weight.float(), post.eps, 1.0 + pre.weight.float(), pre.eps
+        )
+
+    def run(forward, inputs, outputs_grad):
+        inputs = [t.detach().clone().requires_grad_() for t in inputs]
+        norms.zero_grad(set_to_none=True)
+        outputs = forward(*inputs)
+        torch.autograd.backward(outputs, outputs_grad)
+        return (*outputs, *(t.grad for t in inputs), post.weight.grad.clone(), pre.weight.grad.clone())
+
+    stock, ours = run(upstream, (x, residual), grads), run(fused, (x, residual), grads)
+    norms.double()
+    reference = run(upstream, (x.double(), residual.double()), [g.double() for g in grads])
+    names = ("sum", "out", "dx", "dresidual", "dpost_w", "dpre_w")
+    for name, kernel, torch_out, exact in zip(names, ours, stock, reference, strict=True):
+        bound = max(STOCK_ERROR_RATIO * fro_rel_err(torch_out, exact), ERROR_FLOOR)
+        error = fro_rel_err(kernel, exact)
+        assert error <= bound, f"junction {name}: {error:.2e} > {bound:.2e}"
+
+
 def _tiny_text_config() -> MuseGlimmerTextConfig:
     return MuseGlimmerTextConfig(
         hidden_size=HIDDEN, head_dim=HEAD_DIM, num_attention_heads=HEADS, intermediate_size=INTERMEDIATE
@@ -204,7 +244,15 @@ class _TinyGlimmerText(torch.nn.Module):
     def step(self, rows: int) -> None:
         x = torch.randn(1, rows, HIDDEN, device="cuda", dtype=torch.bfloat16, requires_grad=True)
         heads = torch.randn(1, rows, HEADS, HEAD_DIM, device="cuda", dtype=torch.bfloat16, requires_grad=True)
-        hidden = self.final(self.mlp(self.centered(self.embed_norm(x))))
+        total, normed = rms_norm_add_rms_norm(
+            self.centered(self.embed_norm(x)),
+            x,
+            1.0 + self.centered.weight.float(),
+            EPS,
+            self.final.weight.float(),
+            EPS,
+        )
+        hidden = self.final(self.mlp(normed)) + total
         out = hidden.sum() + self.head_norm(heads.transpose(1, 2)).sum()
         out.backward()
 
@@ -218,7 +266,8 @@ def test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast():
     assert warm > 0, "the warm-up compiled nothing"
     for rows in ROW_COUNTS:
         model.step(rows)
-    model.float()  # The trainer's fp32 upcast of the weights after the load; activations stay bf16.
+    for norm in (model.centered, model.final):
+        norm.float()  # The trainer's fp32 upcast of the norm weights after the load; activations stay bf16.
     model.step(37)
     assert _compiled_binaries() == warm, f"{_compiled_binaries() - warm} binaries compiled after the warm-up"
     for fn in _KERNEL_FUNCTIONS:
@@ -246,6 +295,7 @@ def run(ctx) -> dict:
     record_check(checks, "repeatable", test_runs_repeat_bitwise)
     record_check(checks, "glimmer_norms_match_upstream", test_patched_glimmer_norms_match_upstream)
     record_check(checks, "glimmer_mlp_matches_upstream", test_patched_glimmer_mlp_matches_upstream)
+    record_check(checks, "residual_junction_matches_upstream", test_residual_junction_matches_the_upstream_chain)
     record_check(
         checks, "no_compile_after_warm_up", test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast
     )

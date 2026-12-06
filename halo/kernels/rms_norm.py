@@ -1,6 +1,7 @@
-"""Triton RMSNorm in Gemma's casting mode: ``x * rsqrt(mean(x²) + eps) * w`` in fp32, one cast to ``x``'s dtype. A
-program holds a block of rows, so a narrow row (a 256-wide attention head) does not leave a program mostly idle, and
-the weight gradient is summed from fixed per-program partials with no atomic, so a run is repeatable."""
+"""Triton RMSNorm in Gemma's casting mode: ``x * rsqrt(mean(x²) + eps) * w`` in fp32, one cast to ``x``'s dtype, alone
+or as a residual junction (norm, add, norm). A program holds a block of rows, so a narrow row (a 256-wide attention head)
+does not leave a program mostly idle, and the weight gradient is summed from fixed per-program partials with no atomic,
+so a run is repeatable."""
 
 from __future__ import annotations
 
@@ -130,3 +131,126 @@ def warm_rms_norm_kernels(
         weight = None if weight_dtype is None else torch.zeros(width, device=device, dtype=weight_dtype)
         out = rms_norm(x, weight, 1e-6)
         torch.autograd.grad(out, x, torch.ones_like(out))
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _norm_add_norm_fwd_kernel(
+    x_ptr, residual_ptr, weight_ptr, next_weight_ptr, sum_ptr, out_ptr, rstd_ptr, next_rstd_ptr, n_rows, width, eps,
+    next_eps, BLOCK_ROWS: tl.constexpr, BLOCK_COLS: tl.constexpr,
+):  # fmt: skip
+    # Rounds where the eager chain does: the norm, the sum and the next norm each land in the activation dtype.
+    rows = tl.program_id(0).to(tl.int64) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+    cols = tl.arange(0, BLOCK_COLS)
+    in_col = cols < width
+    in_row = rows < n_rows
+    mask = in_row[:, None] & in_col[None, :]
+    cells = rows[:, None] * width + cols[None, :]
+    dtype = sum_ptr.dtype.element_ty
+    x = tl.load(x_ptr + cells, mask=mask, other=0.0).to(tl.float32)
+    rstd = tl.rsqrt(tl.sum(x * x, axis=1) / width + eps)
+    weight = tl.load(weight_ptr + cols, mask=in_col, other=0.0).to(tl.float32)
+    normed = (x * rstd[:, None] * weight[None, :]).to(dtype).to(tl.float32)
+    total = (tl.load(residual_ptr + cells, mask=mask, other=0.0).to(tl.float32) + normed).to(dtype)
+    tl.store(sum_ptr + cells, total, mask=mask)
+    total = total.to(tl.float32)
+    next_rstd = tl.rsqrt(tl.sum(total * total, axis=1) / width + next_eps)
+    next_weight = tl.load(next_weight_ptr + cols, mask=in_col, other=0.0).to(tl.float32)
+    tl.store(out_ptr + cells, (total * next_rstd[:, None] * next_weight[None, :]).to(dtype), mask=mask)
+    tl.store(rstd_ptr + rows, rstd, mask=in_row)
+    tl.store(next_rstd_ptr + rows, next_rstd, mask=in_row)
+
+
+@triton.jit(do_not_specialize=["n_rows"])
+def _norm_add_norm_bwd_kernel(
+    grad_sum_ptr, grad_out_ptr, x_ptr, sum_ptr, weight_ptr, next_weight_ptr, rstd_ptr, next_rstd_ptr, dx_ptr,
+    dsum_ptr, dweight_ptr, dnext_weight_ptr, n_rows, width, BLOCK_ROWS: tl.constexpr, BLOCK_COLS: tl.constexpr,
+):  # fmt: skip
+    # The next norm's input gradient lands in the activation dtype before it joins the sum's own, as autograd adds two
+    # activation-dtype gradients; the result is the residual's gradient and feeds the first norm's backward.
+    program = tl.program_id(0)
+    programs = tl.num_programs(0)
+    cols = tl.arange(0, BLOCK_COLS)
+    in_col = cols < width
+    dtype = dsum_ptr.dtype.element_ty
+    weight = tl.load(weight_ptr + cols, mask=in_col, other=0.0).to(tl.float32)
+    next_weight = tl.load(next_weight_ptr + cols, mask=in_col, other=0.0).to(tl.float32)
+    dweight = tl.zeros((BLOCK_COLS,), dtype=tl.float32)
+    dnext_weight = tl.zeros((BLOCK_COLS,), dtype=tl.float32)
+    for block in range(program, tl.cdiv(n_rows, BLOCK_ROWS), programs):
+        rows = block.to(tl.int64) * BLOCK_ROWS + tl.arange(0, BLOCK_ROWS)
+        in_row = rows < n_rows
+        mask = in_row[:, None] & in_col[None, :]
+        cells = rows[:, None] * width + cols[None, :]
+        next_rstd = tl.load(next_rstd_ptr + rows, mask=in_row, other=0.0)
+        next_normed = tl.load(sum_ptr + cells, mask=mask, other=0.0).to(tl.float32) * next_rstd[:, None]
+        grad_out = tl.load(grad_out_ptr + cells, mask=mask, other=0.0).to(tl.float32)
+        scaled = grad_out * next_weight[None, :]
+        mean = tl.sum(scaled * next_normed, axis=1) / width
+        through_norm = (next_rstd[:, None] * (scaled - next_normed * mean[:, None])).to(dtype).to(tl.float32)
+        dsum = (tl.load(grad_sum_ptr + cells, mask=mask, other=0.0).to(tl.float32) + through_norm).to(dtype)
+        tl.store(dsum_ptr + cells, dsum, mask=mask)
+        dsum = dsum.to(tl.float32)
+        rstd = tl.load(rstd_ptr + rows, mask=in_row, other=0.0)
+        normed = tl.load(x_ptr + cells, mask=mask, other=0.0).to(tl.float32) * rstd[:, None]
+        scaled = dsum * weight[None, :]
+        mean = tl.sum(scaled * normed, axis=1) / width
+        tl.store(dx_ptr + cells, (rstd[:, None] * (scaled - normed * mean[:, None])).to(dtype), mask=mask)
+        dweight += tl.sum(dsum * normed, axis=0)
+        dnext_weight += tl.sum(grad_out * next_normed, axis=0)
+    tl.store(dweight_ptr + program * width + cols, dweight, mask=in_col)
+    tl.store(dnext_weight_ptr + program * width + cols, dnext_weight, mask=in_col)
+
+
+class _RMSNormAddRMSNorm(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, x, residual, weight, eps, next_weight, next_eps):
+        width = x.shape[-1]
+        rows = x.reshape(-1, width).contiguous()
+        total, out = torch.empty_like(rows), torch.empty_like(rows)
+        rstd, next_rstd = (torch.empty(rows.shape[0], device=x.device, dtype=torch.float32) for _ in range(2))
+        block_rows, block_cols = _tile(width)
+        _norm_add_norm_fwd_kernel[(triton.cdiv(rows.shape[0], block_rows),)](
+            rows, residual.reshape(-1, width).contiguous(), weight, next_weight, total, out, rstd, next_rstd,
+            rows.shape[0], width, eps, next_eps, BLOCK_ROWS=block_rows, BLOCK_COLS=block_cols, num_warps=_NUM_WARPS,
+        )  # fmt: skip
+        ctx.save_for_backward(rows, total, weight, next_weight, rstd, next_rstd)
+        return total.view(x.shape), out.view(x.shape)
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, grad_sum: torch.Tensor, grad_out: torch.Tensor):
+        rows, total, weight, next_weight, rstd, next_rstd = ctx.saved_tensors
+        n_rows, width = rows.shape
+        block_rows, block_cols = _tile(width)
+        programs = max(1, min(triton.cdiv(n_rows, block_rows), _sm_count(rows.device.index) * _BWD_PROGRAMS_PER_SM))
+        dx, dsum = torch.empty_like(rows), torch.empty_like(rows)
+        partials = torch.empty(2, programs, width, device=rows.device, dtype=torch.float32)
+        _norm_add_norm_bwd_kernel[(programs,)](
+            grad_sum.reshape(n_rows, width).contiguous(), grad_out.reshape(n_rows, width).contiguous(), rows, total,
+            weight, next_weight, rstd, next_rstd, dx, dsum, partials[0], partials[1], n_rows, width,
+            BLOCK_ROWS=block_rows, BLOCK_COLS=block_cols, num_warps=_NUM_WARPS,
+        )  # fmt: skip
+        dweight = partials[0].sum(0).to(weight.dtype) if ctx.needs_input_grad[2] else None
+        dnext_weight = partials[1].sum(0).to(next_weight.dtype) if ctx.needs_input_grad[4] else None
+        return dx.view(grad_out.shape), dsum.view(grad_out.shape), dweight, None, dnext_weight, None
+
+
+def rms_norm_add_rms_norm(
+    x: torch.Tensor,
+    residual: torch.Tensor,
+    weight: torch.Tensor,
+    eps: float,
+    next_weight: torch.Tensor,
+    next_eps: float,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """``(s, rms_norm(s, next_weight, next_eps))`` with ``s = residual + rms_norm(x, weight, eps)``, a pre/post-norm
+    residual junction in one pass each way, rounding to ``x``'s dtype where the unfused chain does."""
+    return _RMSNormAddRMSNorm.apply(x, residual, weight, eps, next_weight, next_eps)
+
+
+def warm_rms_norm_add_rms_norm_kernels(device: torch.device, dtype: torch.dtype, width: int) -> None:
+    """Compile the junction's forward and backward for ``dtype`` activations and fp32 weights. Rank-local."""
+    x, residual = (torch.zeros(1, width, device=device, dtype=dtype, requires_grad=True) for _ in range(2))
+    weight = torch.zeros(width, device=device, dtype=torch.float32)
+    total, out = rms_norm_add_rms_norm(x, residual, weight, 1e-6, weight, 1e-6)
+    torch.autograd.grad((total, out), (x, residual), (torch.ones_like(total), torch.ones_like(out)))
