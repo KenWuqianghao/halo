@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 import torch
+import torch.nn.functional as F
 import transformers.models.inkling2_loop.modeling_inkling2_loop as loop_modeling
 from peft import LoraConfig, get_peft_model
 from transformers.core_model_loading import Inkling2LoopMergeMessageQueries
@@ -27,6 +28,7 @@ from halo.distributed.pipeline_parallel.model_rules import reject_unsupported_pp
 from halo.distributed.tensor_parallel.parallelize_attention import reject_unshardable_tp_model
 from halo.model_loading.lazy_safetensors.conversion import MergeMessageQueries
 from halo.models.attention.layout import attention_layout, attention_layout_from_config
+from halo.models.families import inkling2 as inkling2_family
 from halo.models.families.inkling2 import (
     UPSTREAM_LOOP_GET_RELATIVE_DISTANCE,
     UPSTREAM_MESSAGE_ATTENTION_RESIDUAL_FORWARD,
@@ -105,6 +107,36 @@ def test_the_message_residual_matches_upstreams_attention():
         patched = _message_attention_residual_forward(module, block_states, partial, loop_layer)
         assert patched.shape == (2, 5, 4, hidden)
         torch.testing.assert_close(patched, upstream, rtol=1e-6, atol=1e-6)
+
+
+def test_the_message_gate_matches_upstream_through_the_norm_kernels_contract(monkeypatch):
+    """The gate hands the norm kernel the hidden states, the message, the norm's eps and ``down_proj``'s dtype: with
+    the kernel's contract computed eagerly in its place, the gate returns upstream's blend."""
+    config = loop_modeling.Inkling2LoopTextConfig(**TINY_INKLING2_LOOP_TEXT)
+    gate = loop_modeling.Inkling2LoopMessageGate(config)
+    generator = torch.Generator().manual_seed(3)
+    with torch.no_grad():
+        for projection in (gate.forget_gate_proj, gate.message_gate_proj):
+            projection.weight.copy_(0.2 * torch.randn(projection.weight.shape, generator=generator))
+    hidden_states = torch.randn(2, 5, config.hidden_size, generator=generator)
+    message = 3 * torch.randn(2, 5, config.hidden_size, generator=generator)
+    calls = []
+
+    def norm_concat(hidden_states, message, eps, out_dtype):
+        calls.append((eps, out_dtype))
+        width = hidden_states.shape[-1]
+        halves = [F.rms_norm(states.float(), (width,), eps=eps) for states in (hidden_states, message)]
+        return torch.cat(halves, dim=-1).to(out_dtype)
+
+    monkeypatch.setattr(inkling2_family, "fused_gate_norm_concat", norm_concat)
+    patched = gate(hidden_states, message)
+
+    gate_hidden_states = gate.down_proj(torch.cat([gate.norm(hidden_states), gate.norm(message)], dim=-1)).float()
+    forget_gate = torch.tanh(gate.forget_gate_proj(gate_hidden_states))
+    message_gate = torch.tanh(gate.message_gate_proj(gate_hidden_states))
+    upstream = (1 - forget_gate) * hidden_states + message_gate * message
+    assert calls == [(config.rms_norm_eps, gate.down_proj.weight.dtype)]
+    torch.testing.assert_close(patched, upstream, rtol=1e-6, atol=1e-6)
 
 
 def _count_block_calls(model) -> dict[int, int]:
