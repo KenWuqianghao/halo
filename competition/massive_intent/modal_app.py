@@ -16,7 +16,7 @@ MOUNT = Path("/mnt/halo")
 ROOT = MOUNT / "massive-intent"
 IMAGE_TAG = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 MODULE = "competition.massive_intent"
-GPU = {"gpu": "H100", "cpu": 8, "memory": 65536}
+GPU = {"gpu": "H100!", "cpu": 8, "memory": 65536}
 
 app = modal.App("halo-sz-massive-intent")
 # The existing cache already contains the pinned Ministral checkpoint.
