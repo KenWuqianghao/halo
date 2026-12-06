@@ -15,10 +15,10 @@ from halo.distributed.expert_parallel.families.bailing import EPBailingMoELayer
 from halo.distributed.expert_parallel.moe_layer.layer import named_ep_layers
 from halo.distributed.expert_parallel.parallelize import apply_ep_layers
 from halo.models.moe.family_specs import BAILING
-from tests.common import weight_push_exact
 from tests.common.parallelism import single_process_ep_config
 from tests.common.tiny_models import TINY_MOE_FAMILIES, tiny_family_model
 from tests.common.weight_sync import RecordingSender, gathering_on_the_host
+from tests.cpu.grpo import weight_push_exact
 
 _SHORT_ROW_COMPLETION = 1
 _ROWS = [[14, 15], [1, 2, 3, 4], [5, 6, 7], [8, 9, 10], [11, 12, 13]]

@@ -223,7 +223,7 @@ _SYNC_EXACTNESS_SWEEP_FAMILIES = (
 )
 
 # Row family → its marker, on both engines but for the ones SGLang refuses; each needs a fresh server on the family's
-# checkpoint (tests/common/weight_push_exact.py), so a tier pass on another checkpoint skips them.
+# checkpoint (tests/cpu/grpo/weight_push_exact.py), so a tier pass on another checkpoint skips them.
 # Qwen3.6's text tower is past the tiny roster, on Qwen3.5's layer.
 _PUSH_EXACT_MOE_FAMILY_MARKERS = {
     family: {**_TINY_MOE_FAMILY_MARKERS, "qwen3_6_moe_text": "qwen3"}[family]
