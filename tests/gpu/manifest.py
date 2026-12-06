@@ -599,6 +599,8 @@ MANIFEST: dict[str, TestSpec] = {
         nproc=1, markers=("gpu", "core", "1gpu", "moe", "step3p7", "gemma4"), timeout=900
     ),
     "kernels/test_fused_glu.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_inkling2_convolutions.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_inkling2_projections.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_moe_permute.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "moe"), timeout=600),
     "kernels/test_hyper_connection_kernels.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "moe", "deepseek_v4", "glm5"), timeout=900
@@ -622,6 +624,7 @@ MANIFEST: dict[str, TestSpec] = {
     "kernels/test_gated_delta_torch_backward.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600
     ),
+    "kernels/test_gdn_bwd_hopper.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=300),
     "kernels/test_fla_simple_gla.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "bailing"), timeout=600),
     "kernels/test_fake_quant_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_deepgemm_cast_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),

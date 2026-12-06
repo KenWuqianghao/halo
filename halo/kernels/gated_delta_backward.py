@@ -1,12 +1,14 @@
-"""The gated chunk backward of fla's delta rule (``chunk_bwd_dqkwg`` with a per-token gate) in torch, registered as an
-fla backend for exactly the calls fla refuses to run on its Triton kernel: SM90 under a Triton in [3.4.0, 3.7.1), whose
-Hopper codegen corrupts the kernel's ``dk`` and ``dg`` (fla #640). fla's TileLang backend, where it accepts the call,
-runs first; anywhere else fla's Triton kernel runs."""
+"""Hopper backward for the per-token gated delta rule. Triton 3.4.0 to 3.7.0 miscompiles FLA's fused
+kernel on SM90 (fla #640). Use separate score and state kernels at the Qwen dimensions and the torch reference
+for the remaining calls refused by FLA. TileLang retains its higher dispatch priority."""
 
 import torch
+import triton
+import triton.language as tl
 from fla.backends import BaseBackend, register
 from fla.ops.common import chunk_o as fla_chunk_o
 from fla.ops.common.backends.tilelang import CommonTileLangBackend
+from fla.ops.utils import prepare_chunk_indices
 
 # Chunks per slice: bounds the fp32 transients (per value head, two [K, V] states and four [BT, K|V] tiles a chunk).
 _CHUNKS_PER_SLICE = 64
@@ -167,8 +169,193 @@ def _chunk_bwd_slice(flat, states, state_grads, rows, mask, group, scale, state_
     return result
 
 
+@triton.jit
+def _chunk_bounds(Cu, Indices, length, chunk, BT: tl.constexpr):
+    if Cu is None:
+        count = tl.cdiv(length, BT)
+        batch = chunk // count
+        return batch * length + (chunk % count) * BT, (batch + 1) * length
+    else:
+        segment = tl.load(Indices + 2 * chunk).to(tl.int64)
+        local_chunk = tl.load(Indices + 2 * chunk + 1)
+        return tl.load(Cu + segment).to(tl.int64) + local_chunk * BT, tl.load(Cu + segment + 1).to(tl.int64)
+
+
+@triton.jit
+def _gated_score_bwd(
+    V, Do, G, Scores, Cu, Indices, length, scale, HV: tl.constexpr, D: tl.constexpr, BT: tl.constexpr
+):
+    chunk = tl.program_id(0).to(tl.int64)
+    head = tl.program_id(1)
+    start, end = _chunk_bounds(Cu, Indices, length, chunk, BT)
+    t = tl.arange(0, BT)
+    row = start + t
+    valid = row < end
+    offset = ((row * HV + head) * D)[:, None] + tl.arange(0, D)[None, :]
+    grad = tl.load(Do + offset, valid[:, None], 0)
+    value = tl.load(V + offset, valid[:, None], 0)
+    gate = tl.load(G + row * HV + head, valid, 0)
+    causal = (t[:, None] >= t[None, :]) & valid[:, None] & valid[None, :]
+    decay = tl.exp2(tl.where(causal, gate[:, None] - gate[None, :], -float("inf")))
+    score = tl.dot(grad, tl.trans(value)) * decay * scale
+    tl.store(Scores + (chunk * HV + head) * BT * BT + t[:, None] * BT + t[None, :], score)
+
+
+@triton.jit
+def _gated_state_bwd(
+    Q,
+    K,
+    V,
+    Do,
+    State,
+    Dh,
+    Dv,
+    G,
+    Scores,
+    Dq,
+    Dk,
+    Dw,
+    Dg,
+    Cu,
+    Indices,
+    length,
+    tokens,
+    scale,
+    H: tl.constexpr,
+    HV: tl.constexpr,
+    D: tl.constexpr,
+    BT: tl.constexpr,
+    BK: tl.constexpr,
+    V_FIRST: tl.constexpr,
+):
+    chunk = tl.program_id(0).to(tl.int64)
+    head = tl.program_id(1)
+    tile = tl.program_id(2)
+    start, end = _chunk_bounds(Cu, Indices, length, chunk, BT)
+    t = tl.arange(0, BT)
+    row = start + t
+    valid = row < end
+    last = tl.minimum(start + BT, end) - 1
+    gate = tl.load(G + row * HV + head, valid, 0)
+    last_gate = tl.load(G + last * HV + head)
+    key_col = tile * BK + tl.arange(0, BK)
+    val_col = tl.arange(0, D)
+    state_offset = (chunk * HV + head) * D * D
+    if V_FIRST:
+        state_offset += val_col[:, None] * D + key_col[None, :]
+    else:
+        state_offset += val_col[:, None] + key_col[None, :] * D
+    state = tl.load(State + state_offset)
+    dh = tl.load(Dh + state_offset)
+    v_offset = ((row * HV + head) * D)[:, None] + val_col[None, :]
+    q_offset = ((row * H + head // (HV // H)) * D)[:, None] + key_col[None, :]
+    q = tl.load(Q + q_offset, valid[:, None], 0)
+    k = tl.load(K + q_offset, valid[:, None], 0)
+    grad = tl.load(Do + v_offset, valid[:, None], 0)
+    v = tl.load(V + v_offset, valid[:, None], 0)
+    dq = tl.dot(grad, state.to(grad.dtype)) * (tl.exp2(gate) * scale)[:, None]
+    dk = tl.dot(v, dh.to(v.dtype)) * tl.exp2(last_gate - gate)[:, None]
+    # The terminal gate also differentiates the carry into the next chunk.
+    terminal = tl.sum(tl.sum(state.to(tl.float32) * dh.to(tl.float32), 0), 0) * tl.exp2(last_gate)
+    terminal += tl.sum(tl.sum(dk * k.to(tl.float32), 1), 0)
+    score = tl.load(Scores + (chunk * HV + head) * BT * BT + t[:, None] * BT + t[None, :])
+    dq += tl.dot(score, k)
+    dk += tl.dot(tl.trans(score), q)
+    dg = tl.sum(dq * q.to(tl.float32) - dk * k.to(tl.float32), 1) + tl.where(row == last, terminal, 0)
+    out = ((row * HV + head) * D)[:, None] + key_col[None, :]
+    tl.store(Dq + out, dq, valid[:, None])
+    tl.store(Dk + out, dk, valid[:, None])
+    tl.store(Dg + (tile.to(tl.int64) * tokens + row) * HV + head, dg, valid)
+    if Dw is not None:
+        dv = tl.load(Dv + v_offset, valid[:, None], 0).to(v.dtype)
+        tl.store(Dw + out, -tl.dot(dv, state.to(v.dtype)), valid[:, None])
+
+
+def _chunk_bwd_hopper(
+    q,
+    k,
+    v,
+    do,
+    h,
+    dh,
+    w=None,
+    g=None,
+    g_gamma=None,
+    dv=None,
+    scale=None,
+    state_v_first=False,
+    cu_seqlens=None,
+    chunk_size=64,
+    chunk_indices=None,
+):
+    """Split the causal score gradient from the state contractions. Each key tile owns its contribution to dg."""
+    batch, length, heads, width = q.shape
+    value_heads = v.shape[2]
+    if not (
+        q.is_cuda
+        and width == v.shape[-1] == 128
+        and chunk_size == 64
+        and q.dtype in (torch.float16, torch.bfloat16)
+        and q.dtype == k.dtype == v.dtype == do.dtype
+        and g is not None
+        and g.dtype == torch.float32
+        and g_gamma is None
+    ):
+        return chunk_bwd_dqkwg_torch(
+            q, k, v, do, h, dh, w, g, g_gamma, dv, scale, state_v_first, cu_seqlens, chunk_size, chunk_indices
+        )
+    if cu_seqlens is not None:
+        cu_seqlens = cu_seqlens.contiguous()
+        if chunk_indices is None:
+            chunk_indices = prepare_chunk_indices(cu_seqlens, chunk_size)
+        else:
+            chunk_indices = chunk_indices.contiguous()
+    chunks = batch * triton.cdiv(length, chunk_size) if cu_seqlens is None else len(chunk_indices)
+    scale = width**-0.5 if scale is None else scale
+    dq = q.new_empty(batch, length, value_heads, width)
+    dk = torch.empty_like(dq)
+    dw = w.new_empty(w.shape) if w is not None else None
+    key_tile = 32
+    partial = g.new_empty(width // key_tile, batch, length, value_heads)
+    scores = q.new_empty(chunks, value_heads, chunk_size, chunk_size)
+    do, v, g = do.contiguous(), v.contiguous(), g.contiguous()
+    _gated_score_bwd[(chunks, value_heads)](
+        v, do, g, scores, cu_seqlens, chunk_indices, length, scale, value_heads, width, chunk_size
+    )
+    _gated_state_bwd[(chunks, value_heads, width // key_tile)](
+        q.contiguous(),
+        k.contiguous(),
+        v,
+        do,
+        h.contiguous(),
+        dh.contiguous(),
+        dv.contiguous() if dw is not None else None,
+        g,
+        scores,
+        dq,
+        dk,
+        dw,
+        partial,
+        cu_seqlens,
+        chunk_indices,
+        length,
+        batch * length,
+        scale,
+        heads,
+        value_heads,
+        width,
+        chunk_size,
+        key_tile,
+        state_v_first,
+    )
+    if heads != value_heads:
+        dq = dq.view(batch, length, heads, value_heads // heads, width).sum(3)
+        dk = dk.view(batch, length, heads, value_heads // heads, width).sum(3)
+    return dq, dk, dw, partial.sum(0)
+
+
 class TorchGatedBackwardBackend(BaseBackend):
-    """fla backend for ``chunk_bwd_dqkwg``: the torch implementation, after fla's TileLang backend in priority."""
+    """Halo backward for calls FLA refuses, after the TileLang backend in dispatch order."""
 
     backend_type = "halo_torch"
     priority = CommonTileLangBackend.priority + 1
@@ -176,12 +363,12 @@ class TorchGatedBackwardBackend(BaseBackend):
     def chunk_bwd_dqkwg_verifier(self, q, k, v, do, h, dh, w=None, g=None, g_gamma=None, **kwargs):
         """Accepts the gated calls fla refuses, by fla's flags (device 0); a call with ``g_gamma`` too stays fla's."""
         if g is None or g_gamma is not None:
-            return False, "the torch backward covers the per-token gate only"
+            return False, "the Hopper backward covers the per-token gate only"
         if not uses_torch_gated_backward():
             return False, "fla runs its Triton kernel on this device and Triton release"
         return True, None
 
-    chunk_bwd_dqkwg = staticmethod(chunk_bwd_dqkwg_torch)
+    chunk_bwd_dqkwg = staticmethod(_chunk_bwd_hopper)
 
 
 def register_torch_gated_backward() -> None:

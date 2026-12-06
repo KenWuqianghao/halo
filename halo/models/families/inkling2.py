@@ -1,6 +1,7 @@
 """Inkling 2's patched forwards, on its classes and on Inkling-2-Mini's copies of them: the router and Mini's message
 gates at the run dtype, the compact relative logits ``inkling2_relative_flex`` reads, short convolutions whose taps
-stop at the start of each packed document, and the block and message attention residuals as plain matmuls."""
+stop at the start of each packed document, and the residuals, message gates, short convolutions, head norms and
+output gate on fused Triton kernels where a call meets their contract."""
 
 from __future__ import annotations
 
@@ -13,7 +14,22 @@ import torch.nn.functional as F
 import transformers.models.inkling2.modeling_inkling2 as inkling2_modeling
 import transformers.models.inkling2_loop.modeling_inkling2_loop as inkling2_loop_modeling
 
-from halo.kernels.inkling2_residuals import fused_attention_residual, fused_message_gate_blend
+from halo.kernels.inkling2_convolutions import (
+    fused_dynamic_short_convolution,
+    fused_short_convolution,
+    warm_inkling2_convolution_kernels,
+)
+from halo.kernels.inkling2_projections import (
+    fused_l2_clip,
+    fused_output_gate,
+    fused_unweighted_rms_norm,
+    warm_inkling2_projection_kernels,
+)
+from halo.kernels.inkling2_residuals import (
+    fused_attention_residual,
+    fused_message_gate_blend,
+    warm_inkling2_residual_kernels,
+)
 from halo.models.attention.inkling2_relative_flex import INKLING2_RELATIVE_FLEX
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR
@@ -215,6 +231,11 @@ def _layer_crossing_taps(convolution, hidden_states: torch.Tensor) -> tuple[tupl
     return taps
 
 
+def _is_plain_convolution_call(cache, conv_mask, kwargs) -> bool:
+    """A full-sequence call the fused short convolutions serve: no cache, padding mask or packed ``seq_idx``."""
+    return cache is None and conv_mask is None and kwargs.get("seq_idx") is None
+
+
 def _short_convolution_forward(upstream):
     """On a packed row, the upstream convolution less the taps that reach into the previous document; a row holding
     one document runs the upstream forward."""
@@ -223,6 +244,10 @@ def _short_convolution_forward(upstream):
     def forward(self, hidden_states, dynamic_input=None, cache=None, conv_mask=None, cache_offset=0, **kwargs):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
+            if _is_plain_convolution_call(cache, conv_mask, kwargs) and self.conv1d.bias is None:
+                fused = fused_short_convolution(hidden_states, self.conv1d.weight.squeeze(1))
+                if fused is not None:
+                    return fused
             return upstream(
                 self,
                 hidden_states,
@@ -255,6 +280,12 @@ def _dynamic_short_convolution_forward(upstream):
     def forward(self, hidden_states, dynamic_input, cache=None, conv_mask=None, cache_offset=0, **kwargs):
         taps = () if cache is not None else _layer_crossing_taps(self, hidden_states)
         if not taps:
+            if _is_plain_convolution_call(cache, conv_mask, kwargs) and hidden_states.is_cuda:
+                fused = fused_dynamic_short_convolution(
+                    hidden_states, self.weight_proj(dynamic_input), self.static_weight
+                )
+                if fused is not None:
+                    return fused
             return upstream(
                 self,
                 hidden_states,
@@ -286,6 +317,64 @@ def _dynamic_short_convolution_forward(upstream):
     return forward
 
 
+def _l2_clip_forward(upstream):
+    def forward(self, hidden_states):
+        fused = fused_l2_clip(hidden_states, self.threshold)
+        return upstream(self, hidden_states) if fused is None else fused
+
+    return forward
+
+
+def _scaled_l2_clip_forward(upstream):
+    def forward(self, hidden_states, position_ids=None):
+        fused = fused_l2_clip(hidden_states, self.threshold, scale=self.scale)
+        return upstream(self, hidden_states, position_ids) if fused is None else fused
+
+    return forward
+
+
+def _log_scaled_l2_clip_forward(upstream):
+    def forward(self, hidden_states, position_ids):
+        fused = fused_l2_clip(
+            hidden_states,
+            self.l2_clip.threshold,
+            scale=self.scale,
+            position_ids=position_ids,
+            log_scaling_alpha=self.log_scale.log_scaling_alpha,
+            log_scaling_n_floor=self.log_scale.log_scaling_n_floor,
+        )
+        return upstream(self, hidden_states, position_ids) if fused is None else fused
+
+    return forward
+
+
+def _unweighted_rms_norm_forward(upstream):
+    """Fused on per-head ``[batch, seq, heads, dim]`` states (the value norm); upstream on every other shape."""
+
+    def forward(self, hidden_states):
+        fused = fused_unweighted_rms_norm(hidden_states, self.eps)
+        return upstream(self, hidden_states) if fused is None else fused
+
+    return forward
+
+
+def _gated_output_projection_forward(upstream):
+    def forward(self, attn_output, hidden_states):
+        if not attn_output.is_cuda:
+            return upstream(self, attn_output, hidden_states)
+        return self.linear(fused_output_gate(attn_output, self.gate_proj(hidden_states)))
+
+    return forward
+
+
+# Each fused head norm and the output gate: the upstream parameters it is written for, and its factory.
+_PROJECTION_PATCHES = {
+    "L2Clip": (("self", "hidden_states"), _l2_clip_forward),
+    "ScaledL2Clip": (("self", "hidden_states", "position_ids"), _scaled_l2_clip_forward),
+    "LogScaledL2Clip": (("self", "hidden_states", "position_ids"), _log_scaled_l2_clip_forward),
+    "UnweightedRMSNorm": (("self", "hidden_states"), _unweighted_rms_norm_forward),
+    "GatedOutputProjection": (("self", "attn_output", "hidden_states"), _gated_output_projection_forward),
+}
 _CONVOLUTION_PARAMETERS = ("self", "hidden_states", "dynamic_input", "cache", "conv_mask", "cache_offset", "kwargs")
 
 
@@ -322,7 +411,12 @@ def _patch_module(modeling, prefix: str, decoder_layers: tuple[str, ...]) -> Non
         ("self", "block_states", "partial_block_states"),
         "_block_attention_residual_forward",
     )
+    projection_upstream = {name: cls(name).forward for name in _PROJECTION_PATCHES}
+    for name, (parameters, factory) in _PROJECTION_PATCHES.items():
+        verify_upstream_parameters(projection_upstream[name], parameters, factory.__name__)
     patch_layer_forward(router, _router_forward)
+    for name, (_parameters, factory) in _PROJECTION_PATCHES.items():
+        patch_layer_forward(cls(name), factory(projection_upstream[name]))
     modeling.get_relative_distance = _relative_distance_forward(upstream["relative_distance"])
     patch_layer_forward(cls("BlockAttentionResidual"), _block_attention_residual_forward)
     patch_layer_forward(
@@ -361,3 +455,10 @@ def apply_inkling2_patches() -> None:
     # FSDP2 wrap's forward-input cast would round them to the run dtype at every looped layer, so it is left off.
     for name in ("SlidingLoopDecoderLayer", "FullLoopDecoderLayer"):
         setattr(getattr(inkling2_loop_modeling, f"Inkling2Loop{name}"), FP32_INTERLAYER_RESIDUAL_ATTR, True)
+
+
+def warm_inkling2_kernels(model: nn.Module, *, dtype: torch.dtype) -> None:
+    """Compile the Triton kernels of the patched residuals, message gates, short convolutions, head norms and output
+    gate for each signature the model holds; no-op on another family. Rank-local; the caller fences it."""
+    for warm in (warm_inkling2_residual_kernels, warm_inkling2_convolution_kernels, warm_inkling2_projection_kernels):
+        warm(model, dtype=dtype)
