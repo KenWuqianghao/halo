@@ -26,7 +26,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 6,037,020.9 text-tokens/s without the change and 12,961,152.9 text-tokens/s with it, a gain of 114.69% (2.1469x). The conditions:
 
 - reference row `muse-glimmer-30b-tokenization-cpu16`, the tokenizer of meta-models/Muse-Glimmer-30B, the kit of `base_commit` `2edfc96f`
-- CPU only: 16 map workers pinned to CPUs 0-15, on a Modal container with one NVIDIA B200 and 17 CPUs
+- CPU only: 16 map workers pinned to CPUs 0-15, in a Modal container
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 - every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
@@ -35,7 +35,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 |---|---|---|---|
 | whole sample | 6,037,020.9 | 12,961,152.9 | 2.1469 |
 
-The Modal job requested a B200 container. Its log lines that name the GPU were not kept, so no file in the result directory shows the GPU. In the kit's own clock, the head's process tree used 0.71 CPU seconds per pinned CPU and second, and the base's 0.67, so neither side used more CPU time than its 16 CPUs give.
+No file in the result directory names the GPU: `gpu_name` is null in `result.json`, and there is no `host.txt`. The manifest gives B200 because the hill-climb log (`competition/results/hillclimb-log.tsv`, row MU-F7) records this job as a Modal B200 container with 17 CPUs. In the kit's own clock, the head's process tree used 0.71 CPU seconds per pinned CPU and second, and the base's 0.67, so neither side used more CPU time than its 16 CPUs give.
 
 ## How to reproduce
 
@@ -43,7 +43,7 @@ The Modal job requested a B200 container. Its log lines that name the GPU were n
 python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-The row runs on CPUs only. On the host above, one measured launch took 20.6 s on our commit and 30.1 s on the base. One run of this command from an empty scratch root and HF cache, on commit `0a429667` (this code without the thread share), took 134 s in a Modal CPU container, the download and the data build included.
+The row runs on CPUs only. In the measured run, one launch took 20.6 s on our commit and 30.1 s on the base. `run.minutes` comes from a separate run from an empty scratch root and HF cache (log row MU-R1): on commit `0a429667`, this code without the thread share, it took 134 s in a Modal CPU container, the download and the data build included. This commit was not timed from an empty cache.
 
 ## What it builds on
 
@@ -51,7 +51,7 @@ Nothing. All of the change is our own work on Halo's `competition` branch at `ba
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. A pool of 16 threads in each worker made this row 1.247x slower than threads off in a B200 container. The share of two threads per CPU made it 1.116x faster than threads off in a Modal CPU container. We measured one tokenizer, that of meta-models/Muse-Glimmer-30B, on the kit's FineWeb-Edu sample, on one host type.
+Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. We measured one tokenizer, that of meta-models/Muse-Glimmer-30B, on the kit's FineWeb-Edu sample, on one host type.
 
 ## Acknowledgment
 

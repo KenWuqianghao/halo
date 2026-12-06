@@ -177,14 +177,14 @@ artifacts: ["competition/results/muse-glimmer-30b-tokenization-cpu16-b200"]  # p
 agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 # notes: free form: anything else the judges should know
 notes: >-
-  Measured on Modal in a B200 container with 17 CPUs; the row uses CPUs only and pins 16 map workers to CPUs 0-15.
+  Measured on Modal in a B200 container with 17 CPUs (log row MU-F7; no file in the result directory names the GPU); the row uses CPUs only and pins 16 map workers to CPUs 0-15.
   The measured head is 043798f5ee8a28fdc81a6ebdaed018bb426d821b; there each worker's Rayon pool had 3 threads (two per
-  usable CPU over 16 workers, rounded up, with 17 usable CPUs). Tokenizer threads in same-host A/B runs on this row:
+  usable CPU over 16 workers, rounded up, with 17 usable CPUs). Tokenizer threads in same-host A/B runs on this row (log rows MU-F3, MU-F4, MU-F6):
   16 threads per worker against off, 1.247x slower on a B200 container and 1.438x slower on a CPU container; the
   two-per-CPU share against off, 1.116x faster on a CPU container. The same code without the threads (0a429667) gave
-  +86.94% on another B200 container. Base rates differed up to 1.5x between containers of the same type, so only gains
+  +86.94% on another B200 container (MU-F5). Base rates differed up to 1.5x between containers of the same type, so only gains
   inside one run compare. One run of run.command from a fresh clone of 0a429667, with an empty scratch root and HF
-  cache, took 134 s in a Modal CPU container, the download and the data build included; base and head gave the same batch digests.
+  cache, took 134 s in a Modal CPU container (MU-R1), the download and the data build included; base and head gave the same batch digests.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides _encode_plus stays on the
