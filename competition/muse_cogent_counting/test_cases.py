@@ -34,7 +34,7 @@ def source_row(question_index, image_index, answer="3", final="count"):
 def test_candidates_use_one_terminal_count_per_image_in_stable_order():
     rows = [
         source_row(1, 10),
-        source_row(2, 10, answer="0"),
+        source_row(10, 10, answer="0"),
         source_row(3, 11, final="exist"),
         source_row(4, 12, answer="11"),
         source_row(5, 13, answer="10"),
@@ -45,10 +45,9 @@ def test_candidates_use_one_terminal_count_per_image_in_stable_order():
     reverse, _ = build_candidates(reversed(rows), "trainA")
 
     assert cases == reverse
-    assert {case.image_index for case in cases} == {10, 13}
+    assert [(case.image_index, case.question_index, case.answer) for case in cases] == [(13, 5, 10), (10, 10, 0)]
     assert {case.program_family for case in cases} == {"relational"}
     assert all(type(case.answer) is int for case in cases)
-    assert next(case.answer for case in cases if case.image_index == 13) == 10
     assert counts == {
         "input_questions": 6,
         "non_count_questions": 1,
