@@ -1,17 +1,0 @@
-[compare] scratch root /scratch/ref (from --root)
-[compare] qwen3-4b-data-processing-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold data-processing run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
-Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 2049.14it/s]
-[compare] qwen3-4b-data-processing-cpu16 whole sample head in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/warm-up-head
-[compare] qwen3-4b-data-processing-cpu16 whole sample base in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/warm-up-base
-[compare] qwen3-4b-data-processing-cpu16 whole sample base in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/base-1
-[compare] qwen3-4b-data-processing-cpu16 whole sample head in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/head-1
-[compare] qwen3-4b-data-processing-cpu16 whole sample head in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/head-2
-[compare] qwen3-4b-data-processing-cpu16 whole sample base in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/base-2
-[compare] qwen3-4b-data-processing-cpu16 whole sample base in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/base-3
-[compare] qwen3-4b-data-processing-cpu16 whole sample head in /scratch/ref/results/qwen3-4b-data-processing-cpu16/sample/head-3
-qwen3-4b-data-processing-cpu16: base 2edfc96f2051, head 615a3b9f0ffb
-CPU only: 16 map workers on CPUs 0-15
-point                          base rows/s         head rows/s  speedup  checks
-whole sample                       3,596.1             8,890.5    2.472  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
-gain (geometric mean over 1 of 1 points): 2.472 (+147.2%, 1 points outside noise)
-[compare] wrote /scratch/ref/results/qwen3-4b-data-processing-cpu16/result.json

@@ -26,26 +26,27 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 - A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
 - The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
 - Maps inside `scratch_dataset_maps` skip the cache fingerprint.
+- Where the backend normalizer is NFC and a text is already in NFC, or the normalizer is a one-character `Replace` that no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (`find_python_normalizer` in `halo/data/pipeline/text_rows.py`).
 
 The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-3,945,313.0 text-tokens/s without the change and 9,252,067.1 text-tokens/s with it, a gain of 134.51%. The conditions:
+4,012,245.0 text-tokens/s without the change and 9,782,243.7 text-tokens/s with it, a gain of 143.81%. The conditions:
 
 - reference row `qwen3-4b-tokenization-cpu16`, with the tokenizer of Qwen/Qwen3-4B-Instruct-2507, and the kit of `base_commit` `2edfc96f`
-- CPU only: 16 map workers on CPUs 0-15, in a B200 container with 17 CPUs on Modal
+- CPU only: 16 map workers on CPUs 0-15, on an HF Jobs host with one RTX PRO 6000 (Intel Xeon Platinum 8559C)
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 - every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
 Measured points:
 
-- whole sample: 3,945,313.0 -> 9,252,067.1 text-tokens/s
+- whole sample: 4,012,245.0 -> 9,782,243.7 text-tokens/s
 
-The same commit on `qwen3-4b-data-processing-cpu16`, in the same container, gave 3,596.1 -> 8,890.5 input rows/s (+147.23%), and every check passed. The rates of both sides depend on the host: an earlier container of the same type measured an earlier commit at 5,416,789.8 -> 13,025,855.8 text-tokens/s (+140.47%).
+The same commit on `qwen3-4b-data-processing-cpu16`, on the same host, gave 3,676.2 -> 9,197.1 input rows/s (+150.2%), and every check passed.
 
-Tokenizer threads inside the map workers were tried and removed: on 16 pinned CPUs they were 17% to 27% slower.
+Tokenizer threads inside the map workers were tried and removed: on 16 pinned CPUs they were 17% to 27% slower. The later Rayon thread share in map workers, which the other optimization tracks use, made this row 12.4% slower, so it is not in this code.
 
 ## How to reproduce
 
@@ -53,7 +54,7 @@ Tokenizer threads inside the map workers were tried and removed: on 16 pinned CP
 python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each measured launch took 28.5 s (head) and 44.0 s (base) from launch to exit, with the model and sample cached.
+It uses CPUs only, measured on an RTX PRO 6000 node. Each measured launch took 25.5 s (head) and 41.1 s (base) from launch to exit, with the model and sample cached.
 
 ## What it builds on
 
