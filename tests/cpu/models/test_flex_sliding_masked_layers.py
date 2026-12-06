@@ -300,6 +300,31 @@ def test_flex_serves_rows_within_the_window_where_sdpa_is_mem_efficient_only(sha
         assert not _flex_serves(q[..., :TILE, :], k[..., :TILE, :], mask[..., :TILE, :TILE], 300)
 
 
+@pytest.mark.parametrize(
+    ("shared_memory", "served"),
+    [(232448, True), (147456, True), (101376, False)],
+    ids=["sm_100", "edge", "sm_120"],
+)
+def test_a_tuned_width_call_keeps_sdpa_where_its_kernel_does_not_compile(shared_memory, served, caplog):
+    """At head_dim 256 neither the tuned tiles nor Inductor's own fit the shared memory per block of sm_120: a masked
+    call past the window keeps SDPA there, with one warning, and a narrower head still runs FlexAttention."""
+    q = torch.zeros(2, 4, 300, 256).as_subclass(_OnCuda)
+    k = torch.zeros(2, 2, 300, 256)
+    mask = torch.ones(2, 1, 300, 300, dtype=torch.bool)
+    properties = SimpleNamespace(shared_memory_per_block_optin=shared_memory)
+    wide = causal_attention(4, 2, 256, scaling=0.125, sliding_window=128)
+    with (
+        patch.object(torch.cuda, "get_device_properties", lambda device: properties),
+        patch.object(sdpa_flex_sliding, "_warned_sdpa_calls", set()),
+        caplog.at_level("WARNING", logger=sdpa_flex_sliding.logger.name),
+    ):
+        for _ in range(2):
+            assert _flex_serves(q, k, mask, 128, module=wide) is served
+        assert _flex_serves(q[..., :64], k[..., :64], mask, 128)
+    warnings = [r for r in caplog.records if "shared memory per block" in r.getMessage()]
+    assert len(warnings) == (0 if served else 1)
+
+
 def test_flex_takes_only_the_call_the_warmup_compiles(caplog):
     """A call off the head count, width or scaling the warm-up compiled for the module keeps SDPA without compiling."""
     q = torch.zeros(2, 4, 300, 64)
