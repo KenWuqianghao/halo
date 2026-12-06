@@ -45,7 +45,7 @@ from halo.models.attention.sdpa_flex_sliding import (
     warm_flex_sliding_kernels,
 )
 from tests.common.attention_stubs import PACKED_ROWS, CompileCountingCute, install_compile_counting_cute
-from tests.common.flex_sliding import FLEX_ROWS, flex_layers, flex_sliding_on_cpu, no_device_check, train_row
+from tests.common.flex_sliding import FLEX_ROWS, flex_layers, flex_sliding_on_cpu, no_device_check
 from tests.common.models import (
     TINY_GEMMA2_CONFIG,
     TINY_GLM4_MOE_LITE_CONFIG,
@@ -64,6 +64,7 @@ from tests.common.tiny_models import (
     tiny_family_model,
 )
 from tests.common.tiny_processors import TINY_PROCESSOR_MODEL_TYPES, tiny_image_batch, tiny_processor
+from tests.cpu.models.flex_sliding_rows import train_rows
 
 FA4 = "flash_attention_4"
 TINY_IMAGE_COMPOSITES = {**TINY_MOE_VLM_FAMILIES, **TINY_UNWRAPPED_COMPOSITE_FAMILIES}
@@ -245,7 +246,7 @@ def test_a_flex_warmed_model_compiles_nothing_on_its_first_rows(build):
             for lengths, train in FLEX_ROWS:
                 for rows in (1, 3):
                     calls.clear()
-                    train_row(model, lengths, train=train, rows=rows)
+                    train_rows(model, lengths, rows, train=train)
                     assert len(calls) == flex_layers(model, lengths), f"{lengths}: {len(calls)} FlexAttention calls"
 
 
