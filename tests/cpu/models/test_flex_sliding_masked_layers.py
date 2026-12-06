@@ -2,6 +2,7 @@
 and keys its warm-up on what each attention module calls with."""
 
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -265,6 +266,38 @@ def test_flex_serves_masked_rows_past_a_tile_on_narrow_heads():
     # The mask must cover exactly the call's queries and keys, the only shape the warm-up compiles.
     assert not serves(q, k[:, :, :280], mask, None)
     assert not serves(q[:, :, :299], k, mask, None)
+
+
+class _OnCuda(torch.Tensor):
+    """A CPU tensor that names a CUDA device, for the gate that reads that device's properties."""
+
+    device = torch.device("cuda", 0)
+
+
+@pytest.mark.parametrize(
+    ("shared_memory", "within_window"),
+    [(232448, True), (147456, True), (101376, False)],
+    ids=["sm_100", "edge", "sm_120"],
+)
+def test_flex_serves_rows_within_the_window_where_sdpa_is_mem_efficient_only(shared_memory, within_window):
+    """With the flash backend off process-wide, SDPA runs a masked call on its mem-efficient kernel, which computes
+    every tile of the dense mask: FlexAttention takes the call from one tile up, whatever the window, on a device
+    whose shared memory per block holds the kernel's tiles. A device with less compiles no such kernel and keeps the
+    gate of a process with the flash backend on."""
+    q = torch.zeros(2, 4, 300, 64).as_subclass(_OnCuda)
+    k = torch.zeros(2, 2, 300, 64)
+    mask = torch.ones(2, 1, 300, 300, dtype=torch.bool)
+    properties = SimpleNamespace(shared_memory_per_block_optin=shared_memory)
+    assert not _flex_serves(q, k, mask, 300)
+    with (
+        patch.object(torch.backends.cuda, "flash_sdp_enabled", lambda: False),
+        patch.object(torch.cuda, "get_device_properties", lambda device: properties),
+    ):
+        assert _flex_serves(q, k, mask, 300) is within_window
+        assert _flex_serves(q, k, mask, 4096) is within_window
+        assert _flex_serves(q, k, mask, 128)  # past the window, as before
+        assert not _flex_serves(q, k, None, 300)  # no mask to read the keys from
+        assert not _flex_serves(q[..., :TILE, :], k[..., :TILE, :], mask[..., :TILE, :TILE], 300)
 
 
 def test_flex_takes_only_the_call_the_warmup_compiles(caplog):

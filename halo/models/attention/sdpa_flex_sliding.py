@@ -51,6 +51,11 @@ _SM100_SLIDING_KERNEL_OPTIONS = {
     "num_stages": 2,
 }
 _TUNED_HEAD_DIM = 256
+# Shared memory one block of the tuned forward holds: its query, key, value and score tiles at 2 bytes an element.
+_TUNED_TILE_BYTES = 2 * (
+    (_SM100_SLIDING_KERNEL_OPTIONS["BLOCK_M"] + 2 * _SM100_SLIDING_KERNEL_OPTIONS["BLOCK_N"]) * _TUNED_HEAD_DIM
+    + _SM100_SLIDING_KERNEL_OPTIONS["BLOCK_M"] * _SM100_SLIDING_KERNEL_OPTIONS["BLOCK_N"]
+)
 
 # FlexAttention's block-sparsity tile.
 _TILE = 128
@@ -362,6 +367,15 @@ def _flex_call(module: torch.nn.Module) -> AttentionCall | None:
     return call if call is not None and _flex_runs(call) else None
 
 
+def _supports_tuned_tiles(device: torch.device) -> bool:
+    """Whether one block's shared memory on ``device`` holds the tuned forward's tiles. Triton compiles no
+    head_dim-256 kernel on a device with less."""
+    return (
+        device.type == "cuda"
+        and torch.cuda.get_device_properties(device).shared_memory_per_block_optin >= _TUNED_TILE_BYTES
+    )
+
+
 def _flex_serves(
     module: torch.nn.Module,
     query: torch.Tensor,
@@ -371,14 +385,18 @@ def _flex_serves(
     window: int | None,
     scaling: float | None,
 ) -> bool:
-    """Whether FlexAttention takes a masked call: more queries than the window and one tile (a single-tile row gives
-    the block mask size-1 dims, which Dynamo specializes on), and the heads, widths and scaling of the call the warm-up
-    compiles for the module, so no call compiles mid-run."""
+    """Whether FlexAttention takes a masked call: more queries than one tile (a single-tile row gives the block mask
+    size-1 dims, which Dynamo specializes on) and than the window, and the heads, widths and scaling of the call the
+    warm-up compiles for the module, so no call compiles mid-run. Where SDPA is left with its mem-efficient kernel
+    alone, a call within the window is taken too, on a device whose shared memory holds the kernel's tiles."""
+    # The mem-efficient kernel computes every tile of the dense mask and its backward, whether the window binds or not.
+    within_window = not torch.backends.cuda.flash_sdp_enabled() and _supports_tuned_tiles(query.device)
+    shortest = _TILE if within_window else max(window or 0, _TILE)
     if not (
         attention_mask is not None
         and attention_mask.shape == (query.shape[0], 1, query.shape[-2], key.shape[-2])
         and _flex_widths(query.shape[-1], value.shape[-1])
-        and query.shape[-2] > max(window or 0, _TILE)
+        and query.shape[-2] > shortest
     ):
         return False
     call = _flex_call(module)

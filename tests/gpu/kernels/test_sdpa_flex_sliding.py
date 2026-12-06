@@ -30,7 +30,7 @@ WINDOW = 32
 PACKINGS = ([100, 7, 45], [150])
 
 
-def _config(attn: str, global_head_dim: int = 128) -> Gemma4TextConfig:
+def _config(attn: str, global_head_dim: int = 128, window: int = WINDOW) -> Gemma4TextConfig:
     config = Gemma4TextConfig(
         vocab_size=256,
         hidden_size=128,
@@ -41,7 +41,7 @@ def _config(attn: str, global_head_dim: int = 128) -> Gemma4TextConfig:
         head_dim=64,
         global_head_dim=global_head_dim,
         num_global_key_value_heads=1,
-        sliding_window=WINDOW,
+        sliding_window=window,
         layer_types=["sliding_attention", "sliding_attention", "full_attention", "full_attention"],
         enable_moe_block=False,
         hidden_size_per_layer_input=0,
@@ -113,6 +113,33 @@ def test_flex_sliding_wiring_matches_sdpa(lengths):
         candidate.load_state_dict(reference.state_dict())
         _assert_model_matches(reference, candidate, lengths)
     assert len(calls) == 2, "the two sliding layers must run FlexAttention on the one packed row"
+
+
+def test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only():
+    """Gemma 4's loader leaves SDPA its mem-efficient kernel alone, which computes every tile of a dense mask. A masked
+    row no longer than the window (one of exactly the window, a packed one) then runs FlexAttention, attends as the
+    SDPA model does and compiles nothing after the warm-up. On a device whose shared memory per block is under the
+    tuned forward's 147,456 bytes (sm_120), such a row keeps SDPA and compiles no kernel."""
+    window = 2 * sdpa_flex_sliding._TILE
+    patch_sdpa_for_wide_heads()
+    name = register_flex_sliding_attention()
+    torch.manual_seed(0)
+    reference = Gemma4ForCausalLM(_config("sdpa", window=window)).cuda().float()
+    candidate = Gemma4ForCausalLM(_config(name, window=window)).cuda().float()
+    candidate.load_state_dict(reference.state_dict())
+    served = torch.cuda.get_device_properties(0).shared_memory_per_block_optin >= 147456
+    for lengths in ([window], [150, 60]):
+        calls = []
+        with patch.object(sdpa_flex_sliding, "_compiled_flex", _counting(flex_attention, calls)):
+            _assert_model_matches(reference, candidate, lengths)
+        assert len(calls) == (2 if served else 0), f"{lengths}: {len(calls)} FlexAttention calls on the sliding layers"
+    if not served:
+        return
+    torch._dynamo.reset()
+    warm_flex_sliding_kernels(candidate, dtype=torch.float32)
+    with patch.object(torch._dynamo.config, "error_on_recompile", True):
+        for lengths in ([window], [150, 60]):
+            _loss_and_grads(candidate, *_packed_batch(lengths))
 
 
 def test_compiled_flex_kernel_matches_fp64_reference():
@@ -696,6 +723,11 @@ def run(ctx) -> dict:
             f"flex_sliding_wiring_matches_sdpa[{lengths}]",
             lambda: test_flex_sliding_wiring_matches_sdpa(lengths),
         )
+    record_check(
+        checks,
+        "rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only",
+        test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only,
+    )
     record_check(
         checks, "compiled_flex_kernel_matches_fp64_reference", test_compiled_flex_kernel_matches_fp64_reference
     )
