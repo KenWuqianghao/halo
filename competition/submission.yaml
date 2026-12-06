@@ -173,14 +173,15 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["competition/results/nemotron-3.5-lightning-tokenization-cpu16-rtx-pro-6000"]  # paths with logs, traces or profiles
-agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{name: "Claude Code", model: "Claude Opus 5.5"}, {name: "Claude Code", model: "Claude Fable 5.2"}, {name: "Cursor", model: "Grok 4.7"}]  # coding agents used: - {name: "Claude Code", model: "..."}
 # notes: free form: anything else the judges should know
 notes: >-
   Measured on an HF Jobs rtx-pro-6000 host (1x RTX PRO 6000 Blackwell Server Edition, Intel Xeon Platinum 8559C), with
   the kit of base_commit 2edfc96f; the row uses CPUs only, and the host holds the pin of the 16 map workers to CPUs
   0-15. Each measured launch took 24.9 s (head) and 36.8 s (base) from launch to exit, with the model and sample
-  cached. run.minutes counts launches with the model and sample cached; a run from an empty HF cache was not timed on
-  this host.
+  cached. run.minutes: from a fresh clone of 8b89623f, with an empty scratch root and HF cache, run.command took 56.0
+  s on the head, the download and the data build included, on an HF Jobs cpu-performance host (AMD EPYC 7R13, no GPU;
+  log row RP6, job 6b1562c05f905d980060a2e9).
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
