@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import subprocess
 import unicodedata
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -99,6 +100,20 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def download_source(source: Path) -> None:
+    source.mkdir(exist_ok=True)
+    for split, digest in SOURCE_SHA256.items():
+        path = source / f"{split}.parquet"
+        if path.exists() and sha256(path) == digest:
+            continue
+        url = f"https://huggingface.co/datasets/{DATA_ID}/resolve/{DATA_REVISION}/data/{split}-00000-of-00001.parquet"
+        temporary = path.with_suffix(".partial")
+        subprocess.run(["curl", "-fsSL", "--max-time", "60", "--retry", "1", url, "-o", str(temporary)], check=True)
+        if sha256(temporary) != digest:
+            raise RuntimeError(f"Source {split} differs from the pinned release.")
+        temporary.replace(path)
+
+
 def _read(source: Path, split: str) -> list[dict]:
     path = source / f"{split}.parquet"
     actual_hash = sha256(path)
@@ -151,7 +166,10 @@ def main() -> None:
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--include-test", action="store_true")
+    parser.add_argument("--download", action="store_true", help="Fetch the pinned source files into --source")
     args = parser.parse_args()
+    if args.download:
+        download_source(args.source)
     prepare(args.source, args.output, args.include_test)
 
 
