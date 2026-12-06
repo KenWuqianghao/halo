@@ -1,0 +1,3 @@
+185 hosted CI convention tests passed on 80e969b3.
+The broad suite on c1ae34b2 had 24 failures and 19 setup errors.
+The same 43 test IDs reproduced in the same image on daf7720a.

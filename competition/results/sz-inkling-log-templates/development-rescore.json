@@ -1,0 +1,96 @@
+{
+  "adapter-42": {
+    "by_project": {
+      "boto/botocore": {
+        "correct_spans": 55,
+        "exact": 41,
+        "predicted_spans": 61,
+        "regex_exact": 12,
+        "total": 48,
+        "true_spans": 60
+      },
+      "django/django": {
+        "correct_spans": 63,
+        "exact": 38,
+        "predicted_spans": 74,
+        "regex_exact": 10,
+        "total": 48,
+        "true_spans": 73
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 11,
+        "predicted_spans": 1,
+        "regex_exact": 12,
+        "total": 12,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 118,
+        "exact": 68,
+        "predicted_spans": 134,
+        "regex_exact": 10,
+        "total": 84,
+        "true_spans": 133
+      }
+    },
+    "counts": {
+      "correct_spans": 118,
+      "exact": 79,
+      "predicted_spans": 135,
+      "regex_exact": 22,
+      "total": 96,
+      "true_spans": 133
+    },
+    "span_f1": 0.8805970149253731
+  },
+  "base-42": {
+    "by_project": {
+      "boto/botocore": {
+        "correct_spans": 52,
+        "exact": 34,
+        "predicted_spans": 63,
+        "regex_exact": 12,
+        "total": 48,
+        "true_spans": 60
+      },
+      "django/django": {
+        "correct_spans": 44,
+        "exact": 21,
+        "predicted_spans": 68,
+        "regex_exact": 10,
+        "total": 48,
+        "true_spans": 73
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 6,
+        "predicted_spans": 6,
+        "regex_exact": 12,
+        "total": 12,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 96,
+        "exact": 49,
+        "predicted_spans": 125,
+        "regex_exact": 10,
+        "total": 84,
+        "true_spans": 133
+      }
+    },
+    "counts": {
+      "correct_spans": 96,
+      "exact": 55,
+      "predicted_spans": 131,
+      "regex_exact": 22,
+      "total": 96,
+      "true_spans": 133
+    },
+    "span_f1": 0.7272727272727273
+  }
+}

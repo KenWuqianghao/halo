@@ -1,0 +1,390 @@
+{
+  "adapter-42": {
+    "arc_challenge": {
+      "correct": 93,
+      "revision": "210d026faf9955653af8916fad021475a3f00453",
+      "total": 100
+    },
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 53,
+        "exact": 45,
+        "predicted_spans": 62,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 18,
+        "exact": 25,
+        "predicted_spans": 19,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 55,
+        "exact": 45,
+        "predicted_spans": 65,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 36,
+        "exact": 37,
+        "predicted_spans": 51,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 46,
+        "predicted_spans": 3,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 162,
+        "exact": 106,
+        "predicted_spans": 194,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 162,
+      "exact": 152,
+      "predicted_spans": 197,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.7902439024390244
+  },
+  "adapter-43": {
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 53,
+        "exact": 45,
+        "predicted_spans": 62,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 18,
+        "exact": 25,
+        "predicted_spans": 19,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 55,
+        "exact": 45,
+        "predicted_spans": 65,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 36,
+        "exact": 37,
+        "predicted_spans": 51,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 46,
+        "predicted_spans": 3,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 162,
+        "exact": 106,
+        "predicted_spans": 194,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 162,
+      "exact": 152,
+      "predicted_spans": 197,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.7902439024390244
+  },
+  "adapter-44": {
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 53,
+        "exact": 45,
+        "predicted_spans": 62,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 18,
+        "exact": 25,
+        "predicted_spans": 19,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 55,
+        "exact": 45,
+        "predicted_spans": 65,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 36,
+        "exact": 37,
+        "predicted_spans": 51,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 46,
+        "predicted_spans": 3,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 162,
+        "exact": 106,
+        "predicted_spans": 194,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 162,
+      "exact": 152,
+      "predicted_spans": 197,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.7902439024390244
+  },
+  "base-42": {
+    "arc_challenge": {
+      "correct": 92,
+      "revision": "210d026faf9955653af8916fad021475a3f00453",
+      "total": 100
+    },
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 32,
+        "exact": 23,
+        "predicted_spans": 65,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 14,
+        "exact": 13,
+        "predicted_spans": 30,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 42,
+        "exact": 26,
+        "predicted_spans": 84,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 29,
+        "exact": 17,
+        "predicted_spans": 69,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 15,
+        "predicted_spans": 36,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 117,
+        "exact": 64,
+        "predicted_spans": 212,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 117,
+      "exact": 79,
+      "predicted_spans": 248,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.5075921908893709
+  },
+  "base-43": {
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 32,
+        "exact": 23,
+        "predicted_spans": 65,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 14,
+        "exact": 13,
+        "predicted_spans": 30,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 42,
+        "exact": 26,
+        "predicted_spans": 84,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 29,
+        "exact": 17,
+        "predicted_spans": 69,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 15,
+        "predicted_spans": 36,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 117,
+        "exact": 64,
+        "predicted_spans": 212,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 117,
+      "exact": 79,
+      "predicted_spans": 248,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.5075921908893709
+  },
+  "base-44": {
+    "by_project": {
+      "dask/distributed": {
+        "correct_spans": 32,
+        "exact": 23,
+        "predicted_spans": 65,
+        "regex_exact": 13,
+        "total": 55,
+        "true_spans": 66
+      },
+      "fastapi/fastapi": {
+        "correct_spans": 14,
+        "exact": 13,
+        "predicted_spans": 30,
+        "regex_exact": 12,
+        "total": 26,
+        "true_spans": 18
+      },
+      "python-lsp/python-lsp-server": {
+        "correct_spans": 42,
+        "exact": 26,
+        "predicted_spans": 84,
+        "regex_exact": 8,
+        "total": 55,
+        "true_spans": 67
+      },
+      "scrapy/scrapy": {
+        "correct_spans": 29,
+        "exact": 17,
+        "predicted_spans": 69,
+        "regex_exact": 22,
+        "total": 56,
+        "true_spans": 62
+      }
+    },
+    "by_subset": {
+      "fixed": {
+        "correct_spans": 0,
+        "exact": 15,
+        "predicted_spans": 36,
+        "regex_exact": 47,
+        "total": 47,
+        "true_spans": 0
+      },
+      "variables": {
+        "correct_spans": 117,
+        "exact": 64,
+        "predicted_spans": 212,
+        "regex_exact": 8,
+        "total": 145,
+        "true_spans": 213
+      }
+    },
+    "counts": {
+      "correct_spans": 117,
+      "exact": 79,
+      "predicted_spans": 248,
+      "regex_exact": 55,
+      "total": 192,
+      "true_spans": 213
+    },
+    "span_f1": 0.5075921908893709
+  }
+}

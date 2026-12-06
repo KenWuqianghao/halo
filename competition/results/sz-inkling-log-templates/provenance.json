@@ -1,0 +1,23 @@
+{
+  "competition_base": "2edfc96f20515d17341b90bbee25ac3186076df2",
+  "team_base": "daf7720a",
+  "pilot_checkout": "80e969b3c62f11301dd724b3deb8a02bbaa23272",
+  "paired_checkout": "47fca8aabaa7c7c7c21387dd234b78d8fb427dbd",
+  "model": "thinkingmachines/Inkling-2-Mini",
+  "model_revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+  "hardware": "H200",
+  "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+  "adapter": {
+    "volume": "halo-sz-inkling-units",
+    "path": "/log-templates/log-dev-80e969b3/checkpoints/checkpoint-48",
+    "sha256": "d5d197c96d181c39d225fc155bb3fd639aed7139b60c77bf6844fe60f737e40c"
+  },
+  "modal": {
+    "development": "ap-pWpH0fMBBuRLG7DGYmZZkQ",
+    "held_out": "ap-HfvClRtpOy6dytCahgykc3",
+    "ci_conventions": "ap-7k2z2MiGgqOEdL4EZjttWM",
+    "full_conventions": "ap-ulx1gMWSFhBBcpdmZY0x2f",
+    "first_replay": "ap-THAYXDYvlkFgjigQRryMl8",
+    "clean_replay": "ap-h8Xcco3kIYsVc83kmVRLTv"
+  }
+}

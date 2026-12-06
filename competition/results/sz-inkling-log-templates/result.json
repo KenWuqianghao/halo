@@ -1,0 +1,353 @@
+{
+  "run_id": "log-test-47fca8aa",
+  "hardware": "H200",
+  "data_sha256": {
+    "train": "30453252d8515157be2b721235d2e74e44e626578ff56e2893267a71014ae7af",
+    "dev": "8c54eed6065f78800a409c3ac27ad88a34922b5720ef1f6d1974784d21a5a8f5",
+    "test": "326b17af141d1900690faccbca5f3b49dc3c5cf2a00767a6b4069aca9cfb2e24"
+  },
+  "metrics": {
+    "base-42": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 42,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 79,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 117,
+        "predicted_spans": 248
+      },
+      "span_f1": 0.5075921908893709,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 17,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 29,
+          "predicted_spans": 69
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 23,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 32,
+          "predicted_spans": 65
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 26,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 42,
+          "predicted_spans": 84
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 13,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 14,
+          "predicted_spans": 30
+        }
+      },
+      "arc_challenge": {
+        "correct": 92,
+        "total": 100,
+        "revision": "210d026faf9955653af8916fad021475a3f00453"
+      }
+    },
+    "adapter-42": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": "/mnt/inkling-units/log-templates/log-dev-80e969b3/checkpoints/checkpoint-48",
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 42,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 152,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 162,
+        "predicted_spans": 197
+      },
+      "span_f1": 0.7902439024390244,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 37,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 36,
+          "predicted_spans": 51
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 53,
+          "predicted_spans": 62
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 55,
+          "predicted_spans": 65
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 25,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 18,
+          "predicted_spans": 19
+        }
+      },
+      "arc_challenge": {
+        "correct": 93,
+        "total": 100,
+        "revision": "210d026faf9955653af8916fad021475a3f00453"
+      }
+    },
+    "base-43": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 43,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 79,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 117,
+        "predicted_spans": 248
+      },
+      "span_f1": 0.5075921908893709,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 17,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 29,
+          "predicted_spans": 69
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 23,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 32,
+          "predicted_spans": 65
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 26,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 42,
+          "predicted_spans": 84
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 13,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 14,
+          "predicted_spans": 30
+        }
+      }
+    },
+    "adapter-43": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": "/mnt/inkling-units/log-templates/log-dev-80e969b3/checkpoints/checkpoint-48",
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 43,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 152,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 162,
+        "predicted_spans": 197
+      },
+      "span_f1": 0.7902439024390244,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 37,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 36,
+          "predicted_spans": 51
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 53,
+          "predicted_spans": 62
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 55,
+          "predicted_spans": 65
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 25,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 18,
+          "predicted_spans": 19
+        }
+      }
+    },
+    "base-44": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": null,
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 44,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 79,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 117,
+        "predicted_spans": 248
+      },
+      "span_f1": 0.5075921908893709,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 17,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 29,
+          "predicted_spans": 69
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 23,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 32,
+          "predicted_spans": 65
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 26,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 42,
+          "predicted_spans": 84
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 13,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 14,
+          "predicted_spans": 30
+        }
+      }
+    },
+    "adapter-44": {
+      "model": "thinkingmachines/Inkling-2-Mini",
+      "revision": "fcd43a4241eb71e9f56f5f4d4bb125438cc613d9",
+      "adapter": "/mnt/inkling-units/log-templates/log-dev-80e969b3/checkpoints/checkpoint-48",
+      "adapter_revision": null,
+      "split": "test",
+      "data": "/tmp/inkling-log-templates/test.jsonl",
+      "data_revision": null,
+      "seed": 44,
+      "batch_size": 4,
+      "reasoning_effort": "none",
+      "counts": {
+        "total": 192,
+        "exact": 152,
+        "regex_exact": 55,
+        "true_spans": 213,
+        "correct_spans": 162,
+        "predicted_spans": 197
+      },
+      "span_f1": 0.7902439024390244,
+      "by_project": {
+        "scrapy/scrapy": {
+          "total": 56,
+          "exact": 37,
+          "regex_exact": 22,
+          "true_spans": 62,
+          "correct_spans": 36,
+          "predicted_spans": 51
+        },
+        "dask/distributed": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 13,
+          "true_spans": 66,
+          "correct_spans": 53,
+          "predicted_spans": 62
+        },
+        "python-lsp/python-lsp-server": {
+          "total": 55,
+          "exact": 45,
+          "regex_exact": 8,
+          "true_spans": 67,
+          "correct_spans": 55,
+          "predicted_spans": 65
+        },
+        "fastapi/fastapi": {
+          "total": 26,
+          "exact": 25,
+          "regex_exact": 12,
+          "true_spans": 18,
+          "correct_spans": 18,
+          "predicted_spans": 19
+        }
+      }
+    }
+  },
+  "adapter": "/mnt/inkling-units/log-templates/log-dev-80e969b3/checkpoints/checkpoint-48",
+  "adapter_sha256": "d5d197c96d181c39d225fc155bb3fd639aed7139b60c77bf6844fe60f737e40c"
+}

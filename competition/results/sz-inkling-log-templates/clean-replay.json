@@ -1,0 +1,185 @@
+{
+  "base-base": {
+    "counts": {
+      "total": 8,
+      "exact": 5,
+      "regex_exact": 2,
+      "true_spans": 16,
+      "correct_spans": 13,
+      "predicted_spans": 18
+    },
+    "mismatches_vs_pilot": [
+      0,
+      4
+    ],
+    "predictions": [
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "PR #<*> has <*> failure(s) and <*> warning(s), adding comment with details."
+      },
+      {
+        "source": "boto/botocore/botocore/utils.py",
+        "response": "S3 client configured for region <*> but the bucket <*> is not in that region and the proper region could not be automatically determined."
+      },
+      {
+        "source": "boto/botocore/botocore/credentials.py",
+        "response": "Found credentials in shared credentials file: <*>"
+      },
+      {
+        "source": "django/django/django/db/backends/utils.py",
+        "response": "<*> daisy_<*>; args=<*>; alias=<*>"
+      },
+      {
+        "source": "django/django/django/core/handlers/base.py",
+        "response": "<*>: '<*>'"
+      },
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "Trac ticket is not <*> -- skipping has_patch check."
+      },
+      {
+        "source": "boto/botocore/botocore/useragent.py",
+        "response": "User agent component `<*>` could not be truncated to `<*>` bytes with delimiter `<*>` without losing all contents. Value will be omitted from user agent string."
+      },
+      {
+        "source": "django/django/django/template/base.py",
+        "response": "Exception while resolving variable '<*>' in template '<*>'."
+      }
+    ]
+  },
+  "base-adapter": {
+    "counts": {
+      "total": 8,
+      "exact": 7,
+      "regex_exact": 2,
+      "true_spans": 16,
+      "correct_spans": 16,
+      "predicted_spans": 17
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "PR #<*> has <*> failure(s) and <*> warning(s), adding comment with details."
+      },
+      {
+        "source": "boto/botocore/botocore/utils.py",
+        "response": "S3 client configured for region <*> but the bucket <*> is not in that region and the proper region could not be automatically determined."
+      },
+      {
+        "source": "boto/botocore/botocore/credentials.py",
+        "response": "Found credentials in shared credentials file: <*>"
+      },
+      {
+        "source": "django/django/django/db/backends/utils.py",
+        "response": "(<*>) <*>; args=<*>; alias=<*>"
+      },
+      {
+        "source": "django/django/django/core/handlers/base.py",
+        "response": "MiddlewareNotUsed: <*>"
+      },
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "Trac ticket is not <*> -- skipping has_patch check."
+      },
+      {
+        "source": "boto/botocore/botocore/useragent.py",
+        "response": "User agent component `<*>` could not be truncated to `<*>` bytes with delimiter `<*>` without losing all contents. Value will be omitted from user agent string."
+      },
+      {
+        "source": "django/django/django/template/base.py",
+        "response": "Exception while resolving variable '<*>' in template '<*>'."
+      }
+    ]
+  },
+  "candidate-base": {
+    "counts": {
+      "total": 8,
+      "exact": 4,
+      "regex_exact": 2,
+      "true_spans": 16,
+      "correct_spans": 11,
+      "predicted_spans": 16
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "PR #<*> has marsh_<*> failure(s) and gale birch warning(s), adding comment with details."
+      },
+      {
+        "source": "boto/botocore/botocore/utils.py",
+        "response": "S3 client configured for region <*> but the bucket <*> is not in that region and the proper region could not be automatically determined."
+      },
+      {
+        "source": "boto/botocore/botocore/credentials.py",
+        "response": "Found credentials in shared credentials file: <*>"
+      },
+      {
+        "source": "django/django/django/db/backends/utils.py",
+        "response": "<*> daisy_<*>; args=<*>; alias=<*>"
+      },
+      {
+        "source": "django/django/django/core/handlers/base.py",
+        "response": "MiddlewareNotUsed: '<*>'"
+      },
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "Trac ticket is not <*> -- skipping has_patch check."
+      },
+      {
+        "source": "boto/botocore/botocore/useragent.py",
+        "response": "User agent component `<*>` could not be truncated to `<*>` bytes with delimiter `<*>` without losing all contents. Value will be omitted from user agent string."
+      },
+      {
+        "source": "django/django/django/template/base.py",
+        "response": "Exception while resolving variable '<*>' in template '<*>'."
+      }
+    ]
+  },
+  "candidate-adapter": {
+    "counts": {
+      "total": 8,
+      "exact": 7,
+      "regex_exact": 2,
+      "true_spans": 16,
+      "correct_spans": 16,
+      "predicted_spans": 17
+    },
+    "mismatches_vs_pilot": [],
+    "predictions": [
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "PR #<*> has <*> failure(s) and <*> warning(s), adding comment with details."
+      },
+      {
+        "source": "boto/botocore/botocore/utils.py",
+        "response": "S3 client configured for region <*> but the bucket <*> is not in that region and the proper region could not be automatically determined."
+      },
+      {
+        "source": "boto/botocore/botocore/credentials.py",
+        "response": "Found credentials in shared credentials file: <*>"
+      },
+      {
+        "source": "django/django/django/db/backends/utils.py",
+        "response": "(<*>) <*>; args=<*>; alias=<*>"
+      },
+      {
+        "source": "django/django/django/core/handlers/base.py",
+        "response": "MiddlewareNotUsed: <*>"
+      },
+      {
+        "source": "django/django/scripts/pr_quality/check_pr.py",
+        "response": "Trac ticket is not <*> -- skipping has_patch check."
+      },
+      {
+        "source": "boto/botocore/botocore/useragent.py",
+        "response": "User agent component `<*>` could not be truncated to `<*>` bytes with delimiter `<*>` without losing all contents. Value will be omitted from user agent string."
+      },
+      {
+        "source": "django/django/django/template/base.py",
+        "response": "Exception while resolving variable '<*>' in template '<*>'."
+      }
+    ]
+  }
+}
