@@ -6,7 +6,9 @@ counts name one file."""
 
 import functools
 import json
+import multiprocessing
 import os
+import sys
 
 import pytest
 from accelerate import PartialState
@@ -16,6 +18,53 @@ import halo.data.pipeline.coordinated_map as coordination
 from halo.data.pipeline.coordinated_map import coordinated_filter, coordinated_map
 from halo.data.pipeline.map_cache_key import CACHE_KEY_ATTR, map_cache_file_name
 from tests.common.gloo import run_gloo_ranks
+
+
+def _token_flag() -> tuple[str | None, str | None]:
+    return os.environ.get("TOKENIZERS_PARALLELISM"), os.environ.get("RAYON_NUM_THREADS")
+
+
+def _child_token_flag(call, queue) -> None:
+    queue.put(call())
+
+
+def _flags_in_a_forked_worker(call) -> tuple[str | None, str | None]:
+    context = multiprocessing.get_context("fork")
+    queue = context.Queue()
+    worker = context.Process(target=_child_token_flag, args=(call, queue))
+    worker.start()
+    worker.join(30)
+    assert worker.exitcode == 0
+    return queue.get(timeout=5)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the map workers are forked")
+def test_map_worker_call_enables_tokenizer_threads_only_in_a_child(monkeypatch):
+    """The parent map process stays serial. A forked worker turns tokenizer threads on, in a pool of the worker's
+    thread share, before the map function."""
+    monkeypatch.setenv("TOKENIZERS_PARALLELISM", "false")
+    monkeypatch.delenv("RAYON_NUM_THREADS", raising=False)
+    call = coordination._MapWorkerCall(_token_flag, rayon_threads=3)
+
+    assert call() == ("false", None)
+    assert _flags_in_a_forked_worker(call) == ("true", "3")
+    assert os.environ["TOKENIZERS_PARALLELISM"] == "false"
+    assert "RAYON_NUM_THREADS" not in os.environ
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the map workers are forked")
+def test_map_worker_call_keeps_an_exported_rayon_thread_count(monkeypatch):
+    monkeypatch.setenv("RAYON_NUM_THREADS", "5")
+
+    assert _flags_in_a_forked_worker(coordination._MapWorkerCall(_token_flag, rayon_threads=3))[1] == "5"
+
+
+@pytest.mark.parametrize(("cpus", "workers", "threads"), [(16, 16, 2), (16, 12, 3), (64, 2, 64), (4, 16, 1)])
+def test_map_workers_share_two_rayon_threads_per_cpu(monkeypatch, cpus, workers, threads):
+    monkeypatch.setattr(coordination, "available_cpu_count", lambda: cpus)
+
+    assert coordination._rayon_threads_per_worker(workers) == threads
+
 
 _ROWS = Dataset.from_dict({"x": list(range(32))})
 
