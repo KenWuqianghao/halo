@@ -32,3 +32,11 @@ python scripts/training/sft.py competition/calendar_recurrence/train.yaml
 ```
 
 Run the same evaluation command with `--adapter` set to the saved LoRA checkpoint and a new output path. To score the test set after selecting a checkpoint, use the same settings and supply the test file and `--split test` on both runs. The full test set stays outside the trainer input.
+
+## Run the development check on Modal
+
+This runs the same 48 development cases on an H100 with a ten-minute timeout and writes the results to a local file.
+
+```bash
+uvx --from modal modal run competition/calendar_recurrence/modal_baseline.py --output /tmp/gemma-calendar/base-dev.json
+```
