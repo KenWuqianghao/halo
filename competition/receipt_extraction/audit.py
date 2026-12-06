@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 from PIL import Image, ImageOps
 from pyarrow import parquet
-from transformers import AutoProcessor
+from transformers import AutoConfig, AutoProcessor, GenerationConfig
 
 from halo.data.collators.vlm import VLMDataCollator
 from halo.data.vlm_render import render_vlm_text
@@ -28,13 +28,19 @@ def main() -> None:
     parser.add_argument("--parquet", type=Path, required=True)
     args = parser.parse_args()
     recipe = yaml.safe_load(RECIPE.read_text(encoding="utf-8"))
-    processor = AutoProcessor.from_pretrained(recipe["model_name_or_path"], revision=recipe["model_revision"])
+    model = recipe["model_name_or_path"]
+    revision = recipe["model_revision"]
+    processor = AutoProcessor.from_pretrained(model, revision=revision)
+    config = AutoConfig.from_pretrained(model, revision=revision)
+    generation = GenerationConfig.from_pretrained(model, revision=revision)
     collator = VLMDataCollator(
         processor,
         processor.tokenizer,
         recipe["max_length"],
         train_on_completions_only=True,
         response_prompt_template=recipe["assistant_message_template"],
+        model_config=config,
+        generation_config=generation,
     )
     source = parquet.ParquetFile(args.parquet)
     longest = 0
