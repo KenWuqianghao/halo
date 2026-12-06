@@ -399,9 +399,10 @@ def _render(split: Split, site: Site, dates: list[date], values: list[float | No
         return output.getvalue()
 
 
-def _row(
+def build_chart_row(
     split: Split, site: Site, row_id: str, dates: list[date], values: list[float | None], task: str, case
 ) -> dict:
+    """Render one chart and attach its question, answer and source provenance."""
     visible, threshold, query_date, answer = case
     prompt = PROMPTS[split.prompt_family][task].format(query_date=query_date)
     answer_example, dates_description = EVIDENCE[task]
@@ -469,7 +470,7 @@ def build_dataset(
             case = _visible_case(task, kind, dates, values, generator)
             if case is None:
                 continue
-            rows.append(_row(split, site, row_id, dates, values, task, case))
+            rows.append(build_chart_row(split, site, row_id, dates, values, task, case))
             remaining[task, kind] -= 1
             if not remaining[task, kind]:
                 del remaining[task, kind]

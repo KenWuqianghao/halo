@@ -150,6 +150,20 @@ def prepare_split(split: str, version: str, limit: int) -> dict[str, str | int]:
 
 
 @app.function(image=image, cpu=4, memory=8192, timeout=CPU_TIMEOUT, volumes={str(SCRATCH): volume})
+def prepare_controls(version: str) -> None:
+    _preflight(gpu=False)
+    root = SCRATCH / "streamflow" / "data" / _tag(version)
+    target = root / "test_threshold_pairs.parquet"
+    if target.exists():
+        raise FileExistsError(target)
+    command = ["python", "-m", f"{PROJECT}.controls", "--data", str(root / "test.parquet"), "--output", str(target)]
+    try:
+        _run(command, root / "test_threshold_pairs.log")
+    finally:
+        volume.commit()
+
+
+@app.function(image=image, cpu=4, memory=8192, timeout=CPU_TIMEOUT, volumes={str(SCRATCH): volume})
 def check_project(job: str, target: str = "all") -> None:
     if target not in ("dataset", "evaluate", "all"):
         raise ValueError(f"Unknown check target: {target}")
@@ -218,8 +232,8 @@ def evaluate_model(
     offset: int = 0,
 ) -> str:
     _preflight(gpu=True)
-    if split not in ("dev", "test"):
-        raise ValueError("Use dev or test for evaluation")
+    if split not in ("dev", "test", "test_threshold_pairs"):
+        raise ValueError("Use dev, test or test_threshold_pairs for evaluation")
     root = SCRATCH / "streamflow" / "eval" / _tag(job)
     source = SCRATCH / "streamflow" / "data" / _tag(version) / f"{split}.parquet"
     if not source.is_file():
@@ -234,7 +248,7 @@ def evaluate_model(
         "--data",
         str(source),
         "--split",
-        split,
+        "dev" if split == "dev" else "test",
         "--output",
         str(output),
         "--temperature",
