@@ -15,35 +15,27 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, pickled the tokenizer into every map task, gave each worker the same number of rows of unequal length, and then filtered rejected rows one Python dict at a time. Now:
+Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads through one pyarrow read into a memory-mapped Arrow IPC file while the tokenizer loads (`halo/data/sources/loading.py`). Each forked map worker also turns on the Rust tokenizer's own threads, with its share of two threads per usable CPU, while the parent stays serial, so no thread pool crosses a fork (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
-- Text mode tokenizes each batch as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`).
-- On the stock `TokenizersBackend` path, a batch is one `encode_batch_fast` call on the Rust backend. A tokenizer that overrides `_encode_plus` keeps the per-document call.
-- Where an exhaustive check of the vocabulary proves that the ids cannot change (`can_ignore_bpe_merges`), that call runs with the BPE model's `ignore_merges` on.
-- Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
-- The map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass runs (`coordinated_balanced_arrow_map`).
-- The rejected-row filter of the other modes reads Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
-- A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
-- The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
-- Maps inside `scratch_dataset_maps` skip the cache fingerprint.
-- Where the backend normalizer is NFC and a text is already in NFC, or the normalizer is a one-character `Replace` that no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (`find_python_normalizer` in `halo/data/pipeline/text_rows.py`).
-- Each forked map worker encodes with the Rust tokenizer's batch threads on, in a Rayon pool of ceil(2 x usable CPUs / workers) threads. The parent stays serial (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`).
+Mistral Small 4's tokenizer has no normalizer and its `tokenizer.json` already sets `ignore_merges`, so neither tokenizer-specific step of the code engages on this row: the Python normalizer (`find_python_normalizer`) and the proven `ignore_merges` switch (`can_ignore_bpe_merges`).
 
-The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
+The token ids do not change. `encode_batch_fast` runs the same Rust model as the per-document call, and a tokenizer that overrides `_encode_plus` keeps the per-document call. The kit checks the output: its `batch_digests` check hashes the `input_ids` of every output row in order, with each row's length, on both commits. It passed on every repeat.
 
 ## Result
 
-4,747,747.0 text-tokens/s without the change and 9,498,680.3 text-tokens/s with it, a gain of 100.07%. The conditions:
+4,747,747.0 text-tokens/s without the change and 9,498,680.3 text-tokens/s with it, a gain of 100.07% (2.0007x). The conditions:
 
-- reference row `mistral-small-4-tokenization-cpu16`, with the tokenizer of mistralai/Mistral-Small-4-119B-2603, and the kit of `base_commit` `2edfc96f`
-- CPU only: 16 map workers on CPUs 0-15, on an HF Jobs host with one RTX PRO 6000 (Intel Xeon Platinum 8559C)
+- reference row `mistral-small-4-tokenization-cpu16`, the tokenizer of mistralai/Mistral-Small-4-119B-2603, the kit of `base_commit` `2edfc96f`
+- CPU only: 16 map workers pinned to CPUs 0-15, on an HF Jobs `rtx-pro-6000` host with one RTX PRO 6000 Blackwell Server Edition and an Intel Xeon Platinum 8559C
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 - every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
-Measured points:
+| Point | Base (text-tokens/s) | Head (text-tokens/s) | Speedup |
+|---|---|---|---|
+| whole sample | 4,747,747.0 | 9,498,680.3 | 2.0007 |
 
-- whole sample: 4,747,747.0 -> 9,498,680.3 text-tokens/s
+`competition/results/mistral-small-4-tokenization-cpu16-rtx-pro-6000/host.txt` holds the job's first log lines: the HF Jobs flavor and job ID, `nvidia-smi -L` naming the RTX PRO 6000, the CPU model, and a check run before the kit that processes pinned to CPUs 0-15 got no more CPU time than 16 CPUs give. In the kit's own clock, the head's process tree used 0.72 CPU seconds per pinned CPU and second, and the base's 0.72, so neither side used more CPU time than its 16 CPUs give.
 
 ## How to reproduce
 
@@ -51,15 +43,15 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure mistral-small-4-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on an RTX PRO 6000 node. Each measured launch took 26.4 s (head) and 37.7 s (base) from launch to exit, with the model and sample cached.
+The row runs on CPUs only. On the host above, one measured launch took 26.4 s on our commit and 37.7 s on the base, with the model and sample cached. `run.minutes` comes from those launches; a run from an empty HF cache was not timed on this host.
 
 ## What it builds on
 
-Nothing. The code is new work on top of Halo's `competition` branch at `base_commit`.
+Nothing. All of the change is our own work on Halo's `competition` branch at `base_commit`, so `builds_on` is empty.
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode keeps its per-row path. The `ignore_merges` step applies only where the vocabulary check proves it. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and filter gains. Measured on the tokenizer of mistralai/Mistral-Small-4-119B-2603 only.
+Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. The thread share was tuned at 16 workers on 16 CPUs; other worker counts were not measured. We measured one tokenizer, that of mistralai/Mistral-Small-4-119B-2603, on the kit's FineWeb-Edu sample, on one host type.
 
 ## Acknowledgment
 
