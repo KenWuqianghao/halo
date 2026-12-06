@@ -166,7 +166,7 @@ def pilot(run_id: str) -> dict:
     return _compare(root, checkpoints, "validation", (42,), data)
 
 
-@app.function(image=image, gpu="H100", cpu=4, memory=32768, volumes={str(STORAGE): volume}, timeout=2400)
+@app.function(image=image, gpu="H100", cpu=4, memory=32768, volumes={str(STORAGE): volume}, timeout=3600)
 def paired(run_id: str, train_from: str) -> dict:
     """Score one frozen base and adapter pair for each held-out seed."""
     _verify_gpu()
