@@ -16,7 +16,6 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 from PIL import Image, ImageDraw, ImageFont
-from resvg_py import svg_to_bytes
 
 from competition.muse_chess.boards import PROMPT
 
@@ -121,6 +120,15 @@ def _verify_notices(notices: dict[str, bytes]) -> None:
 
 
 def _load_assets() -> tuple[dict, dict, dict]:
+    try:
+        from resvg_py import svg_to_bytes  # noqa: PLC0415
+    except ModuleNotFoundError as exc:
+        if exc.name != "resvg_py":
+            raise
+        raise ModuleNotFoundError(
+            "Rendering chess sprites requires resvg-py. Install it to run prepare.", name=exc.name
+        ) from exc
+
     assets = {
         (theme, piece): f"public/piece/{theme}/{'w' if piece.isupper() else 'b'}{piece.upper()}.svg"
         for theme in CREDITS
