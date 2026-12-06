@@ -1,12 +1,10 @@
-# Qwen3 0.6B multi-label emotion tagging
+# GoEmotions tagging with Qwen3 0.6B
 
-- Track: `ft-hf`
-- Model: `Qwen/Qwen3-0.6B`
-- Team lead: @KenWuqianghao
+Macro-F1 on the 5,427 official GoEmotions test comments rose from 0.110711 to 0.379323 over three paired H100 passes. Micro-F1 rose from 0.166598 to 0.546652. Mean exact label sets rose from 24 to 2,678. On ARC-Challenge the strict bare-label score rose from 0/100 to 39/100. Forced-choice accuracy on a separate sample fell from 53/100 to 50/100. [Held-out job](https://modal.com/apps/jiayou-zhong/main/ap-n7oaxJahQxytos1YWE7GYj)
 
-The candidate compares the base model and a Halo LoRA adapter on the official GoEmotions
-simplified test set. It measures multi-label macro-F1 and retains per-label support and scores.
-[Dataset](https://huggingface.co/datasets/google-research-datasets/go_emotions)
+The `ft-hf` candidate uses `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`. Halo trained a rank-16 attention adapter on 4,096 comments after cross-split overlap checks. The same evaluator scores all 28 labels in both arms. Inference was greedy, and the three passes share one training seed and one test set. [Pinned dataset](https://huggingface.co/datasets/google-research-datasets/go_emotions/tree/add492243ff905527e67aeb8b80c082af02207c3)
+
+The [reproduction guide](goemotions/README.md) describes the pinned data, training and comparison. The [evidence table](results/sz-qwen-goemotions/tables.md) records every pass and all per-label results. The intended public branch is `submit/ft-hf-goemotions`. Public artifacts are pending.
 
 ## Acknowledgment
 

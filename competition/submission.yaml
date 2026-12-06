@@ -28,13 +28,14 @@ track: "ft-hf"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks:
+  - "modal"
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "GoEmotions tagging with Qwen3 0.6B"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "Halo LoRA improves multi-label emotion tagging on the official GoEmotions test split."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -54,11 +55,11 @@ base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "bash -ec 'root=$(mktemp -d /tmp/goemotions-run.XXXXXX); python -m competition.goemotions.cases --output-dir \"$root/cases\"; python -m competition.goemotions.evaluate --data \"$root/cases/test.jsonl\" --split test --batch-size 64 --seed \"${EVAL_SEED:-42}\" --output \"${EVAL_OUTPUT:-$root/score.json}\"${GOEMOTIONS_ADAPTER:+ --adapter \"$GOEMOTIONS_ADAPTER\"}'"  # ONE command that reproduces your result
+  config: "competition/goemotions/train.yaml"  # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  hardware: "H100"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 3  # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +69,59 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "GoEmotions test macro-F1 across 28 labels"  # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "F1 from 0 to 1"
+  baseline: 0.11071142054807184  # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.37932281086154623  # the same WITH it
+  repeats: 3  # how many times you measured each side. At least 3.
+  seed: 42
+  conditions: "One H100, BF16, greedy decoding, batch size 64, same 5427 official test comments at seeds 42, 43 and 44. Halo LoRA trained with seed 42 on 4096 overlap-filtered examples for 256 steps."  # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points:  # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {"label": "GoEmotions test micro-F1, three-pass mean", "baseline": 0.1665982391314265, "value": 0.5466520307354555}
+    - {"label": "GoEmotions test exact label sets out of 5427, three-pass mean", "baseline": 24, "value": 2678}
+    - {"label": "GoEmotions test valid JSON out of 5427, three-pass mean", "baseline": 4634, "value": 5427}
+    - {"label": "GoEmotions dev macro-F1, seed 42", "baseline": 0.13819695707033544, "value": 0.3458512306882787}
+    - {"label": "GoEmotions dev micro-F1, seed 42", "baseline": 0.16746259153135945, "value": 0.5268882175226586}
+    - {"label": "GoEmotions dev exact label sets out of 768, seed 42", "baseline": 5, "value": 374}
+    - {"label": "GoEmotions dev valid JSON out of 768, seed 42", "baseline": 666, "value": 768}
+    - {"label": "ARC-Challenge strict bare-label correct out of 100, seed 42", "baseline": 0, "value": 39}
+    - {"label": "ARC-Challenge valid bare labels out of 100", "baseline": 0, "value": 81}
+    - {"label": "ARC-Challenge forced-choice correct out of 100 on disjoint sample", "baseline": 53, "value": 50}
+    - {"label": "GoEmotions test subset with valid base JSON macro_f1", "baseline": 0.12067672779905159, "value": 0.3811974147544732}
+    - {"label": "GoEmotions test subset with valid base JSON micro_f1", "baseline": 0.174311488711756, "value": 0.5535767585314894}
+    - {"label": "GoEmotions test subset with valid base JSON exact_sets", "baseline": 24, "value": 2329}
+    - {"label": "GoEmotions test F1 for admiration, three-pass mean", "baseline": 0.31183294663573086, "value": 0.6141732283464567}
+    - {"label": "GoEmotions test F1 for amusement, three-pass mean", "baseline": 0.20525783619817997, "value": 0.7527272727272727}
+    - {"label": "GoEmotions test F1 for anger, three-pass mean", "baseline": 0.13274336283185842, "value": 0.35988200589970504}
+    - {"label": "GoEmotions test F1 for annoyance, three-pass mean", "baseline": 0.0, "value": 0.2606924643584521}
+    - {"label": "GoEmotions test F1 for approval, three-pass mean", "baseline": 0.2028301886792453, "value": 0.32335329341317365}
+    - {"label": "GoEmotions test F1 for caring, three-pass mean", "baseline": 0.013071895424836602, "value": 0.13071895424836602}
+    - {"label": "GoEmotions test F1 for confusion, three-pass mean", "baseline": 0.17989417989417988, "value": 0.3412698412698413}
+    - {"label": "GoEmotions test F1 for curiosity, three-pass mean", "baseline": 0.06060606060606061, "value": 0.4308300395256917}
+    - {"label": "GoEmotions test F1 for desire, three-pass mean", "baseline": 0.0, "value": 0.23529411764705882}
+    - {"label": "GoEmotions test F1 for disappointment, three-pass mean", "baseline": 0.07259001161440186, "value": 0.16143497757847533}
+    - {"label": "GoEmotions test F1 for disapproval, three-pass mean", "baseline": 0.1855840927920464, "value": 0.25692695214105793}
+    - {"label": "GoEmotions test F1 for disgust, three-pass mean", "baseline": 0.029850746268656716, "value": 0.3425414364640884}
+    - {"label": "GoEmotions test F1 for embarrassment, three-pass mean", "baseline": 0.08888888888888889, "value": 0.22727272727272727}
+    - {"label": "GoEmotions test F1 for excitement, three-pass mean", "baseline": 0.05436105476673428, "value": 0.41025641025641024}
+    - {"label": "GoEmotions test F1 for fear, three-pass mean", "baseline": 0.09815950920245399, "value": 0.5084745762711864}
+    - {"label": "GoEmotions test F1 for gratitude, three-pass mean", "baseline": 0.20905923344947736, "value": 0.886002886002886}
+    - {"label": "GoEmotions test F1 for grief, three-pass mean", "baseline": 0.0, "value": 0.0}
+    - {"label": "GoEmotions test F1 for joy, three-pass mean", "baseline": 0.06140350877192982, "value": 0.5}
+    - {"label": "GoEmotions test F1 for love, three-pass mean", "baseline": 0.23529411764705882, "value": 0.7461368653421634}
+    - {"label": "GoEmotions test F1 for nervousness, three-pass mean", "baseline": 0.022068965517241378, "value": 0.2}
+    - {"label": "GoEmotions test F1 for optimism, three-pass mean", "baseline": 0.13333333333333333, "value": 0.45925925925925926}
+    - {"label": "GoEmotions test F1 for pride, three-pass mean", "baseline": 0.10526315789473684, "value": 0.3157894736842105}
+    - {"label": "GoEmotions test F1 for realization, three-pass mean", "baseline": 0.027210884353741496, "value": 0.08974358974358974}
+    - {"label": "GoEmotions test F1 for relief, three-pass mean", "baseline": 0.0, "value": 0.0}
+    - {"label": "GoEmotions test F1 for remorse, three-pass mean", "baseline": 0.0, "value": 0.6071428571428571}
+    - {"label": "GoEmotions test F1 for sadness, three-pass mean", "baseline": 0.2639593908629442, "value": 0.4609375}
+    - {"label": "GoEmotions test F1 for surprise, three-pass mean", "baseline": 0.08087431693989071, "value": 0.34408602150537637}
+    - {"label": "GoEmotions test F1 for neutral, three-pass mean", "baseline": 0.325782092772384, "value": 0.6560919540229885}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -104,13 +146,13 @@ optimization:
 finetune:
   checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
+  recipe: "competition/goemotions/train.yaml"  # path of the Halo config you trained with
+  command: "python scripts/training/sft.py competition/goemotions/train.yaml --seed=42 --output_dir=/tmp/goemotions/checkpoints"  # the training command you ran. Its seed goes in result.seed.
   dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
+  dataset_code: "competition/goemotions/cases.py"  # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "python -m competition.goemotions.evaluate --data /tmp/goemotions/test.jsonl --split test --batch-size 64 --seed \"${EVAL_SEED:-42}\" --output \"${EVAL_OUTPUT:-/tmp/goemotions-score.json}\"${GOEMOTIONS_ADAPTER:+ --adapter \"$GOEMOTIONS_ADAPTER\"}"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "https://huggingface.co/datasets/google-research-datasets/go_emotions/tree/add492243ff905527e67aeb8b80c082af02207c3"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -120,8 +162,8 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "Modal ran one H100 development training and eval job, one H100 three-pass held-out job, H100 clean-tree replay and ARC diagnostic jobs, and the Halo image CPU checks. A Modal Volume stores the frozen adapter and paired scoring receipts across jobs."  # which partner platforms you used, and for what
+  url: "https://modal.com/apps/jiayou-zhong/main/ap-n7oaxJahQxytos1YWE7GYj"  # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -155,10 +197,36 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+artifacts:  # paths with logs, traces or profiles
+  - "competition/results/sz-qwen-goemotions/arc.json.gz"
+  - "competition/results/sz-qwen-goemotions/arc.log.gz"
+  - "competition/results/sz-qwen-goemotions/arc_score.py"
+  - "competition/results/sz-qwen-goemotions/base-checks.log.gz"
+  - "competition/results/sz-qwen-goemotions/checks.log.gz"
+  - "competition/results/sz-qwen-goemotions/development-adapter-42.json.gz"
+  - "competition/results/sz-qwen-goemotions/development-base-42.json.gz"
+  - "competition/results/sz-qwen-goemotions/full-replay.json.gz"
+  - "competition/results/sz-qwen-goemotions/full-replay.log.gz"
+  - "competition/results/sz-qwen-goemotions/pilot-rescore.json.gz"
+  - "competition/results/sz-qwen-goemotions/pilot.json"
+  - "competition/results/sz-qwen-goemotions/pilot.log.gz"
+  - "competition/results/sz-qwen-goemotions/replay.json.gz"
+  - "competition/results/sz-qwen-goemotions/replay.log.gz"
+  - "competition/results/sz-qwen-goemotions/tables.md"
+  - "competition/results/sz-qwen-goemotions/test-adapter-42.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-adapter-43.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-adapter-44.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-base-42.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-base-43.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-base-44.json.gz"
+  - "competition/results/sz-qwen-goemotions/test-rescore.json.gz"
+  - "competition/results/sz-qwen-goemotions/test.json"
+  - "competition/results/sz-qwen-goemotions/test.log.gz"
+  - "competition/results/sz-qwen-goemotions/valid-base-subset.json.gz"
+agents:  # coding agents used: - {name: "Claude Code", model: "..."}
+  - {"name": "Codex", "model": "GPT-6"}
+notes: "The development and test receipts pin Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca and the frozen adapter digest. Set GOEMOTIONS_ADAPTER for the trained arm. Omit it for the base. The competition evaluator was supplied to both clean trees for the development and full-test replays."  # free form: anything else the judges should know
+limitations: "One training seed. Three greedy evaluation passes reuse the same official test data. The ARC forced-choice diagnostic dropped from 53 to 50 correct out of 100. Performance outside GoEmotions is otherwise unmeasured. Foundation-model exposure to the public corpus is unknown. Public adapter, training dataset, writeup and X post are pending."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

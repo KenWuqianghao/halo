@@ -1,0 +1,891 @@
+{
+  "run_id": "emotions-dev-6c2f47b0",
+  "hardware": "H100",
+  "revision": "6c2f47b04fc13b2a4f4142cf0d774ded97c6b860",
+  "split": "dev",
+  "data": {
+    "source": "google-research-datasets/go_emotions",
+    "source_config": "simplified",
+    "source_revision": "add492243ff905527e67aeb8b80c082af02207c3",
+    "source_license": "Apache-2.0",
+    "sample_seed": 42,
+    "train_label_floor": 20,
+    "dev_label_floor": 1,
+    "near_min_tokens": 8,
+    "near_ratio": 0.9,
+    "splits": {
+      "train": {
+        "official_rows": 43410,
+        "rows": 4096,
+        "removed_exact": 394,
+        "removed_near": 4,
+        "label_counts": {
+          "admiration": 371,
+          "amusement": 220,
+          "anger": 151,
+          "annoyance": 225,
+          "approval": 282,
+          "caring": 101,
+          "confusion": 124,
+          "curiosity": 192,
+          "desire": 50,
+          "disappointment": 134,
+          "disapproval": 207,
+          "disgust": 81,
+          "embarrassment": 26,
+          "excitement": 88,
+          "fear": 66,
+          "gratitude": 236,
+          "grief": 20,
+          "joy": 147,
+          "love": 180,
+          "nervousness": 20,
+          "neutral": 1348,
+          "optimism": 139,
+          "pride": 20,
+          "realization": 109,
+          "relief": 20,
+          "remorse": 47,
+          "sadness": 137,
+          "surprise": 96
+        }
+      },
+      "dev": {
+        "official_rows": 5426,
+        "rows": 768,
+        "removed_exact": 33,
+        "removed_near": 0,
+        "label_counts": {
+          "admiration": 64,
+          "amusement": 37,
+          "anger": 24,
+          "annoyance": 47,
+          "approval": 63,
+          "caring": 22,
+          "confusion": 20,
+          "curiosity": 28,
+          "desire": 9,
+          "disappointment": 18,
+          "disapproval": 41,
+          "disgust": 8,
+          "embarrassment": 7,
+          "excitement": 11,
+          "fear": 9,
+          "gratitude": 49,
+          "grief": 1,
+          "joy": 24,
+          "love": 37,
+          "nervousness": 2,
+          "neutral": 241,
+          "optimism": 33,
+          "pride": 1,
+          "realization": 21,
+          "relief": 3,
+          "remorse": 9,
+          "sadness": 26,
+          "surprise": 23
+        }
+      },
+      "test": {
+        "official_rows": 5427,
+        "rows": 5427,
+        "removed_exact": 0,
+        "removed_near": 0,
+        "label_counts": {
+          "admiration": 504,
+          "amusement": 264,
+          "anger": 198,
+          "annoyance": 320,
+          "approval": 351,
+          "caring": 135,
+          "confusion": 153,
+          "curiosity": 284,
+          "desire": 83,
+          "disappointment": 151,
+          "disapproval": 267,
+          "disgust": 123,
+          "embarrassment": 37,
+          "excitement": 103,
+          "fear": 78,
+          "gratitude": 352,
+          "grief": 6,
+          "joy": 161,
+          "love": 238,
+          "nervousness": 23,
+          "neutral": 1787,
+          "optimism": 186,
+          "pride": 16,
+          "realization": 145,
+          "relief": 11,
+          "remorse": 56,
+          "sadness": 156,
+          "surprise": 141
+        }
+      }
+    },
+    "sha256": {
+      "train.jsonl": "b37b195d51f87369c9d7d4499544783fce875cb92e58653cc32cb1aec61d98ec",
+      "dev.jsonl": "843c75a8f50d587ddf27239140bfe105164867064bbd675f70303ab0271d91a8",
+      "test.jsonl": "a572a119643353cd3a3db1a0496c7eab5a3276cd41652a46b91182d7c3ae2dab"
+    },
+    "source_sha256": {
+      "train-00000-of-00001.parquet": "b7d74279616ae7c9b8374ab62ea9f9d6504d36a577bb17f745d720dc2b0d4e76",
+      "validation-00000-of-00001.parquet": "d46ad5633c4fa41829d22d549743a7bf858d94129536a02af7280c281db5e63a",
+      "test-00000-of-00001.parquet": "fd0953e535ba2569edc6a1daaa1133f8e4b9071691d540c9bab812fda132bc26"
+    }
+  },
+  "metrics": {
+    "base-42": {
+      "total": 768,
+      "macro_f1": 0.13819695707033544,
+      "micro_f1": 0.16746259153135945,
+      "exact_sets": 5,
+      "exact_set_accuracy": 0.006510416666666667,
+      "valid_json": 666,
+      "json_validity": 0.8671875,
+      "per_label": {
+        "admiration": {
+          "tp": 44,
+          "fp": 203,
+          "fn": 20,
+          "f1": 0.2829581993569132
+        },
+        "amusement": {
+          "tp": 33,
+          "fp": 227,
+          "fn": 4,
+          "f1": 0.2222222222222222
+        },
+        "anger": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 22,
+          "f1": 0.15384615384615385
+        },
+        "annoyance": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 47,
+          "f1": 0.0
+        },
+        "approval": {
+          "tp": 17,
+          "fp": 65,
+          "fn": 46,
+          "f1": 0.23448275862068965
+        },
+        "caring": {
+          "tp": 0,
+          "fp": 4,
+          "fn": 22,
+          "f1": 0.0
+        },
+        "confusion": {
+          "tp": 4,
+          "fp": 3,
+          "fn": 16,
+          "f1": 0.2962962962962963
+        },
+        "curiosity": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 28,
+          "f1": 0.0
+        },
+        "desire": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 9,
+          "f1": 0.0
+        },
+        "disappointment": {
+          "tp": 17,
+          "fp": 437,
+          "fn": 1,
+          "f1": 0.07203389830508475
+        },
+        "disapproval": {
+          "tp": 17,
+          "fp": 92,
+          "fn": 24,
+          "f1": 0.22666666666666666
+        },
+        "disgust": {
+          "tp": 0,
+          "fp": 1,
+          "fn": 8,
+          "f1": 0.0
+        },
+        "embarrassment": {
+          "tp": 1,
+          "fp": 0,
+          "fn": 6,
+          "f1": 0.25
+        },
+        "excitement": {
+          "tp": 10,
+          "fp": 344,
+          "fn": 1,
+          "f1": 0.0547945205479452
+        },
+        "fear": {
+          "tp": 3,
+          "fp": 10,
+          "fn": 6,
+          "f1": 0.2727272727272727
+        },
+        "gratitude": {
+          "tp": 34,
+          "fp": 248,
+          "fn": 15,
+          "f1": 0.2054380664652568
+        },
+        "grief": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "f1": 0.0
+        },
+        "joy": {
+          "tp": 0,
+          "fp": 8,
+          "fn": 24,
+          "f1": 0.0
+        },
+        "love": {
+          "tp": 6,
+          "fp": 3,
+          "fn": 31,
+          "f1": 0.2608695652173913
+        },
+        "nervousness": {
+          "tp": 1,
+          "fp": 107,
+          "fn": 1,
+          "f1": 0.01818181818181818
+        },
+        "optimism": {
+          "tp": 6,
+          "fp": 44,
+          "fn": 27,
+          "f1": 0.14457831325301204
+        },
+        "pride": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "f1": 0.0
+        },
+        "realization": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 21,
+          "f1": 0.0
+        },
+        "relief": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 2,
+          "f1": 0.4
+        },
+        "remorse": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 9,
+          "f1": 0.0
+        },
+        "sadness": {
+          "tp": 7,
+          "fp": 3,
+          "fn": 19,
+          "f1": 0.3888888888888889
+        },
+        "surprise": {
+          "tp": 8,
+          "fp": 120,
+          "fn": 15,
+          "f1": 0.10596026490066225
+        },
+        "neutral": {
+          "tp": 52,
+          "fp": 79,
+          "fn": 189,
+          "f1": 0.27956989247311825
+        }
+      },
+      "neutral_only": {
+        "total": 768,
+        "macro_f1": 0.017060739062721222,
+        "micro_f1": 0.2928311057108141,
+        "exact_sets": 224,
+        "exact_set_accuracy": 0.2916666666666667,
+        "valid_json": 768,
+        "json_validity": 1.0,
+        "per_label": {
+          "admiration": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 64,
+            "f1": 0.0
+          },
+          "amusement": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 37,
+            "f1": 0.0
+          },
+          "anger": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "f1": 0.0
+          },
+          "annoyance": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 47,
+            "f1": 0.0
+          },
+          "approval": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 63,
+            "f1": 0.0
+          },
+          "caring": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 22,
+            "f1": 0.0
+          },
+          "confusion": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 20,
+            "f1": 0.0
+          },
+          "curiosity": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 28,
+            "f1": 0.0
+          },
+          "desire": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "disappointment": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 18,
+            "f1": 0.0
+          },
+          "disapproval": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 41,
+            "f1": 0.0
+          },
+          "disgust": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 8,
+            "f1": 0.0
+          },
+          "embarrassment": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 7,
+            "f1": 0.0
+          },
+          "excitement": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 11,
+            "f1": 0.0
+          },
+          "fear": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "gratitude": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 49,
+            "f1": 0.0
+          },
+          "grief": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "f1": 0.0
+          },
+          "joy": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "f1": 0.0
+          },
+          "love": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 37,
+            "f1": 0.0
+          },
+          "nervousness": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 2,
+            "f1": 0.0
+          },
+          "optimism": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 33,
+            "f1": 0.0
+          },
+          "pride": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "f1": 0.0
+          },
+          "realization": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 21,
+            "f1": 0.0
+          },
+          "relief": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 3,
+            "f1": 0.0
+          },
+          "remorse": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "sadness": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 26,
+            "f1": 0.0
+          },
+          "surprise": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 23,
+            "f1": 0.0
+          },
+          "neutral": {
+            "tp": 241,
+            "fp": 527,
+            "fn": 0,
+            "f1": 0.47770069375619423
+          }
+        }
+      },
+      "model": "Qwen/Qwen3-0.6B",
+      "model_revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "adapter": null,
+      "seed": 42,
+      "batch_size": 64,
+      "max_new_tokens": 145,
+      "split": "dev",
+      "dataset": "google-research-datasets/go_emotions",
+      "dataset_revision": "add492243ff905527e67aeb8b80c082af02207c3",
+      "dataset_config": "simplified",
+      "dataset_split": "validation",
+      "dataset_source_sha256": "d46ad5633c4fa41829d22d549743a7bf858d94129536a02af7280c281db5e63a",
+      "data_sha256": "843c75a8f50d587ddf27239140bfe105164867064bbd675f70303ab0271d91a8",
+      "reference_sha256": "798ec322cad5677956a3465fc31a92ea14bc76633ef535872baa0a1b7d5cdea6"
+    },
+    "adapter-42": {
+      "total": 768,
+      "macro_f1": 0.3458512306882787,
+      "micro_f1": 0.5268882175226586,
+      "exact_sets": 374,
+      "exact_set_accuracy": 0.4869791666666667,
+      "valid_json": 768,
+      "json_validity": 1.0,
+      "per_label": {
+        "admiration": {
+          "tp": 45,
+          "fp": 30,
+          "fn": 19,
+          "f1": 0.6474820143884892
+        },
+        "amusement": {
+          "tp": 31,
+          "fp": 15,
+          "fn": 6,
+          "f1": 0.7469879518072289
+        },
+        "anger": {
+          "tp": 5,
+          "fp": 13,
+          "fn": 19,
+          "f1": 0.23809523809523808
+        },
+        "annoyance": {
+          "tp": 7,
+          "fp": 16,
+          "fn": 40,
+          "f1": 0.2
+        },
+        "approval": {
+          "tp": 7,
+          "fp": 9,
+          "fn": 56,
+          "f1": 0.17721518987341772
+        },
+        "caring": {
+          "tp": 3,
+          "fp": 3,
+          "fn": 19,
+          "f1": 0.21428571428571427
+        },
+        "confusion": {
+          "tp": 9,
+          "fp": 6,
+          "fn": 11,
+          "f1": 0.5142857142857142
+        },
+        "curiosity": {
+          "tp": 8,
+          "fp": 13,
+          "fn": 20,
+          "f1": 0.32653061224489793
+        },
+        "desire": {
+          "tp": 1,
+          "fp": 1,
+          "fn": 8,
+          "f1": 0.18181818181818182
+        },
+        "disappointment": {
+          "tp": 3,
+          "fp": 8,
+          "fn": 15,
+          "f1": 0.20689655172413793
+        },
+        "disapproval": {
+          "tp": 10,
+          "fp": 8,
+          "fn": 31,
+          "f1": 0.3389830508474576
+        },
+        "disgust": {
+          "tp": 3,
+          "fp": 4,
+          "fn": 5,
+          "f1": 0.4
+        },
+        "embarrassment": {
+          "tp": 2,
+          "fp": 0,
+          "fn": 5,
+          "f1": 0.4444444444444444
+        },
+        "excitement": {
+          "tp": 2,
+          "fp": 3,
+          "fn": 9,
+          "f1": 0.25
+        },
+        "fear": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 7,
+          "f1": 0.3333333333333333
+        },
+        "gratitude": {
+          "tp": 43,
+          "fp": 8,
+          "fn": 6,
+          "f1": 0.86
+        },
+        "grief": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "f1": 0.0
+        },
+        "joy": {
+          "tp": 7,
+          "fp": 4,
+          "fn": 17,
+          "f1": 0.4
+        },
+        "love": {
+          "tp": 23,
+          "fp": 12,
+          "fn": 14,
+          "f1": 0.6388888888888888
+        },
+        "nervousness": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 2,
+          "f1": 0.0
+        },
+        "optimism": {
+          "tp": 10,
+          "fp": 3,
+          "fn": 23,
+          "f1": 0.43478260869565216
+        },
+        "pride": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 1,
+          "f1": 0.0
+        },
+        "realization": {
+          "tp": 2,
+          "fp": 1,
+          "fn": 19,
+          "f1": 0.16666666666666666
+        },
+        "relief": {
+          "tp": 0,
+          "fp": 0,
+          "fn": 3,
+          "f1": 0.0
+        },
+        "remorse": {
+          "tp": 4,
+          "fp": 3,
+          "fn": 5,
+          "f1": 0.5
+        },
+        "sadness": {
+          "tp": 12,
+          "fp": 9,
+          "fn": 14,
+          "f1": 0.5106382978723404
+        },
+        "surprise": {
+          "tp": 5,
+          "fp": 4,
+          "fn": 18,
+          "f1": 0.3125
+        },
+        "neutral": {
+          "tp": 192,
+          "fp": 167,
+          "fn": 49,
+          "f1": 0.64
+        }
+      },
+      "neutral_only": {
+        "total": 768,
+        "macro_f1": 0.017060739062721222,
+        "micro_f1": 0.2928311057108141,
+        "exact_sets": 224,
+        "exact_set_accuracy": 0.2916666666666667,
+        "valid_json": 768,
+        "json_validity": 1.0,
+        "per_label": {
+          "admiration": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 64,
+            "f1": 0.0
+          },
+          "amusement": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 37,
+            "f1": 0.0
+          },
+          "anger": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "f1": 0.0
+          },
+          "annoyance": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 47,
+            "f1": 0.0
+          },
+          "approval": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 63,
+            "f1": 0.0
+          },
+          "caring": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 22,
+            "f1": 0.0
+          },
+          "confusion": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 20,
+            "f1": 0.0
+          },
+          "curiosity": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 28,
+            "f1": 0.0
+          },
+          "desire": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "disappointment": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 18,
+            "f1": 0.0
+          },
+          "disapproval": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 41,
+            "f1": 0.0
+          },
+          "disgust": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 8,
+            "f1": 0.0
+          },
+          "embarrassment": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 7,
+            "f1": 0.0
+          },
+          "excitement": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 11,
+            "f1": 0.0
+          },
+          "fear": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "gratitude": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 49,
+            "f1": 0.0
+          },
+          "grief": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "f1": 0.0
+          },
+          "joy": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 24,
+            "f1": 0.0
+          },
+          "love": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 37,
+            "f1": 0.0
+          },
+          "nervousness": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 2,
+            "f1": 0.0
+          },
+          "optimism": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 33,
+            "f1": 0.0
+          },
+          "pride": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 1,
+            "f1": 0.0
+          },
+          "realization": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 21,
+            "f1": 0.0
+          },
+          "relief": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 3,
+            "f1": 0.0
+          },
+          "remorse": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 9,
+            "f1": 0.0
+          },
+          "sadness": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 26,
+            "f1": 0.0
+          },
+          "surprise": {
+            "tp": 0,
+            "fp": 0,
+            "fn": 23,
+            "f1": 0.0
+          },
+          "neutral": {
+            "tp": 241,
+            "fp": 527,
+            "fn": 0,
+            "f1": 0.47770069375619423
+          }
+        }
+      },
+      "model": "Qwen/Qwen3-0.6B",
+      "model_revision": "c1899de289a04d12100db370d81485cdf75e47ca",
+      "adapter": {
+        "id": "/mnt/contract-evidence/goemotions/emotions-dev-6c2f47b0/checkpoints/checkpoint-256",
+        "files_sha256": {
+          "adapter_config.json": "59bd711b4d7ec5e87143b3f3355650d7bacb2851175ac448ae9d11e1afeaeae1",
+          "adapter_model.safetensors": "6262ea597c1ff3e39c7b12bc87eba2070dd6a5246f2d328650529f2231eebd5d"
+        }
+      },
+      "seed": 42,
+      "batch_size": 64,
+      "max_new_tokens": 145,
+      "split": "dev",
+      "dataset": "google-research-datasets/go_emotions",
+      "dataset_revision": "add492243ff905527e67aeb8b80c082af02207c3",
+      "dataset_config": "simplified",
+      "dataset_split": "validation",
+      "dataset_source_sha256": "d46ad5633c4fa41829d22d549743a7bf858d94129536a02af7280c281db5e63a",
+      "data_sha256": "843c75a8f50d587ddf27239140bfe105164867064bbd675f70303ab0271d91a8",
+      "reference_sha256": "798ec322cad5677956a3465fc31a92ea14bc76633ef535872baa0a1b7d5cdea6"
+    }
+  },
+  "adapter": "/mnt/contract-evidence/goemotions/emotions-dev-6c2f47b0/checkpoints/checkpoint-256",
+  "adapter_sha256": "6262ea597c1ff3e39c7b12bc87eba2070dd6a5246f2d328650529f2231eebd5d"
+}
