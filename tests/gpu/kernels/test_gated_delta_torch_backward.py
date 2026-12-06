@@ -2,8 +2,8 @@
 """Halo's torch gated chunk backward against fla's Triton kernel and an fp32 recurrence, at Qwen3.5's GatedDeltaNet
 shapes on a packed row.
 
-Where fla refuses its Triton kernel (SM90 under Triton 3.4.0 to 3.7.0, fla #640), the op must train through the torch
-backward and match the recurrence. Elsewhere the torch backward, forced, must match fla's kernel and the recurrence.
+Where fla refuses its Triton kernel (SM90 under Triton 3.4.0 to 3.7.0, fla #640), the op must train through Halo's
+Hopper backward and match the recurrence. Elsewhere the torch backward, forced, must match fla's kernel and the recurrence.
 """
 
 import os
@@ -91,19 +91,20 @@ def _reference(leaves) -> dict[str, torch.Tensor]:
     return {"o": o.detach(), **{f"d{name}": inputs[name].grad for name in OP_INPUTS}}
 
 
-def _check_op_against_recurrence(leaves, reference) -> None:
-    """The op's gradients through the torch backward alone, in direction and in size: fla's TileLang backend, where
+def _check_op_against_recurrence(leaves, reference, kernel) -> None:
+    """The op's gradients through the selected backward alone, in direction and in size: fla's TileLang backend, where
     one is installed, would take the call first."""
     calls = []
-    kernel = TorchGatedBackwardBackend.chunk_bwd_dqkwg
     counted = lambda *args, **kwargs: calls.append(1) or kernel(*args, **kwargs)  # noqa: E731
     TorchGatedBackwardBackend.chunk_bwd_dqkwg = staticmethod(counted)
     os.environ["FLA_TILELANG"] = "0"
     result = _run(leaves)
-    assert calls, "fla dispatched the gated chunk backward elsewhere: the torch backward never ran"
+    assert calls, "fla dispatched the gated chunk backward elsewhere: Halo's backend never ran"
     worst = min(cos_sim(result[name], reference[name], label=name) for name in GRADS)
     error, name = worst_relative_l2({name: result[name] for name in GRADS}, {name: reference[name] for name in GRADS})
-    log(f"  torch backward: worst gradient cosine vs recurrence {worst:.6f}, worst relative L2 {error:.2e} ({name})")
+    log(
+        f"  {kernel.__name__}: worst gradient cosine vs recurrence {worst:.6f}, worst relative L2 {error:.2e} ({name})"
+    )
     assert worst > TOL_GRAD_COS, f"worst gradient cosine {worst:.6f} under {TOL_GRAD_COS}"
     assert error < TOL_GRAD_REL, f"{name} is {error:.2e} from the recurrence in relative L2, over {TOL_GRAD_REL:.0e}"
 
@@ -169,14 +170,22 @@ def run(ctx) -> dict:
     log("\n--- torch backward under bf16 autocast ---")
     record_check(checks, "torch_backward_ignores_autocast", lambda: _check_autocast_is_ignored(ctx.device))
     if uses_torch_gated_backward():
-        log("\n--- fla refuses its Triton kernel here: the op trains through the torch backward ---")
-        record_check(checks, "refused_op_matches_recurrence", lambda: _check_op_against_recurrence(leaves, reference))
+        log("\n--- fla refuses its Triton kernel here: the op trains through the Hopper backward ---")
+        record_check(
+            checks,
+            "refused_op_matches_recurrence",
+            lambda: _check_op_against_recurrence(leaves, reference, TorchGatedBackwardBackend.chunk_bwd_dqkwg),
+        )
         return {"checks": checks}
     log("\n--- torch backward vs fla's Triton kernel ---")
     record_check(checks, "torch_backward_matches_kernel", lambda: _check_against_kernel(ctx.device))
     log("\n--- forced torch backward through the op ---")
     gated_delta_backward.uses_torch_gated_backward = lambda: True
-    record_check(checks, "forced_op_matches_recurrence", lambda: _check_op_against_recurrence(leaves, reference))
+    record_check(
+        checks,
+        "forced_op_matches_recurrence",
+        lambda: _check_op_against_recurrence(leaves, reference, chunk_bwd_dqkwg_torch),
+    )
     return {"checks": checks}
 
 
