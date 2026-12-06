@@ -41,6 +41,8 @@ _KERNEL_FUNCTIONS = (
     fused_glu._glu_fwd_kernel,
     fused_glu._glu_bwd_kernel,
     rotary._rotary_kernel,
+    rotary._head_norm_rotary_fwd_kernel,
+    rotary._head_norm_rotary_bwd_kernel,
 )
 # Triton specializes an integer argument on divisibility by 16, so 512 and 4096 are in beside the odd counts.
 ROW_COUNTS = (1, 37, 512, 513, 4096, 4100)
@@ -258,7 +260,10 @@ class _TinyGlimmerText(torch.nn.Module):
         tables = torch.randn(2, 1, rows, HEAD_DIM, device="cuda", dtype=torch.bfloat16)
         queries = self.head_norm(heads.transpose(1, 2))
         queries, _ = modeling_muse_glimmer.apply_rotary_pos_emb(queries, queries, *tables)
-        out = hidden.sum() + queries.sum()
+        fused = rotary.head_norm_rotary_embed(heads, EPS, 3.875, *tables) + rotary.head_norm_rotary_embed(
+            heads, EPS, 1.0
+        )
+        out = hidden.sum() + queries.sum() + fused.sum()
         out.backward()
 
 
