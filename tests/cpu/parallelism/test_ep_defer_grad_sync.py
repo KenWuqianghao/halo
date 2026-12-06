@@ -14,6 +14,7 @@ import torch.nn as nn
 from halo.distributed.expert_parallel.config import EPConfig
 from halo.distributed.expert_parallel.moe_layer.grad_sync import build_dp_average_grad_hook
 from halo.distributed.parallelism_config import ParallelismConfig
+from halo.optimizers.adamw_bf16 import AdamWBF16
 from halo.trainers.distributed_trainer import DistributedTrainerMixin
 from tests.common.parallelism import built_ep_config, make_parallelism_config, stubbed_process_groups
 
@@ -369,6 +370,52 @@ def test_each_run_sweeps_its_own_first_step():
     expert.grad = torch.full((2,), 8.0)
     DistributedTrainerMixin._run_deferred_grad_sweep(host)
     assert torch.equal(expert.grad, torch.full((2,), 2.0))
+
+
+def _single_group_sweep_host(expert: nn.Parameter, router: nn.Parameter, optimizer, stage_world_size: int):
+    model = nn.Module()
+    model.expert, model.router = expert, router
+    host = SimpleNamespace(
+        _ep_config=SimpleNamespace(
+            sweep_reduces_across_replicas=False,
+            runs_post_backward_sweep=True,
+            expert_replica_group=None,
+            stage_world_size=stage_world_size,
+            expert_tp_size=1,
+            fp32_grad_reduce=False,
+        ),
+        optimizer=optimizer,
+        state=SimpleNamespace(global_step=0),
+        _get_sharded_expert_param_ids=lambda: {id(expert)},
+        _get_ep_param_ids=lambda: {id(expert), id(router)},
+        _top_level_model=lambda: model,
+    )
+    host._classify_deferred_params = MethodType(DistributedTrainerMixin._classify_deferred_params, host)
+    host._deferred_expert_grad_divisor = MethodType(DistributedTrainerMixin._deferred_expert_grad_divisor, host)
+    return host
+
+
+@pytest.mark.parametrize("stage_world_size", [2, 3])
+def test_the_single_group_divide_steps_like_the_in_place_divide(stage_world_size):
+    """With AdamWBF16 a power-of-two expert divide moves into its step: the gradient stays as the combine summed it,
+    the clip norm still reads the divided one, and the weights land where ``grad.div_`` then the step puts them. A
+    divisor with no exact reciprocal keeps the in-place divide."""
+    torch.manual_seed(0)
+    start = torch.randn(4099).to(torch.bfloat16)
+    summed = torch.randn(4099).to(torch.bfloat16)
+    weights = []
+    for deferring in (False, True):
+        expert, router = nn.Parameter(start.clone()), nn.Parameter(torch.zeros(3, dtype=torch.bfloat16))
+        optimizer = AdamWBF16([("expert", expert), ("router", router)], lr=1e-2)
+        host = _single_group_sweep_host(expert, router, optimizer if deferring else None, stage_world_size)
+        expert.grad = summed.clone()
+        DistributedTrainerMixin._run_deferred_grad_sweep(host)
+        deferred = deferring and stage_world_size == 2
+        assert torch.equal(expert.grad, summed if deferred else summed / stage_world_size)
+        assert host._deferred_expert_grad_divisor([expert, router]) == (2 if deferred else 1)
+        optimizer.step()
+        weights.append(expert.detach().clone())
+    assert torch.equal(*weights)
 
 
 def test_restore_time_zero_lr_step_does_not_run_the_sweep():

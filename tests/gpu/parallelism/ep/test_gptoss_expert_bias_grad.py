@@ -1,10 +1,11 @@
 #!/usr/bin/env python
 """``MoEExpertBiasAdd``: the eager ``x + bias[eids]`` bit for bit, written over ``x`` when the dtype allows, and an
-atomic-free expert-bias gradient, a GEMM in place of the ``index_add_`` that serializes under eids duplication (~12% of
-the step)."""
+atomic-free expert-bias gradient, each expert's run of sorted rows summed in fp32, in place of the ``index_add_`` that
+serializes under eids duplication (~12% of the step)."""
 
 import torch
 
+from halo.kernels import moe_permute
 from halo.kernels.moe_permute import MoEExpertBiasAdd
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import max_abs_rel_err
@@ -13,7 +14,7 @@ E, DIM, N = 32, 256, 512
 
 
 def _case(dtype, device="cuda", empty_expert=None):
-    """``eids`` need not be sorted (the GEMM backward is order-independent); sorted to mirror the real dispatch."""
+    """``eids`` sorted, as the real dispatch hands them and the backward requires."""
     g = torch.Generator(device=device).manual_seed(0)
     eids = torch.randint(0, E, (N,), generator=g, device=device)
     if empty_expert is not None:
@@ -80,6 +81,39 @@ def test_bias_grad_matches_reference_bf16():
     assert rel < 5e-2, f"bf16 bias-grad rel error {rel:.2e} exceeds accumulation tolerance"
 
 
+def test_bias_grad_rounds_the_fp32_sum_once():
+    """Thousands of rows per expert at gpt-oss's width: the bf16 gradient is the fp32 sum rounded once to bf16."""
+    g = torch.Generator(device="cuda").manual_seed(1)
+    width, rows = 2880, 40_000
+    eids = torch.randint(0, E, (rows,), generator=g, device="cuda").sort().values
+    grad = torch.randn(rows, width, generator=g, device="cuda", dtype=torch.bfloat16)
+    bias = torch.zeros(E, width, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    x = torch.zeros(rows, width, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+    MoEExpertBiasAdd.apply(x * 1, bias, eids).backward(grad)
+    want = torch.zeros(E, width, device="cuda", dtype=torch.float64).index_add_(0, eids, grad.double())
+    magnitude = torch.zeros_like(want).index_add_(0, eids, grad.double().abs())
+    bound = rows * 2**-24 * magnitude + 2**-8 * want.abs()
+    assert bool(((bias.grad.double() - want).abs() <= bound).all()), max_abs_rel_err(bias.grad, want)
+
+
+def test_one_compile_serves_every_row_count():
+    """The receive's row count changes every step and must select no new binary."""
+    kernel = moe_permute._expert_bias_grad_kernel
+    bias = torch.zeros(E, DIM, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+
+    def run(rows: int) -> None:
+        eids = torch.arange(rows, device="cuda") % E
+        x = torch.zeros(rows, DIM, device="cuda", dtype=torch.bfloat16, requires_grad=True)
+        MoEExpertBiasAdd.apply(x * 1, bias, eids.sort().values).sum().backward()
+
+    kernel.device_caches.clear()
+    run(64)
+    warm = len(kernel.device_caches[torch.cuda.current_device()][0])
+    for rows in (1, 3, 17, 4096, 81_823):
+        run(rows)
+    assert len(kernel.device_caches[torch.cuda.current_device()][0]) == warm, "a row count compiled a new binary"
+
+
 def test_empty_expert_gets_zero_grad():
     empty = 7
     bias, eids, grad = _case(torch.float32, empty_expert=empty)
@@ -95,6 +129,8 @@ def run(ctx):
     record_check(checks, "fp32_bias_promotes_like_the_eager_add", test_fp32_bias_promotes_like_the_eager_add)
     record_check(checks, "bias_grad_matches_reference_fp32", test_bias_grad_matches_reference_fp32)
     record_check(checks, "bias_grad_matches_reference_bf16", test_bias_grad_matches_reference_bf16)
+    record_check(checks, "bias_grad_rounds_the_fp32_sum_once", test_bias_grad_rounds_the_fp32_sum_once)
+    record_check(checks, "one_compile_serves_every_row_count", test_one_compile_serves_every_row_count)
     record_check(checks, "empty_expert_gets_zero_grad", test_empty_expert_gets_zero_grad)
     return {"checks": checks}
 

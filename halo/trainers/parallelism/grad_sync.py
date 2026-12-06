@@ -20,7 +20,7 @@ from halo.distributed.mesh import MeshDim, mesh_dim_names, tp_group
 from halo.distributed.tensor_parallel.plain_params import hand_sliced_suffixes, per_head_norm_param_names
 from halo.runtime.ranks import is_global_main_process
 from halo.trainers.parallelism.ep_layers import require_ep_config
-from halo.trainers.parallelism.grad_clipping import is_clipping_enabled
+from halo.trainers.parallelism.grad_clipping import grad_divisor_deferring_optimizer, is_clipping_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -179,9 +179,15 @@ class GradientSyncMixin:
             # One EP group, its router averaged by the in-backward hook: the combine already summed every rank's
             # tokens, so the experts take only the divide, with no collective. Per-tensor div_, whose CUDA kernel
             # multiplies by the reciprocal unlike _foreach_div_'s true divide, is the rounding single-group expert
-            # grads train with.
-            for grad in (param.grad for param in expert_params if param.grad is not None):
-                grad.div_(expert_divisor)
+            # grads train with; a power of two goes to the optimizer's step instead, a pass over every expert
+            # gradient fewer for the same bits.
+            expert_params = [param for param in expert_params if param.grad is not None]
+            optimizer = grad_divisor_deferring_optimizer(self)
+            if optimizer is not None and expert_divisor & (expert_divisor - 1) == 0:
+                optimizer.defer_grad_divisor(expert_params, expert_divisor)
+                return
+            for param in expert_params:
+                param.grad.div_(expert_divisor)
             return
 
         if replica_group is not None:

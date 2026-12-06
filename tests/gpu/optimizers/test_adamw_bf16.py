@@ -495,6 +495,67 @@ def test_deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad():
     assert agree(), "a scale deferred before zero_grad reached the next step"
 
 
+def _deferred_vs_divided(scale: float | None, device: str, use_triton: bool):
+    """Step two identical param sets over three steps, one dividing the first two params' gradients in place, one
+    deferring the divide through ``defer_grad_divisor``, both under the same clip ``scale`` when given. The third param
+    takes no divide, so one launch mixes divided and plain tensors."""
+    torch.manual_seed(0)
+    shapes = [((4099,), torch.bfloat16), ((33, 65), torch.float32), ((70000,), torch.bfloat16)]
+    base = [torch.randn(shape, device=device).to(dtype) for shape, dtype in shapes]
+    grads = [torch.randn_like(t) for t in base]
+    results = []
+    for deferred in (False, True):
+        params = [nn.Parameter(t.clone()) for t in base]
+        optimizer = AdamWBF16(
+            [(f"p{i}", p) for i, p in enumerate(params)], lr=1e-2, weight_decay=0.1, use_triton=use_triton
+        )
+        for _ in range(3):
+            for i, (p, g) in enumerate(zip(params, grads, strict=True)):
+                p.grad = g.clone() if deferred or i == 2 else g.clone().div_(2)
+            if deferred:
+                optimizer.defer_grad_divisor(params[:2], 2)
+            if scale is not None:
+                clip = torch.tensor(scale, device=device)
+                if deferred:
+                    optimizer.defer_grad_scale(clip)
+                else:
+                    torch._foreach_mul_([p.grad for p in params], clip)
+            optimizer.step()
+        results.append([p.detach().clone() for p in params] + [optimizer.state[p]["exp_avg_sq"] for p in params])
+    return results
+
+
+def test_deferred_grad_divisor_matches_divided_grads():
+    """A power-of-two divide deferred to the step equals ``grad.div_`` before it, bit for bit, with and without a clip
+    scale, fused and eager; a divisor without an exact reciprocal is refused."""
+    for scale in (None, 0.3):
+        for device, use_triton in (("cuda", True), ("cuda", False), ("cpu", False)):
+            divided, deferred = _deferred_vs_divided(scale, device, use_triton)
+            for a, b in zip(divided, deferred, strict=True):
+                assert torch.equal(a, b), (scale, device, use_triton)
+    optimizer = AdamWBF16([("p", nn.Parameter(torch.zeros(4)))])
+    try:
+        optimizer.defer_grad_divisor(optimizer.param_groups[0]["params"], 3)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("a divisor of 3 has no exact reciprocal and must be refused")
+
+
+def test_deferred_grad_divisor_is_consumed_once_and_cleared_by_zero_grad():
+    torch.manual_seed(0)
+    param = nn.Parameter(torch.randn(4099, device="cuda").to(torch.bfloat16))
+    optimizer = AdamWBF16([("p", param)], lr=1e-2)
+    param.grad = torch.randn_like(param)
+    optimizer.defer_grad_divisor([param], 4)
+    assert optimizer.deferred_grad_divisor(param) == 4
+    optimizer.step()
+    assert optimizer.deferred_grad_divisor(param) == 1, "the divisor reached the step after the one it was deferred to"
+    optimizer.defer_grad_divisor([param], 4)
+    optimizer.zero_grad()
+    assert optimizer.deferred_grad_divisor(param) == 1, "a divisor deferred before zero_grad reached the next step"
+
+
 def test_state_dict_roundtrip():
     """Save -> deepcopy -> load is bit-exact. ``load_state_dict`` keeps a same-dtype tensor, so the live dict would
     alias."""
@@ -589,6 +650,14 @@ def run(ctx) -> dict:
         checks,
         "deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad",
         test_deferred_grad_scale_is_consumed_once_and_cleared_by_zero_grad,
+    )
+    record_check(
+        checks, "deferred_grad_divisor_matches_divided_grads", test_deferred_grad_divisor_matches_divided_grads
+    )
+    record_check(
+        checks,
+        "deferred_grad_divisor_is_consumed_once_and_cleared_by_zero_grad",
+        test_deferred_grad_divisor_is_consumed_once_and_cleared_by_zero_grad,
     )
     record_check(checks, "state_dict_roundtrip", test_state_dict_roundtrip)
     record_check(checks, "restore_replays_the_rounding", test_restore_replays_the_rounding)
