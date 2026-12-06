@@ -11,16 +11,14 @@ import torch
 import triton
 import triton.language as tl
 import triton.language.extra.libdevice as libdevice
+from fla import backends as fla_backends
 from fla.ops.simple_gla import chunk_simple_gla
 
-from halo.hardware import is_hopper_gpu
+from halo.kernels.gated_delta_backward import uses_torch_gated_backward
 
 logger = logging.getLogger(__name__)
 
 _HALF_DTYPES = (torch.bfloat16, torch.float16)
-# Triton >= 3.4.0 and < 3.7.1 miscompiles FLA's gated chunk_bwd_dqkwg kernel on Hopper (SM90).
-_HOPPER_BUG_MIN = (3, 4, 0)
-_HOPPER_BUG_MAX = (3, 7, 1)
 _WARM_TOKENS = 128
 # The Mamba-2 mixer attributes that fix the scan's shapes and the projection layout the input kernels read.
 _MIXER_DIMS = ("num_heads", "head_dim", "ssm_state_size", "intermediate_size", "conv_dim")
@@ -29,16 +27,11 @@ _BLOCK_ROWS = 16
 _BLOCK_HEADS = 8
 
 
-def _triton_version() -> tuple[int, int, int]:
-    parts = triton.__version__.split("+")[0].split(".")
-    return tuple(int(part) for part in parts[:3])
-
-
 def supports_fla_mamba_scan() -> bool:
-    """Whether this CUDA stack runs FLA's gated ``chunk_simple_gla`` forward and backward accurately."""
-    if not torch.cuda.is_available():
-        return False
-    return not (is_hopper_gpu() and _HOPPER_BUG_MIN <= _triton_version() < _HOPPER_BUG_MAX)
+    """Whether fla's ``chunk_simple_gla`` runs the scan forward and backward on this CUDA stack. Where fla refuses its
+    gated ``chunk_bwd_dqkwg`` kernel (SM90 under a miscompiling Triton, fla #640), the torch backend Halo registers at
+    model load takes that one kernel, which needs fla's backend dispatch on."""
+    return torch.cuda.is_available() and not (uses_torch_gated_backward() and fla_backends._DISPATCH_DISABLED)
 
 
 @triton.jit

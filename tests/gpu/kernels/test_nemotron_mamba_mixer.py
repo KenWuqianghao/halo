@@ -14,6 +14,7 @@ from torch.utils.checkpoint import checkpoint
 from transformers import NemotronHConfig
 from transformers.models.nemotron_h import modeling_nemotron_h as nemotron_modeling
 
+from halo.kernels.fla_launch import apply_fla_launch_options
 from halo.kernels.mamba_scan import mamba_chunk_scan_fla
 from halo.models.families import nemotron_h
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
@@ -308,6 +309,8 @@ def run(ctx):
     stock_scan = nemotron_modeling.mamba2_chunk_scan
     stock_fused = nemotron_modeling.mamba2_split_conv1d_scan_combined
     apply_nemotron_h_patches()
+    # As a model load does: on SM90 under a miscompiling Triton, fla's gated chunk backward runs Halo's torch kernel.
+    apply_fla_launch_options()
     device = ctx.device
     checks: dict[str, bool] = {}
     record_check(checks, "the_conv_kernel_runs", lambda: test_the_conv_kernel_runs(device))
