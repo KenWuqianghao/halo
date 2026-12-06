@@ -1,0 +1,31 @@
+model_name_or_path: mistralai/Ministral-3-8B-Instruct-2512-BF16
+model_revision: fb3313d27dd71163eb24636a1845883489b542f2
+use_liger_kernel: false
+use_peft: true
+lora_r: 8
+lora_alpha: 16
+lora_target_modules: '.*language_model\.layers\.\d+\.self_attn\.(q_proj|k_proj|v_proj|o_proj)'
+
+conversation_field: messages
+assistant_message_template: "[/INST]"
+max_length: 2048
+packing: false
+
+per_device_train_batch_size: 4
+gradient_accumulation_steps: 4
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: false
+num_train_epochs: 2.0
+learning_rate: 5.0e-05
+lr_scheduler_type: cosine
+warmup_steps: 10
+seed: 42
+
+eval_strategy: 'no'
+save_strategy: epoch
+save_total_limit: 2
+save_only_model: true
+logging_steps: 10
+logging_first_step: true
+report_to: none
