@@ -23,6 +23,9 @@ from halo.models.upstream.upstream_guard import resolve_cache_name, takes_legacy
 
 # Captured before any patch so the CPU / unsupported-kwarg fallback below cannot recurse.
 _TORCH_CROSS_ENTROPY = F.cross_entropy
+# The fused loss's transient [rows, vocab] logits chunk. Liger's default holds a chunk to the hidden states' own size,
+# about 32 chunks at a 128k vocabulary for any row count, and each chunk reads the whole head weight again.
+FLCE_LOGITS_CHUNK_BYTES = 1 << 30
 
 
 @functools.lru_cache(maxsize=1)
@@ -92,6 +95,19 @@ def patch_loss_utils_cross_entropy() -> None:
     loss_utils.nn = _LOSS_UTILS_NN
 
 
+def flce_chunk_mem_const(hidden_states: torch.Tensor, weight: torch.Tensor) -> int:
+    """Liger's ``chunk_mem_const`` for the fewest row chunks of at most :data:`FLCE_LOGITS_CHUNK_BYTES` of logits each,
+    never smaller chunks than Liger's default (const 1). Liger sizes a chunk as
+    ``next_power_of_2(cdiv(rows, cdiv(vocab, const * hidden)))``."""
+    vocab, hidden = weight.shape
+    rows = hidden_states.numel() // hidden
+    budget_rows = max(1, FLCE_LOGITS_CHUNK_BYTES // (vocab * hidden_states.element_size()))
+    chunk_rows = 1 << (budget_rows.bit_length() - 1)
+    chunks = -(-rows // chunk_rows)
+    # The const that makes Liger's divisor at least `chunks`, so its power-of-two chunk stays within `chunk_rows`.
+    return max(1, vocab // (hidden * chunks)) if chunks > 1 else -(-vocab // hidden)
+
+
 def _resolve_fused_scoring(model: nn.Module, skip_logits: bool | None, has_labels: bool) -> tuple[bool, HeadTransform]:
     """Whether a forward scores through the fused loss (unset, a training forward with labels does), and the family's
     head transform; checked before the backbone runs."""
@@ -151,6 +167,7 @@ def _fused_causal_lm_loss(
         shift_labels=shift_labels,
         # Off the head, as a composite wrapper's `config.hidden_size` is the wrapper's.
         hidden_size=model.lm_head.weight.shape[-1],
+        chunk_mem_const=flce_chunk_mem_const(fused_hidden_states, model.lm_head.weight),
         **kwargs,
     )
     loss, _, token_accuracy, _ = unpack_cross_entropy_result(result)
@@ -264,6 +281,7 @@ def fused_head_ce_sum(
         softcap=transform.softcap,
         accum_dtype=torch.float32,
         return_predicted_tokens=True,
+        chunk_mem_const=flce_chunk_mem_const(fused_hidden, weight),
     )
     return result.loss, result.predicted_tokens
 
