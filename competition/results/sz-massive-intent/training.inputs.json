@@ -1,0 +1,17 @@
+{
+  "command": [
+    "/usr/bin/python",
+    "-m",
+    "competition.massive_intent.train",
+    "--data",
+    "/mnt/halo/massive-intent/data/data-v1/train.jsonl",
+    "--output",
+    "/mnt/halo/massive-intent/train/train-v1",
+    "--steps",
+    "0"
+  ],
+  "checkout": "4ac18a17af41735085c285cc9f0fa9233bc1c6a2",
+  "source_sha256": "983808847a9eef8655395c3bdd436f47cf18bc862a852140ee4b62dec8e97626",
+  "image": "public.ecr.aws/whitecircle/halo:hopper-1.3.0",
+  "data_sha256": "34f2053a9fe2a7d67b6d7d8aa674e919f5021808c7f4dd53edfa813f5c675e90"
+}

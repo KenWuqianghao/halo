@@ -1,0 +1,2101 @@
+{
+  "deduplication": {
+    "delex": "Replace each slot with <slot> and tokenize skeleton, requiring at least two non-slot words",
+    "exact": "Unicode NFKC, casefold and collapse whitespace",
+    "near": "At least 6 lexical tokens in each row. Token sequences match as-is, after deleting one token from either row, or after deleting one token from each row at any position.",
+    "official_test_preserved": true,
+    "priority": [
+      "test",
+      "dev",
+      "train"
+    ],
+    "within_split_rows_preserved": true
+  },
+  "delex_exempt_short": {
+    "dev": 37,
+    "test": 50,
+    "train": 172
+  },
+  "dev_screen": {
+    "intents": {
+      "audio_volume_down": 3,
+      "audio_volume_mute": 5,
+      "audio_volume_up": 4,
+      "lists_createoradd": 7,
+      "lists_query": 14,
+      "lists_remove": 10,
+      "music_dislikeness": 1,
+      "music_likeness": 5,
+      "music_query": 9,
+      "music_settings": 3,
+      "play_audiobook": 9,
+      "play_game": 6,
+      "play_music": 30,
+      "play_podcasts": 10,
+      "play_radio": 12
+    },
+    "rows": 128,
+    "seed": "massive-en-us-dev-screen-v1"
+  },
+  "excluded_delex": [
+    {
+      "id": "541",
+      "intent": "play_music",
+      "matched_id": "9457",
+      "split": "dev"
+    },
+    {
+      "id": "778",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "dev"
+    },
+    {
+      "id": "1222",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "dev"
+    },
+    {
+      "id": "2006",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "dev"
+    },
+    {
+      "id": "2259",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "dev"
+    },
+    {
+      "id": "2392",
+      "intent": "play_music",
+      "matched_id": "2717",
+      "split": "dev"
+    },
+    {
+      "id": "2932",
+      "intent": "play_music",
+      "matched_id": "2108",
+      "split": "dev"
+    },
+    {
+      "id": "2935",
+      "intent": "play_music",
+      "matched_id": "3780",
+      "split": "dev"
+    },
+    {
+      "id": "2936",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "dev"
+    },
+    {
+      "id": "4326",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "dev"
+    },
+    {
+      "id": "4840",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "dev"
+    },
+    {
+      "id": "5108",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "dev"
+    },
+    {
+      "id": "5236",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "dev"
+    },
+    {
+      "id": "9580",
+      "intent": "play_radio",
+      "matched_id": "296",
+      "split": "dev"
+    },
+    {
+      "id": "9615",
+      "intent": "play_radio",
+      "matched_id": "296",
+      "split": "dev"
+    },
+    {
+      "id": "9673",
+      "intent": "play_audiobook",
+      "matched_id": "9674",
+      "split": "dev"
+    },
+    {
+      "id": "10290",
+      "intent": "play_game",
+      "matched_id": "10276",
+      "split": "dev"
+    },
+    {
+      "id": "10324",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "dev"
+    },
+    {
+      "id": "10361",
+      "intent": "play_game",
+      "matched_id": "10268",
+      "split": "dev"
+    },
+    {
+      "id": "10415",
+      "intent": "play_game",
+      "matched_id": "10276",
+      "split": "dev"
+    },
+    {
+      "id": "10450",
+      "intent": "lists_query",
+      "matched_id": "10679",
+      "split": "dev"
+    },
+    {
+      "id": "11096",
+      "intent": "lists_remove",
+      "matched_id": "10568",
+      "split": "dev"
+    },
+    {
+      "id": "11496",
+      "intent": "play_podcasts",
+      "matched_id": "11302",
+      "split": "dev"
+    },
+    {
+      "id": "111",
+      "intent": "play_music",
+      "matched_id": "3550",
+      "split": "train"
+    },
+    {
+      "id": "139",
+      "intent": "play_music",
+      "matched_id": "3780",
+      "split": "train"
+    },
+    {
+      "id": "145",
+      "intent": "music_likeness",
+      "matched_id": "5021",
+      "split": "train"
+    },
+    {
+      "id": "380",
+      "intent": "play_music",
+      "matched_id": "3980",
+      "split": "train"
+    },
+    {
+      "id": "396",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "447",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "472",
+      "intent": "play_music",
+      "matched_id": "4909",
+      "split": "train"
+    },
+    {
+      "id": "744",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "854",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "876",
+      "intent": "play_music",
+      "matched_id": "9630",
+      "split": "train"
+    },
+    {
+      "id": "1095",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "1096",
+      "intent": "play_music",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "1097",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "1112",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "1116",
+      "intent": "play_music",
+      "matched_id": "827",
+      "split": "train"
+    },
+    {
+      "id": "1117",
+      "intent": "play_music",
+      "matched_id": "827",
+      "split": "train"
+    },
+    {
+      "id": "1143",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "1164",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "1221",
+      "intent": "play_music",
+      "matched_id": "3980",
+      "split": "train"
+    },
+    {
+      "id": "1343",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "1396",
+      "intent": "play_music",
+      "matched_id": "4301",
+      "split": "train"
+    },
+    {
+      "id": "1398",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "1402",
+      "intent": "play_music",
+      "matched_id": "2781",
+      "split": "train"
+    },
+    {
+      "id": "1429",
+      "intent": "play_music",
+      "matched_id": "1446",
+      "split": "train"
+    },
+    {
+      "id": "1523",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "1524",
+      "intent": "play_music",
+      "matched_id": "891",
+      "split": "train"
+    },
+    {
+      "id": "1529",
+      "intent": "play_music",
+      "matched_id": "4909",
+      "split": "train"
+    },
+    {
+      "id": "1530",
+      "intent": "play_music",
+      "matched_id": "1525",
+      "split": "train"
+    },
+    {
+      "id": "1783",
+      "intent": "play_music",
+      "matched_id": "4152",
+      "split": "train"
+    },
+    {
+      "id": "2008",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "2061",
+      "intent": "play_music",
+      "matched_id": "2703",
+      "split": "train"
+    },
+    {
+      "id": "2191",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "2192",
+      "intent": "play_music",
+      "matched_id": "1525",
+      "split": "train"
+    },
+    {
+      "id": "2217",
+      "intent": "play_music",
+      "matched_id": "2717",
+      "split": "train"
+    },
+    {
+      "id": "2218",
+      "intent": "play_music",
+      "matched_id": "1525",
+      "split": "train"
+    },
+    {
+      "id": "2226",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "2260",
+      "intent": "play_music",
+      "matched_id": "2703",
+      "split": "train"
+    },
+    {
+      "id": "2270",
+      "intent": "play_music",
+      "matched_id": "891",
+      "split": "train"
+    },
+    {
+      "id": "2356",
+      "intent": "play_music",
+      "matched_id": "11483",
+      "split": "train"
+    },
+    {
+      "id": "2559",
+      "intent": "play_music",
+      "matched_id": "4301",
+      "split": "train"
+    },
+    {
+      "id": "2662",
+      "intent": "play_music",
+      "matched_id": "827",
+      "split": "train"
+    },
+    {
+      "id": "2663",
+      "intent": "play_music",
+      "matched_id": "827",
+      "split": "train"
+    },
+    {
+      "id": "2682",
+      "intent": "play_music",
+      "matched_id": "5556",
+      "split": "train"
+    },
+    {
+      "id": "2700",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "2799",
+      "intent": "play_music",
+      "matched_id": "4273",
+      "split": "train"
+    },
+    {
+      "id": "2852",
+      "intent": "audio_volume_mute",
+      "matched_id": "5525",
+      "split": "train"
+    },
+    {
+      "id": "2874",
+      "intent": "play_music",
+      "matched_id": "2703",
+      "split": "train"
+    },
+    {
+      "id": "2875",
+      "intent": "play_music",
+      "matched_id": "2703",
+      "split": "train"
+    },
+    {
+      "id": "2933",
+      "intent": "play_music",
+      "matched_id": "3954",
+      "split": "train"
+    },
+    {
+      "id": "2938",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "2941",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "2969",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "3015",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "3107",
+      "intent": "play_music",
+      "matched_id": "891",
+      "split": "train"
+    },
+    {
+      "id": "3108",
+      "intent": "play_music",
+      "matched_id": "3780",
+      "split": "train"
+    },
+    {
+      "id": "3115",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "3145",
+      "intent": "play_music",
+      "matched_id": "827",
+      "split": "train"
+    },
+    {
+      "id": "3158",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "3159",
+      "intent": "play_music",
+      "matched_id": "3160",
+      "split": "train"
+    },
+    {
+      "id": "3170",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "3236",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "3356",
+      "intent": "music_likeness",
+      "matched_id": "2955",
+      "split": "train"
+    },
+    {
+      "id": "3545",
+      "intent": "play_music",
+      "matched_id": "2703",
+      "split": "train"
+    },
+    {
+      "id": "3552",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "3553",
+      "intent": "play_music",
+      "matched_id": "2717",
+      "split": "train"
+    },
+    {
+      "id": "3557",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "3578",
+      "intent": "audio_volume_mute",
+      "matched_id": "5525",
+      "split": "train"
+    },
+    {
+      "id": "3634",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "3675",
+      "intent": "play_music",
+      "matched_id": "2781",
+      "split": "train"
+    },
+    {
+      "id": "3756",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "3778",
+      "intent": "play_music",
+      "matched_id": "3779",
+      "split": "train"
+    },
+    {
+      "id": "4007",
+      "intent": "music_settings",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "4041",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "4089",
+      "intent": "play_music",
+      "matched_id": "3780",
+      "split": "train"
+    },
+    {
+      "id": "4153",
+      "intent": "play_music",
+      "matched_id": "4273",
+      "split": "train"
+    },
+    {
+      "id": "4167",
+      "intent": "audio_volume_down",
+      "matched_id": "1715",
+      "split": "train"
+    },
+    {
+      "id": "4195",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "4206",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "4262",
+      "intent": "play_music",
+      "matched_id": "9382",
+      "split": "train"
+    },
+    {
+      "id": "4281",
+      "intent": "music_likeness",
+      "matched_id": "5021",
+      "split": "train"
+    },
+    {
+      "id": "4295",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "4304",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "4324",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "4332",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "4410",
+      "intent": "play_music",
+      "matched_id": "11483",
+      "split": "train"
+    },
+    {
+      "id": "4548",
+      "intent": "play_music",
+      "matched_id": "11427",
+      "split": "train"
+    },
+    {
+      "id": "4657",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "4753",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "4755",
+      "intent": "play_music",
+      "matched_id": "4117",
+      "split": "train"
+    },
+    {
+      "id": "4920",
+      "intent": "play_music",
+      "matched_id": "5813",
+      "split": "train"
+    },
+    {
+      "id": "4975",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "5000",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "5020",
+      "intent": "play_music",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "5076",
+      "intent": "play_music",
+      "matched_id": "5556",
+      "split": "train"
+    },
+    {
+      "id": "5130",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "5205",
+      "intent": "play_music",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "5206",
+      "intent": "play_music",
+      "matched_id": "2717",
+      "split": "train"
+    },
+    {
+      "id": "5211",
+      "intent": "play_music",
+      "matched_id": "1544",
+      "split": "train"
+    },
+    {
+      "id": "5255",
+      "intent": "play_music",
+      "matched_id": "4273",
+      "split": "train"
+    },
+    {
+      "id": "5423",
+      "intent": "play_music",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "5450",
+      "intent": "play_music",
+      "matched_id": "5813",
+      "split": "train"
+    },
+    {
+      "id": "5582",
+      "intent": "play_music",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "5594",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "5656",
+      "intent": "play_music",
+      "matched_id": "5658",
+      "split": "train"
+    },
+    {
+      "id": "5657",
+      "intent": "play_music",
+      "matched_id": "5658",
+      "split": "train"
+    },
+    {
+      "id": "5679",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "5734",
+      "intent": "play_music",
+      "matched_id": "5735",
+      "split": "train"
+    },
+    {
+      "id": "5819",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "5894",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "5895",
+      "intent": "play_music",
+      "matched_id": "2931",
+      "split": "train"
+    },
+    {
+      "id": "5909",
+      "intent": "play_music",
+      "matched_id": "9767",
+      "split": "train"
+    },
+    {
+      "id": "5910",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "5969",
+      "intent": "play_music",
+      "matched_id": "9630",
+      "split": "train"
+    },
+    {
+      "id": "6058",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "6130",
+      "intent": "play_music",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "6148",
+      "intent": "play_music",
+      "matched_id": "6059",
+      "split": "train"
+    },
+    {
+      "id": "9243",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9348",
+      "intent": "play_radio",
+      "matched_id": "9358",
+      "split": "train"
+    },
+    {
+      "id": "9372",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9417",
+      "intent": "play_radio",
+      "matched_id": "9269",
+      "split": "train"
+    },
+    {
+      "id": "9419",
+      "intent": "play_music",
+      "matched_id": "891",
+      "split": "train"
+    },
+    {
+      "id": "9477",
+      "intent": "play_radio",
+      "matched_id": "2717",
+      "split": "train"
+    },
+    {
+      "id": "9480",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9481",
+      "intent": "play_radio",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "9484",
+      "intent": "play_radio",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "9486",
+      "intent": "play_radio",
+      "matched_id": "9269",
+      "split": "train"
+    },
+    {
+      "id": "9487",
+      "intent": "play_radio",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "9488",
+      "intent": "play_radio",
+      "matched_id": "11483",
+      "split": "train"
+    },
+    {
+      "id": "9490",
+      "intent": "play_radio",
+      "matched_id": "4008",
+      "split": "train"
+    },
+    {
+      "id": "9498",
+      "intent": "play_music",
+      "matched_id": "2717",
+      "split": "train"
+    },
+    {
+      "id": "9526",
+      "intent": "play_radio",
+      "matched_id": "109",
+      "split": "train"
+    },
+    {
+      "id": "9529",
+      "intent": "play_radio",
+      "matched_id": "5556",
+      "split": "train"
+    },
+    {
+      "id": "9530",
+      "intent": "play_radio",
+      "matched_id": "3550",
+      "split": "train"
+    },
+    {
+      "id": "9538",
+      "intent": "play_radio",
+      "matched_id": "5557",
+      "split": "train"
+    },
+    {
+      "id": "9555",
+      "intent": "play_radio",
+      "matched_id": "9651",
+      "split": "train"
+    },
+    {
+      "id": "9579",
+      "intent": "play_radio",
+      "matched_id": "11427",
+      "split": "train"
+    },
+    {
+      "id": "9602",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9603",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9616",
+      "intent": "play_radio",
+      "matched_id": "9382",
+      "split": "train"
+    },
+    {
+      "id": "9645",
+      "intent": "play_radio",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9663",
+      "intent": "play_radio",
+      "matched_id": "1525",
+      "split": "train"
+    },
+    {
+      "id": "9675",
+      "intent": "play_audiobook",
+      "matched_id": "9674",
+      "split": "train"
+    },
+    {
+      "id": "9695",
+      "intent": "play_audiobook",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "9729",
+      "intent": "play_music",
+      "matched_id": "9878",
+      "split": "train"
+    },
+    {
+      "id": "9730",
+      "intent": "play_music",
+      "matched_id": "9878",
+      "split": "train"
+    },
+    {
+      "id": "9731",
+      "intent": "play_audiobook",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "9762",
+      "intent": "play_audiobook",
+      "matched_id": "5593",
+      "split": "train"
+    },
+    {
+      "id": "9766",
+      "intent": "play_audiobook",
+      "matched_id": "9767",
+      "split": "train"
+    },
+    {
+      "id": "9833",
+      "intent": "play_audiobook",
+      "matched_id": "9834",
+      "split": "train"
+    },
+    {
+      "id": "9870",
+      "intent": "play_audiobook",
+      "matched_id": "9669",
+      "split": "train"
+    },
+    {
+      "id": "10246",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10253",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10266",
+      "intent": "play_game",
+      "matched_id": "10268",
+      "split": "train"
+    },
+    {
+      "id": "10271",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10280",
+      "intent": "play_game",
+      "matched_id": "296",
+      "split": "train"
+    },
+    {
+      "id": "10287",
+      "intent": "play_game",
+      "matched_id": "10268",
+      "split": "train"
+    },
+    {
+      "id": "10297",
+      "intent": "play_game",
+      "matched_id": "10268",
+      "split": "train"
+    },
+    {
+      "id": "10304",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10306",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10307",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10310",
+      "intent": "play_game",
+      "matched_id": "10291",
+      "split": "train"
+    },
+    {
+      "id": "10315",
+      "intent": "play_game",
+      "matched_id": "10268",
+      "split": "train"
+    },
+    {
+      "id": "10330",
+      "intent": "play_game",
+      "matched_id": "10276",
+      "split": "train"
+    },
+    {
+      "id": "10334",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10336",
+      "intent": "play_game",
+      "matched_id": "10338",
+      "split": "train"
+    },
+    {
+      "id": "10337",
+      "intent": "play_game",
+      "matched_id": "10338",
+      "split": "train"
+    },
+    {
+      "id": "10340",
+      "intent": "play_game",
+      "matched_id": "10339",
+      "split": "train"
+    },
+    {
+      "id": "10341",
+      "intent": "play_game",
+      "matched_id": "10339",
+      "split": "train"
+    },
+    {
+      "id": "10354",
+      "intent": "play_game",
+      "matched_id": "10338",
+      "split": "train"
+    },
+    {
+      "id": "10362",
+      "intent": "play_game",
+      "matched_id": "10338",
+      "split": "train"
+    },
+    {
+      "id": "10383",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10385",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10392",
+      "intent": "play_game",
+      "matched_id": "10319",
+      "split": "train"
+    },
+    {
+      "id": "10401",
+      "intent": "play_game",
+      "matched_id": "9630",
+      "split": "train"
+    },
+    {
+      "id": "10411",
+      "intent": "play_game",
+      "matched_id": "10412",
+      "split": "train"
+    },
+    {
+      "id": "10428",
+      "intent": "lists_remove",
+      "matched_id": "10784",
+      "split": "train"
+    },
+    {
+      "id": "10492",
+      "intent": "lists_query",
+      "matched_id": "10455",
+      "split": "train"
+    },
+    {
+      "id": "10567",
+      "intent": "lists_remove",
+      "matched_id": "10568",
+      "split": "train"
+    },
+    {
+      "id": "10569",
+      "intent": "lists_remove",
+      "matched_id": "10568",
+      "split": "train"
+    },
+    {
+      "id": "10583",
+      "intent": "lists_remove",
+      "matched_id": "11023",
+      "split": "train"
+    },
+    {
+      "id": "10656",
+      "intent": "lists_remove",
+      "matched_id": "10784",
+      "split": "train"
+    },
+    {
+      "id": "10720",
+      "intent": "lists_query",
+      "matched_id": "10493",
+      "split": "train"
+    },
+    {
+      "id": "10783",
+      "intent": "lists_query",
+      "matched_id": "10804",
+      "split": "train"
+    },
+    {
+      "id": "10833",
+      "intent": "lists_query",
+      "matched_id": "10455",
+      "split": "train"
+    },
+    {
+      "id": "10834",
+      "intent": "lists_query",
+      "matched_id": "10455",
+      "split": "train"
+    },
+    {
+      "id": "10873",
+      "intent": "lists_remove",
+      "matched_id": "11024",
+      "split": "train"
+    },
+    {
+      "id": "10930",
+      "intent": "lists_query",
+      "matched_id": "10493",
+      "split": "train"
+    },
+    {
+      "id": "10986",
+      "intent": "lists_remove",
+      "matched_id": "10433",
+      "split": "train"
+    },
+    {
+      "id": "11132",
+      "intent": "lists_remove",
+      "matched_id": "10433",
+      "split": "train"
+    },
+    {
+      "id": "11199",
+      "intent": "lists_remove",
+      "matched_id": "10433",
+      "split": "train"
+    },
+    {
+      "id": "11282",
+      "intent": "play_podcasts",
+      "matched_id": "11281",
+      "split": "train"
+    },
+    {
+      "id": "11301",
+      "intent": "play_podcasts",
+      "matched_id": "11302",
+      "split": "train"
+    },
+    {
+      "id": "11311",
+      "intent": "play_podcasts",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "11325",
+      "intent": "play_podcasts",
+      "matched_id": "9767",
+      "split": "train"
+    },
+    {
+      "id": "11342",
+      "intent": "play_podcasts",
+      "matched_id": "9767",
+      "split": "train"
+    },
+    {
+      "id": "11359",
+      "intent": "play_podcasts",
+      "matched_id": "10285",
+      "split": "train"
+    },
+    {
+      "id": "11369",
+      "intent": "play_podcasts",
+      "matched_id": "11286",
+      "split": "train"
+    },
+    {
+      "id": "11407",
+      "intent": "play_podcasts",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "11428",
+      "intent": "play_podcasts",
+      "matched_id": "11286",
+      "split": "train"
+    },
+    {
+      "id": "11435",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "11436",
+      "intent": "play_music",
+      "matched_id": "11487",
+      "split": "train"
+    },
+    {
+      "id": "11457",
+      "intent": "play_podcasts",
+      "matched_id": "11459",
+      "split": "train"
+    },
+    {
+      "id": "11475",
+      "intent": "play_podcasts",
+      "matched_id": "11476",
+      "split": "train"
+    },
+    {
+      "id": "11479",
+      "intent": "play_podcasts",
+      "matched_id": "11557",
+      "split": "train"
+    },
+    {
+      "id": "11485",
+      "intent": "play_podcasts",
+      "matched_id": "1546",
+      "split": "train"
+    },
+    {
+      "id": "11495",
+      "intent": "play_podcasts",
+      "matched_id": "11302",
+      "split": "train"
+    }
+  ],
+  "excluded_exact": [
+    {
+      "id": "9811",
+      "intent": "play_audiobook",
+      "matched_id": "9812",
+      "split": "dev"
+    },
+    {
+      "id": "2487",
+      "intent": "audio_volume_up",
+      "matched_id": "188",
+      "split": "train"
+    },
+    {
+      "id": "4231",
+      "intent": "play_music",
+      "matched_id": "4232",
+      "split": "train"
+    },
+    {
+      "id": "4282",
+      "intent": "play_music",
+      "matched_id": "392",
+      "split": "train"
+    },
+    {
+      "id": "5841",
+      "intent": "audio_volume_mute",
+      "matched_id": "3",
+      "split": "train"
+    },
+    {
+      "id": "10443",
+      "intent": "lists_remove",
+      "matched_id": "10442",
+      "split": "train"
+    },
+    {
+      "id": "11198",
+      "intent": "lists_remove",
+      "matched_id": "10784",
+      "split": "train"
+    }
+  ],
+  "excluded_near": [
+    {
+      "id": "2699",
+      "intent": "play_music",
+      "matched_id": "11376",
+      "split": "dev"
+    },
+    {
+      "id": "2769",
+      "intent": "play_music",
+      "matched_id": "2770",
+      "split": "dev"
+    },
+    {
+      "id": "4233",
+      "intent": "play_music",
+      "matched_id": "3116",
+      "split": "dev"
+    },
+    {
+      "id": "9425",
+      "intent": "play_radio",
+      "matched_id": "9426",
+      "split": "dev"
+    },
+    {
+      "id": "9692",
+      "intent": "play_audiobook",
+      "matched_id": "9691",
+      "split": "dev"
+    },
+    {
+      "id": "10548",
+      "intent": "lists_createoradd",
+      "matched_id": "11238",
+      "split": "dev"
+    },
+    {
+      "id": "10732",
+      "intent": "lists_remove",
+      "matched_id": "10843",
+      "split": "dev"
+    },
+    {
+      "id": "10763",
+      "intent": "lists_createoradd",
+      "matched_id": "10815",
+      "split": "dev"
+    },
+    {
+      "id": "11086",
+      "intent": "lists_createoradd",
+      "matched_id": "10501",
+      "split": "dev"
+    },
+    {
+      "id": "363",
+      "intent": "play_music",
+      "matched_id": "391",
+      "split": "train"
+    },
+    {
+      "id": "892",
+      "intent": "play_music",
+      "matched_id": "3768",
+      "split": "train"
+    },
+    {
+      "id": "1193",
+      "intent": "play_music",
+      "matched_id": "1192",
+      "split": "train"
+    },
+    {
+      "id": "1695",
+      "intent": "music_query",
+      "matched_id": "1696",
+      "split": "train"
+    },
+    {
+      "id": "1735",
+      "intent": "play_music",
+      "matched_id": "4360",
+      "split": "train"
+    },
+    {
+      "id": "2028",
+      "intent": "music_query",
+      "matched_id": "3741",
+      "split": "train"
+    },
+    {
+      "id": "2084",
+      "intent": "play_music",
+      "matched_id": "2085",
+      "split": "train"
+    },
+    {
+      "id": "2530",
+      "intent": "play_music",
+      "matched_id": "2531",
+      "split": "train"
+    },
+    {
+      "id": "2948",
+      "intent": "music_likeness",
+      "matched_id": "2949",
+      "split": "train"
+    },
+    {
+      "id": "3638",
+      "intent": "play_music",
+      "matched_id": "3637",
+      "split": "train"
+    },
+    {
+      "id": "3682",
+      "intent": "music_query",
+      "matched_id": "484",
+      "split": "train"
+    },
+    {
+      "id": "4296",
+      "intent": "play_music",
+      "matched_id": "147",
+      "split": "train"
+    },
+    {
+      "id": "4577",
+      "intent": "audio_volume_up",
+      "matched_id": "4090",
+      "split": "train"
+    },
+    {
+      "id": "4578",
+      "intent": "audio_volume_up",
+      "matched_id": "1374",
+      "split": "train"
+    },
+    {
+      "id": "4637",
+      "intent": "audio_volume_other",
+      "matched_id": "4638",
+      "split": "train"
+    },
+    {
+      "id": "9604",
+      "intent": "play_radio",
+      "matched_id": "11554",
+      "split": "train"
+    },
+    {
+      "id": "9652",
+      "intent": "play_radio",
+      "matched_id": "9651",
+      "split": "train"
+    },
+    {
+      "id": "9655",
+      "intent": "play_music",
+      "matched_id": "9656",
+      "split": "train"
+    },
+    {
+      "id": "9825",
+      "intent": "play_audiobook",
+      "matched_id": "9834",
+      "split": "train"
+    },
+    {
+      "id": "9850",
+      "intent": "play_audiobook",
+      "matched_id": "9851",
+      "split": "train"
+    },
+    {
+      "id": "9852",
+      "intent": "play_audiobook",
+      "matched_id": "9853",
+      "split": "train"
+    },
+    {
+      "id": "10410",
+      "intent": "play_game",
+      "matched_id": "10288",
+      "split": "train"
+    },
+    {
+      "id": "10425",
+      "intent": "lists_query",
+      "matched_id": "10424",
+      "split": "train"
+    },
+    {
+      "id": "10517",
+      "intent": "lists_query",
+      "matched_id": "10684",
+      "split": "train"
+    },
+    {
+      "id": "10528",
+      "intent": "lists_createoradd",
+      "matched_id": "10529",
+      "split": "train"
+    },
+    {
+      "id": "10552",
+      "intent": "lists_query",
+      "matched_id": "10551",
+      "split": "train"
+    },
+    {
+      "id": "10654",
+      "intent": "lists_remove",
+      "matched_id": "11053",
+      "split": "train"
+    },
+    {
+      "id": "10664",
+      "intent": "lists_query",
+      "matched_id": "10731",
+      "split": "train"
+    },
+    {
+      "id": "10714",
+      "intent": "lists_createoradd",
+      "matched_id": "10563",
+      "split": "train"
+    },
+    {
+      "id": "10747",
+      "intent": "lists_remove",
+      "matched_id": "10746",
+      "split": "train"
+    },
+    {
+      "id": "10748",
+      "intent": "lists_remove",
+      "matched_id": "10746",
+      "split": "train"
+    },
+    {
+      "id": "10802",
+      "intent": "lists_remove",
+      "matched_id": "11053",
+      "split": "train"
+    },
+    {
+      "id": "10811",
+      "intent": "lists_createoradd",
+      "matched_id": "10812",
+      "split": "train"
+    },
+    {
+      "id": "10835",
+      "intent": "lists_query",
+      "matched_id": "11077",
+      "split": "train"
+    },
+    {
+      "id": "10864",
+      "intent": "lists_query",
+      "matched_id": "10865",
+      "split": "train"
+    },
+    {
+      "id": "10869",
+      "intent": "lists_query",
+      "matched_id": "10868",
+      "split": "train"
+    },
+    {
+      "id": "10894",
+      "intent": "lists_createoradd",
+      "matched_id": "10792",
+      "split": "train"
+    },
+    {
+      "id": "10897",
+      "intent": "lists_remove",
+      "matched_id": "10746",
+      "split": "train"
+    },
+    {
+      "id": "10911",
+      "intent": "lists_query",
+      "matched_id": "10685",
+      "split": "train"
+    },
+    {
+      "id": "10914",
+      "intent": "lists_query",
+      "matched_id": "10850",
+      "split": "train"
+    },
+    {
+      "id": "10946",
+      "intent": "lists_query",
+      "matched_id": "10684",
+      "split": "train"
+    },
+    {
+      "id": "10950",
+      "intent": "lists_createoradd",
+      "matched_id": "10797",
+      "split": "train"
+    },
+    {
+      "id": "10972",
+      "intent": "lists_createoradd",
+      "matched_id": "10973",
+      "split": "train"
+    },
+    {
+      "id": "10995",
+      "intent": "lists_createoradd",
+      "matched_id": "10815",
+      "split": "train"
+    },
+    {
+      "id": "11001",
+      "intent": "lists_createoradd",
+      "matched_id": "11238",
+      "split": "train"
+    },
+    {
+      "id": "11016",
+      "intent": "lists_query",
+      "matched_id": "10551",
+      "split": "train"
+    },
+    {
+      "id": "11031",
+      "intent": "lists_query",
+      "matched_id": "10965",
+      "split": "train"
+    },
+    {
+      "id": "11036",
+      "intent": "lists_remove",
+      "matched_id": "10770",
+      "split": "train"
+    },
+    {
+      "id": "11083",
+      "intent": "lists_remove",
+      "matched_id": "11084",
+      "split": "train"
+    },
+    {
+      "id": "11111",
+      "intent": "lists_query",
+      "matched_id": "11004",
+      "split": "train"
+    },
+    {
+      "id": "11143",
+      "intent": "lists_createoradd",
+      "matched_id": "11141",
+      "split": "train"
+    },
+    {
+      "id": "11151",
+      "intent": "lists_createoradd",
+      "matched_id": "10815",
+      "split": "train"
+    },
+    {
+      "id": "11167",
+      "intent": "lists_createoradd",
+      "matched_id": "10815",
+      "split": "train"
+    },
+    {
+      "id": "11239",
+      "intent": "lists_createoradd",
+      "matched_id": "10563",
+      "split": "train"
+    },
+    {
+      "id": "11241",
+      "intent": "lists_query",
+      "matched_id": "11077",
+      "split": "train"
+    },
+    {
+      "id": "11251",
+      "intent": "lists_query",
+      "matched_id": "11250",
+      "split": "train"
+    },
+    {
+      "id": "11365",
+      "intent": "play_podcasts",
+      "matched_id": "11318",
+      "split": "train"
+    },
+    {
+      "id": "11398",
+      "intent": "play_podcasts",
+      "matched_id": "11318",
+      "split": "train"
+    },
+    {
+      "id": "11413",
+      "intent": "play_podcasts",
+      "matched_id": "11420",
+      "split": "train"
+    }
+  ],
+  "output_overlap": {
+    "dev/test": {
+      "delex": 0,
+      "exact": 0,
+      "near": 0
+    },
+    "train/dev": {
+      "delex": 0,
+      "exact": 0,
+      "near": 0
+    },
+    "train/test": {
+      "delex": 0,
+      "exact": 0,
+      "near": 0
+    }
+  },
+  "output_splits": {
+    "dev": {
+      "intents": {
+        "audio_volume_down": 8,
+        "audio_volume_mute": 15,
+        "audio_volume_up": 12,
+        "lists_createoradd": 22,
+        "lists_query": 49,
+        "lists_remove": 35,
+        "music_dislikeness": 2,
+        "music_likeness": 16,
+        "music_query": 30,
+        "music_settings": 8,
+        "play_audiobook": 32,
+        "play_game": 18,
+        "play_music": 107,
+        "play_podcasts": 33,
+        "play_radio": 43
+      },
+      "rows": 430,
+      "scenarios": {
+        "audio": 35,
+        "lists": 106,
+        "music": 56,
+        "play": 233
+      },
+      "with_slots": 222,
+      "within_split_raw_duplicate_rows": 0
+    },
+    "test": {
+      "intents": {
+        "audio_volume_down": 11,
+        "audio_volume_mute": 32,
+        "audio_volume_other": 6,
+        "audio_volume_up": 13,
+        "lists_createoradd": 39,
+        "lists_query": 51,
+        "lists_remove": 52,
+        "music_dislikeness": 4,
+        "music_likeness": 36,
+        "music_query": 35,
+        "music_settings": 6,
+        "play_audiobook": 41,
+        "play_game": 35,
+        "play_music": 176,
+        "play_podcasts": 63,
+        "play_radio": 72
+      },
+      "rows": 672,
+      "scenarios": {
+        "audio": 62,
+        "lists": 142,
+        "music": 81,
+        "play": 387
+      },
+      "with_slots": 381,
+      "within_split_raw_duplicate_rows": 0
+    },
+    "train": {
+      "intents": {
+        "audio_volume_down": 51,
+        "audio_volume_mute": 107,
+        "audio_volume_other": 17,
+        "audio_volume_up": 107,
+        "lists_createoradd": 165,
+        "lists_query": 177,
+        "lists_remove": 146,
+        "music_dislikeness": 14,
+        "music_likeness": 109,
+        "music_query": 151,
+        "music_settings": 50,
+        "play_audiobook": 140,
+        "play_game": 86,
+        "play_music": 513,
+        "play_podcasts": 176,
+        "play_radio": 258
+      },
+      "rows": 2267,
+      "scenarios": {
+        "audio": 282,
+        "lists": 488,
+        "music": 324,
+        "play": 1173
+      },
+      "with_slots": 1161,
+      "within_split_raw_duplicate_rows": 6
+    }
+  },
+  "prompt_example_check": "Both static examples are distinct from all source rows by exact and lexical checks",
+  "sha256": {
+    "dev.jsonl": "eed3bf6bd98654ec35561b202852aaf8a43b57c95515ffba3502520926de6b04",
+    "dev_screen.jsonl": "47fc2f103c9950c4e52b32e0e89dbc3fe2ed3053057488f6fa53fad97923f872",
+    "test.jsonl": "362faa8fd77ec34dbf41772c30c33951c60382d0b4cb08e8fd91523cbefa37d0",
+    "train.jsonl": "34f2053a9fe2a7d67b6d7d8aa674e919f5021808c7f4dd53edfa813f5c675e90"
+  },
+  "source": {
+    "archive_sha256": "4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577",
+    "license": "CC BY 4.0",
+    "member": "1.1/data/en-US.jsonl",
+    "member_sha256": "c70f75c6a543a26e249ec383df67733ad9b1066f6c0406c2e04a3f03356e407e",
+    "scenarios": [
+      "audio",
+      "lists",
+      "music",
+      "play"
+    ],
+    "url": "https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz"
+  },
+  "source_overlap": {
+    "dev/test": {
+      "delex": 23,
+      "exact": 1,
+      "near": 9
+    },
+    "train/dev": {
+      "delex": 123,
+      "exact": 3,
+      "near": 32
+    },
+    "train/test": {
+      "delex": 165,
+      "exact": 3,
+      "near": 34
+    }
+  },
+  "source_splits": {
+    "dev": {
+      "intents": {
+        "audio_volume_down": 8,
+        "audio_volume_mute": 15,
+        "audio_volume_up": 12,
+        "lists_createoradd": 25,
+        "lists_query": 50,
+        "lists_remove": 37,
+        "music_dislikeness": 2,
+        "music_likeness": 16,
+        "music_query": 30,
+        "music_settings": 8,
+        "play_audiobook": 35,
+        "play_game": 22,
+        "play_music": 123,
+        "play_podcasts": 34,
+        "play_radio": 46
+      },
+      "rows": 463,
+      "scenarios": {
+        "audio": 35,
+        "lists": 112,
+        "music": 56,
+        "play": 260
+      },
+      "with_slots": 253,
+      "within_split_raw_duplicate_rows": 0
+    },
+    "test": {
+      "intents": {
+        "audio_volume_down": 11,
+        "audio_volume_mute": 32,
+        "audio_volume_other": 6,
+        "audio_volume_up": 13,
+        "lists_createoradd": 39,
+        "lists_query": 51,
+        "lists_remove": 52,
+        "music_dislikeness": 4,
+        "music_likeness": 36,
+        "music_query": 35,
+        "music_settings": 6,
+        "play_audiobook": 41,
+        "play_game": 35,
+        "play_music": 176,
+        "play_podcasts": 63,
+        "play_radio": 72
+      },
+      "rows": 672,
+      "scenarios": {
+        "audio": 62,
+        "lists": 142,
+        "music": 81,
+        "play": 387
+      },
+      "with_slots": 381,
+      "within_split_raw_duplicate_rows": 0
+    },
+    "train": {
+      "intents": {
+        "audio_volume_down": 52,
+        "audio_volume_mute": 110,
+        "audio_volume_other": 18,
+        "audio_volume_up": 110,
+        "lists_createoradd": 177,
+        "lists_query": 198,
+        "lists_remove": 164,
+        "music_dislikeness": 14,
+        "music_likeness": 113,
+        "music_query": 154,
+        "music_settings": 51,
+        "play_audiobook": 150,
+        "play_game": 112,
+        "play_music": 639,
+        "play_podcasts": 193,
+        "play_radio": 283
+      },
+      "rows": 2538,
+      "scenarios": {
+        "audio": 290,
+        "lists": 539,
+        "music": 332,
+        "play": 1377
+      },
+      "with_slots": 1401,
+      "within_split_raw_duplicate_rows": 8
+    }
+  },
+  "system_prompt_sha256": "edea2a6d3f2077935e44319cde02941bd092d742f113cd2f2cc1d5d7fa756558"
+}

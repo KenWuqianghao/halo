@@ -1,0 +1,158 @@
+{
+  "data": {
+    "source_url": "https://huggingface.co/datasets/allenai/ai2_arc/resolve/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/test-00000-of-00001.parquet",
+    "source_revision": "210d026faf9955653af8916fad021475a3f00453",
+    "source_sha256": "62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9",
+    "subset_salt": "halo-npm-semver-arc-challenge-v1",
+    "subset_sha256": "1d5c15b655ebb38ffcf98d4603432ffc627fb275824821cb60bf578724f7f1a1",
+    "cases": 100,
+    "prompt_tokens_sha256": "4ace9767f84e7931bdb1177a7e57d4e16c817589c560b76bdf400d49017b3083",
+    "chat_template_sha256": "338c134a61cf54e1d250a8f6c2e974c788c14ae97dd6e7b2491d5446ec472490"
+  },
+  "model": {
+    "id": "mistralai/Ministral-3-8B-Instruct-2512-BF16",
+    "revision": "fb3313d27dd71163eb24636a1845883489b542f2",
+    "dtype": "bfloat16",
+    "attention": "sdpa",
+    "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "adapter": {
+    "id": "/__modal/volumes/vo-wa2PaE84MotvmtEowpI2FR/massive-intent/train/train-v1/checkpoint/checkpoint-284",
+    "weights_sha256": "7dc13cc6b3060e8314b5a790bcd1fd03e798ff469576a6e3bf82d4f69623e2e0",
+    "config_sha256": "6db8f5b6a39f7fa25cf3c4c5a635a31953a6442b06a7c5c2308498234f42e5e8"
+  },
+  "decoding": {
+    "batch_size": 16,
+    "max_new_tokens": 128,
+    "temperature": 0.2,
+    "seeds": [
+      42,
+      43,
+      44
+    ],
+    "top_k": 0,
+    "top_p": 1.0
+  },
+  "by_seed": {
+    "42": {
+      "base": {
+        "count": 100,
+        "correct": 35,
+        "accuracy": 0.35,
+        "valid": 38,
+        "valid_rate": 0.38,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 62,
+        "median_output_tokens": 4.0
+      },
+      "adapter": {
+        "count": 100,
+        "correct": 40,
+        "accuracy": 0.4,
+        "valid": 43,
+        "valid_rate": 0.43,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 57,
+        "median_output_tokens": 3.0
+      },
+      "paired": {
+        "both_correct": 33,
+        "adapter_only": 7,
+        "base_only": 2,
+        "both_wrong": 58
+      }
+    },
+    "43": {
+      "base": {
+        "count": 100,
+        "correct": 35,
+        "accuracy": 0.35,
+        "valid": 38,
+        "valid_rate": 0.38,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 62,
+        "median_output_tokens": 4.0
+      },
+      "adapter": {
+        "count": 100,
+        "correct": 42,
+        "accuracy": 0.42,
+        "valid": 45,
+        "valid_rate": 0.45,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 55,
+        "median_output_tokens": 3.0
+      },
+      "paired": {
+        "both_correct": 34,
+        "adapter_only": 8,
+        "base_only": 1,
+        "both_wrong": 57
+      }
+    },
+    "44": {
+      "base": {
+        "count": 100,
+        "correct": 38,
+        "accuracy": 0.38,
+        "valid": 40,
+        "valid_rate": 0.4,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 60,
+        "median_output_tokens": 3.0
+      },
+      "adapter": {
+        "count": 100,
+        "correct": 48,
+        "accuracy": 0.48,
+        "valid": 51,
+        "valid_rate": 0.51,
+        "truncated": 0,
+        "truncated_rate": 0.0,
+        "malformed": 49,
+        "median_output_tokens": 1.0
+      },
+      "paired": {
+        "both_correct": 36,
+        "adapter_only": 12,
+        "base_only": 2,
+        "both_wrong": 50
+      }
+    }
+  },
+  "pooled": {
+    "base": {
+      "count": 300,
+      "correct": 108,
+      "accuracy": 0.36,
+      "valid": 116,
+      "valid_rate": 0.38666666666666666,
+      "truncated": 0,
+      "truncated_rate": 0.0,
+      "malformed": 184,
+      "median_output_tokens": 4.0
+    },
+    "adapter": {
+      "count": 300,
+      "correct": 130,
+      "accuracy": 0.43333333333333335,
+      "valid": 139,
+      "valid_rate": 0.4633333333333333,
+      "truncated": 0,
+      "truncated_rate": 0.0,
+      "malformed": 161,
+      "median_output_tokens": 3.0
+    },
+    "paired": {
+      "both_correct": 103,
+      "adapter_only": 27,
+      "base_only": 5,
+      "both_wrong": 165
+    }
+  }
+}

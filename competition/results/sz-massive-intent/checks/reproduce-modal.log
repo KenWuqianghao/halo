@@ -1,0 +1,16 @@
+✓ Initialized. View run at
+https://modal.com/apps/jiayou-zhong/main/ap-alYEtsfXdpkL49HMkSOWCB
+✓ Created objects.
+├── ✓ Uploaded /tmp/halo-massive-intent/reproduce_modal.py
+├── ✓ Uploaded PythonPackage:competition
+├── ✓ Uploaded /private/tmp/halo-massive-intent/fresh-checkout
+├── ✓ Uploaded /tmp/halo-npm-semver/original-base
+├── ✓ Created Function check.
+├── ✓ Created Function train.
+├── ✓ Created Function evaluate.
+└── ✓ Created Function reproduce.
+NVIDIA H100 80GB HBM3, 81089 MiB free, 1023.9 GiB RAM, 381.5 GiB scratch
+Eight dev cases reproduced identically for both model arms across base and fresh checkout.
+[modal-client] 2026-12-06T03:48:03-0500 Timed out waiting for final app logs.
+✓ App completed. View run at
+https://modal.com/apps/jiayou-zhong/main/ap-alYEtsfXdpkL49HMkSOWCB
