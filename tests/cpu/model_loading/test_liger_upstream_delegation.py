@@ -84,6 +84,7 @@ def test_the_taken_over_roles_are_declared_where_upstreams_variant_is_wrong():
     assert by_type["gemma4_text"].flce_default is True
     assert by_type["gemma4_text"].wrapper_owns_head is True
     assert by_type["gemma4_text"].causal_lm == ("Gemma4ForCausalLM", "Gemma4ForConditionalGeneration")
+    assert dispatch._TOOLKIT_LIGER_APPLIERS["gemma4_text"].hands_upstream("fused_linear_cross_entropy") is False
     assert "gemma4_text" in dispatch._TOOLKIT_GLU_SURVIVES_EP
     for model_type in ("qwen3_5_moe", "qwen3_next"):
         assert by_type[model_type].upstream_off == ("swiglu",)
