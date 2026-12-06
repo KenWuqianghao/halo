@@ -1,33 +1,0 @@
-[compare] scratch root /root/ref (from REF_ROOT)
-[compare] qwen3-4b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
-
-Downloading bytes:           |  0.00B            [A
-Reconstructing (incomplete total...): |          |  0.00B /  0.00B            [A
-Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s][AWarning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
-
-Reconstructing (incomplete total...):   0%|          |  0.00B /   238B            [A
-Reconstructing (incomplete total...):   0%|          |   238B / 11.4MB            [A
-Reconstructing (incomplete total...):   0%|          |   238B / 13.1MB            [A
-Reconstructing (incomplete total...):   0%|          |   238B / 13.1MB            [A
-Reconstructing (incomplete total...):   0%|          |   965B / 13.1MB            [A
-Reconstructing (incomplete total...):   0%|          | 33.8kB / 13.1MB            [A
-Reconstructing (incomplete total...):   0%|          | 43.2kB / 15.9MB            [AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 18.36it/s]
-
-Downloading bytes: ██████████| 7.89MB,   ???B/s  [A
-Download complete: ██████████| 7.89MB,   ???B/s  [A
-Reconstruction complete: 100%|██████████| 15.9MB / 15.9MB,   ???B/s               [A[compare] qwen3-4b-tokenization-cpu16 whole sample head in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/warm-up-head
-Download complete: ██████████| 7.89MB,   ???B/s  
-Reconstruction complete: 100%|██████████| 15.9MB / 15.9MB,   ???B/s  
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/warm-up-base
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/base-1
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/head-1
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/head-2
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/base-2
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/base-3
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/sample/head-3
-qwen3-4b-tokenization-cpu16: base 2edfc96f2051, head 731d8b5173b1
-CPU only: 16 map workers on CPUs 0-15
-point                   base text-tokens/s  head text-tokens/s  speedup  checks
-whole sample                   4,012,245.0         9,782,243.7    2.438  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
-gain (geometric mean over 1 of 1 points): 2.438 (+143.8%, 1 points outside noise)
-[compare] wrote /root/out/qwen3-4b-tokenization-cpu16-tk_tok-nfc/result.json
