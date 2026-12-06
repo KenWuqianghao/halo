@@ -1,6 +1,6 @@
 # GoEmotions tagging with Qwen3 0.6B
 
-Macro-F1 on the 5,427 official GoEmotions test comments rose from 0.110711 to 0.379323 over three paired H100 passes. Micro-F1 rose from 0.166598 to 0.546652. Mean exact label sets rose from 24 to 2,678. On ARC-Challenge the strict bare-label score rose from 0/100 to 39/100. Forced-choice accuracy on a separate sample fell from 53/100 to 50/100. [Held-out job](https://modal.com/apps/jiayou-zhong/main/ap-n7oaxJahQxytos1YWE7GYj)
+Macro-F1 on the 5,427 official GoEmotions test comments rose from 0.11071142054807184 to 0.37932281086154623 over three paired H100 passes. Micro-F1 rose from 0.1665982391314265 to 0.5466520307354555. Mean exact label sets rose from 24 to 2,678. On ARC-Challenge the strict bare-label score rose from 0/100 to 39/100. Forced-choice accuracy on a separate sample fell from 53/100 to 50/100. [Held-out job](https://modal.com/apps/jiayou-zhong/main/ap-n7oaxJahQxytos1YWE7GYj)
 
 The `ft-hf` candidate uses `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca`. Halo trained a rank-16 attention adapter on 4,096 comments after cross-split overlap checks. The same evaluator scores all 28 labels in both arms. Inference was greedy, and the three passes share one training seed and one test set. [Pinned dataset](https://huggingface.co/datasets/google-research-datasets/go_emotions/tree/add492243ff905527e67aeb8b80c082af02207c3)
 
