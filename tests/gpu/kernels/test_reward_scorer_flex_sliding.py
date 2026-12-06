@@ -17,10 +17,10 @@ from halo.entrypoints.reward_scoring import load_reward_model, score_conversatio
 from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.models.attention import sdpa_flex_sliding
 from halo.models.attention.sdpa_flex_sliding import SDPA_FLEX_SLIDING
-from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
 from tests.common.tiny_models import build_wide_head_gemma4_reward_checkpoint
+from tests.gpu.kernels.flex_tuned_width import compiles_tuned_width
 
 SEED = 0
 WORDS = tuple(f"w{i}" for i in range(200))

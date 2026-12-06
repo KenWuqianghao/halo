@@ -11,9 +11,9 @@ from torch.distributed.fsdp import fully_shard
 
 from halo.optimizers.adamw_bf16 import AdamWBF16
 from halo.runtime.dtensor import to_local
-from tests.common.adamw_bf16_reference import MOMENTS, fp32_step_mismatches
 from tests.common.device_step_skip import device_skip_mismatches
 from tests.common.harness import gpu_test_main, record_check
+from tests.cpu.optimizers.adamw_fp32_reference import MOMENTS, fp32_step_mismatches
 
 # (shape, group, gradient offset in a shared buffer): group 0 decays, group 1 does not and runs at its own lr and
 # betas. An offset of 1 starts the gradient off the 16-byte boundary, as an FSDP2 reduce-scatter view can.
