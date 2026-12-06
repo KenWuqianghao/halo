@@ -53,6 +53,17 @@ def test_matches_stock_load(tmp_path, tokenizer_class, added_tokens_last):
     assert _state(load_pretrained_tokenizer(str(tmp_path))) == _state(AutoTokenizer.from_pretrained(str(tmp_path)))
 
 
+@pytest.mark.parametrize("tokenizer_class", ["TokenizersBackend", "GemmaTokenizer"])
+def test_repeated_added_tokens_member_matches_stock_load(tmp_path, tokenizer_class):
+    _write_tokenizer(tmp_path, tokenizer_class)
+    path = tmp_path / "tokenizer.json"
+    serialized = json.loads(path.read_text(encoding="utf-8"))
+    repeated = [{**token, "special": True, "lstrip": True} for token in serialized["added_tokens"]]
+    text = json.dumps(serialized, indent=2)
+    path.write_text(f'{text[: text.rindex("}")]}, "added_tokens": {json.dumps(repeated)}}}', encoding="utf-8")
+    assert _state(load_pretrained_tokenizer(str(tmp_path))) == _state(AutoTokenizer.from_pretrained(str(tmp_path)))
+
+
 def test_legacy_files_keep_stock_load(tmp_path):
     special_tokens_map = {"pad_token": {"content": "<tool>", "lstrip": False, "rstrip": False, "normalized": False}}
     _write_tokenizer(tmp_path, "TokenizersBackend", **{"special_tokens_map.json": special_tokens_map})

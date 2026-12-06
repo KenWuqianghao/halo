@@ -63,8 +63,9 @@ def _holds_no_tokenizer(processing_class, path: str, revision: str | None) -> bo
 
 
 def _read_leading_json_member(path: str, name: str) -> Any:
-    """The value of the top-level member ``name`` of the JSON object in ``path``, or None when it has none. Decodes
-    only the members before it: ``tokenizers`` writes ``added_tokens`` ahead of the vocabulary and merges."""
+    """The value of the top-level member ``name`` of the JSON object in ``path``, or None when it has none or the text
+    after it names ``name`` again, where ``json`` and ``tokenizers`` keep the last duplicate. Decodes only the members
+    before it: ``tokenizers`` writes ``added_tokens`` ahead of the vocabulary and merges."""
     with open(path, encoding="utf-8") as handle:
         text = handle.read()
     decoder = json.JSONDecoder()
@@ -77,7 +78,7 @@ def _read_leading_json_member(path: str, name: str) -> Any:
         index = _JSON_WHITESPACE.match(text, index).end()
         value, index = decoder.raw_decode(text, _JSON_WHITESPACE.match(text, index + 1).end())
         if key == name:
-            return value
+            return None if text.find(json.dumps(name), index) != -1 else value
         index = _JSON_WHITESPACE.match(text, index).end()
         if text[index : index + 1] == ",":
             index = _JSON_WHITESPACE.match(text, index + 1).end()
