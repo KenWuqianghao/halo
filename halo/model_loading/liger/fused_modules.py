@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import importlib
 from collections.abc import Callable
 from types import MethodType, ModuleType
 
@@ -233,11 +234,27 @@ def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) 
                 spec.router_aux_loss_in_head,
                 spec.fp32_logits,
                 multimodal_fallback=_stock_forward(cls),
+                min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
             )
             patch_layer_forward(cls, lce_forward)
         patched.append(f"FusedLinearCrossEntropy({', '.join(spec.causal_lm)})")
 
     return patched
+
+
+def apply_composite_fused_loss(spec: LigerFamilySpec, flags: dict) -> list[str]:
+    """Install the fused head on a wrapper whose forward is `lm_head` then the loss. No-op when the flag is off."""
+    if not (flags.get("fused_linear_cross_entropy") and spec.composite_causal_lm):
+        return []
+    module = importlib.import_module(spec.composite_module)
+    forward = build_lce_forward(
+        spec.router_aux_loss_in_head,
+        spec.fp32_logits,
+        min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
+    )
+    for name in spec.composite_causal_lm:
+        patch_layer_forward(getattr(module, name), forward)
+    return [f"FusedLinearCrossEntropy({', '.join(spec.composite_causal_lm)})"]
 
 
 def _bind_forward(module: nn.Module, forward: Callable) -> None:
@@ -284,6 +301,7 @@ def apply_fused_modules_to_model(model, spec: LigerFamilySpec, flags: dict) -> N
                 spec.router_aux_loss_in_head,
                 spec.fp32_logits,
                 multimodal_fallback=_stock_forward(type(model)),
+                min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
             ),
             model,
         )

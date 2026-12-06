@@ -339,10 +339,19 @@ def test_user_requested_flce_yields_the_defaulted_cross_entropy(monkeypatch):
 
 def test_cross_entropy_default_stays_on_without_an_flce_request(monkeypatch):
     applier = _RecordingApplier()
-    monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "mistral4", applier)
-    config = types.SimpleNamespace(model_type="mistral4", text_config=None)
+    monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "laguna", applier)
+    config = types.SimpleNamespace(model_type="laguna", text_config=None)
     applied = dispatch.apply_liger_kernel(config, None)
     assert applied["cross_entropy"] is True and applied["fused_linear_cross_entropy"] is False
+
+
+def test_mistral3_wrapper_keeps_the_fused_loss():
+    """The wrapper forward is still `lm_head` then the loss, so the fused flag stays on and the applier patches that class."""
+    resolved, apply_fn = dispatch._resolve_applier("mistral3", "mistral4")
+    assert resolved == "mistral4"
+    built = dispatch._build_liger_config(apply_fn, resolved, {}, frozenset(), wrapper_head=True)
+    assert built["fused_linear_cross_entropy"] is True
+    assert built["cross_entropy"] is False
 
 
 def test_user_setting_both_loss_kernels_is_refused_by_name(monkeypatch):
@@ -473,9 +482,8 @@ def test_an_export_carries_no_run_scoped_halo_keys(monkeypatch, tmp_path, family
 
 
 def test_the_large_vocab_families_still_default_to_flce(subtests):
-    """Losing the default silently puts GLM-4.7-Flash, DeepSeek-V4 and Zaya back on the full ``[seq, vocab]`` logits
-    plane."""
-    for model_type in ["deepseek_v4", "glm4_moe_lite", "zaya"]:
+    """Losing the default silently puts these families back on the full ``[seq, vocab]`` logits plane."""
+    for model_type in ["deepseek_v4", "glm4_moe_lite", "mistral4", "zaya"]:
         with subtests.test(model_type):
             defaults = dispatch._PER_MODEL_DEFAULTS[model_type]
             assert defaults == {"cross_entropy": False, "fused_linear_cross_entropy": True}

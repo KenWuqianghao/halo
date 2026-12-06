@@ -76,17 +76,17 @@ def _has_gated_chunk_backward_layers(model: nn.Module) -> bool:
 
 def _warn_on_torch_gated_backward(model: nn.Module) -> None:
     """fla refuses its Triton gated chunk backward on SM90 under Triton 3.4.0 to 3.7.0, which miscompile it there, so
-    a model whose linear-attention layers call it trains that kernel in torch: slower, and worth naming once per run.
-    With fla's dispatch disabled at its import the torch kernel cannot run, and the warning says the backward will
-    raise."""
+    Halo supplies that backward: split Triton kernels at Qwen widths, and the torch kernel for every other refused
+    call. With fla's dispatch disabled at its import neither can run, and the warning says the backward will raise."""
     if not uses_torch_gated_backward() or not _has_gated_chunk_backward_layers(model):
         return
     if is_global_main_process():
         outcome = (
-            "FLA_DISABLE_BACKEND_DISPATCH=1 bypasses the torch kernel Halo registers in its place, so the first "
+            "FLA_DISABLE_BACKEND_DISPATCH=1 bypasses the gated backward Halo registers in its place, so the first "
             "backward of a linear-attention layer raises: unset it to train."
             if fla_backends._DISPATCH_DISABLED
-            else "the linear-attention layers' backward runs that kernel in torch, unless fla's TileLang backend "
+            else "Halo runs split Triton kernels for 128-wide half-precision heads in 64-token chunks and a torch "
+            "backward for other shapes, unless fla's TileLang backend "
             "accepts the call."
         )
         warn_once(
@@ -125,7 +125,7 @@ def finalize_loaded_model(
 ) -> None:
     """Post-load repair every load path must run. transformers 5 re-materializes non-persistent buffers as
     ``torch.empty_like``, and a remote-code ``_init_weights`` without ``super()`` never repairs them: a zero inv_freq
-    degenerates RoPE to NoPE at a plausible loss. Also sets FLA launch options (naming a torch gated backward on rank
+    degenerates RoPE to NoPE at a plausible loss. Also sets FLA launch options (naming the Hopper gated backward on rank
     0), attaches external tables and warms the kernels the model's family registered and the q/k norm of its
     gated-delta-rule layers (rank-local, unfenced). A config claiming experts the load dequantized loses its
     ``quantization_config``."""
