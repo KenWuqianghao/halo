@@ -1,0 +1,51 @@
+[compare] scratch root /root/ref (from REF_ROOT)
+[compare] mistral-small-4-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
+/usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+  _cpu_device_warning()
+{
+ "repo": "HuggingFaceFW/fineweb-edu",
+ "revision": "87f09149ef4734204d70ed1d046ddc9ca3f2b8f9",
+ "file": "sample/10BT/000_00000.parquet",
+ "rows": 100000,
+ "columns": [
+  "id",
+  "text"
+ ],
+ "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf",
+ "text_sha256": "387c4828c71b4461d730216b73216f3bd748445a3dada02bd49e5a1d554933c5"
+}
+
+Downloading bytes:           |  0.00B            [A
+Reconstructing (incomplete total...): |          |  0.00B /  0.00B            [A
+Fetching 11 files:   0%|          | 0/11 [00:00<?, ?it/s][AWarning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+
+Reconstructing (incomplete total...):   0%|          |  0.00B / 3.62MB            [A
+Reconstructing (incomplete total...):   0%|          |  0.00B / 3.62MB            [A
+Reconstructing (incomplete total...):   0%|          | 2.37kB / 3.64MB            [A
+Reconstructing (incomplete total...):   0%|          | 17.5kB / 3.64MB            [A
+Reconstructing (incomplete total...):   0%|          | 18.2kB / 3.80MB            [A
+Reconstructing (incomplete total...):   0%|          | 18.2kB / 20.1MB            [A
+Reconstructing (incomplete total...):   0%|          | 20.7kB / 37.2MB            [A
+Reconstructing (incomplete total...):   0%|          | 20.7kB / 37.2MB            [A
+Reconstructing (incomplete total...):   0%|          | 20.7kB / 37.2MB            [A
+Reconstructing (incomplete total...):   0%|          | 20.8kB / 37.2MB            [A
+Reconstructing (incomplete total...):   0%|          |  182kB / 37.2MB            [AFetching 11 files: 100%|██████████| 11/11 [00:00<00:00, 21.60it/s]
+
+Downloading bytes: ██████████| 11.6MB,   ???B/s  [A
+Download complete: ██████████| 11.6MB,   ???B/s  [A
+Reconstruction complete: 100%|██████████| 37.2MB / 37.2MB,   ???B/s               [A[compare] mistral-small-4-tokenization-cpu16 whole sample head in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/warm-up-head
+Download complete: ██████████| 11.6MB,   ???B/s  
+Reconstruction complete: 100%|██████████| 37.2MB / 37.2MB,   ???B/s  
+[compare] mistral-small-4-tokenization-cpu16 whole sample base in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/warm-up-base
+[compare] mistral-small-4-tokenization-cpu16 whole sample base in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/base-1
+[compare] mistral-small-4-tokenization-cpu16 whole sample head in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/head-1
+[compare] mistral-small-4-tokenization-cpu16 whole sample head in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/head-2
+[compare] mistral-small-4-tokenization-cpu16 whole sample base in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/base-2
+[compare] mistral-small-4-tokenization-cpu16 whole sample base in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/base-3
+[compare] mistral-small-4-tokenization-cpu16 whole sample head in /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/sample/head-3
+mistral-small-4-tokenization-cpu16: base 2edfc96f2051, head 604c04fd862b
+CPU only: 16 map workers on CPUs 0-15
+point                   base text-tokens/s  head text-tokens/s  speedup  checks
+whole sample                   4,747,747.0         9,498,680.3    2.001  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.001 (+100.1%, 1 points outside noise)
+[compare] wrote /root/out/mistral-small-4-tokenization-cpu16-tk_tok-code/result.json
