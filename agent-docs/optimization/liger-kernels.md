@@ -40,7 +40,7 @@ and a dash is left unfused, with the reason.
 | GLM-4.7-Flash | `glm4_moe_lite` | ✅ torch's fused `F.rms_norm` in the llama casting mode (`rms_norm_kernel="native"`) | ✅ | — dual interleave/plain MLA | ✅ | ✅ **default** |
 | Laguna | `laguna` | ✅ | ✅ | — half-width on full-attention layers, full on sliding | ✅ | ✅ |
 | Qwen3.8-Flash-Next | `qwen4_exp_text` (the `qwen4_exp` wrapper resolves here) | — one class also runs the hyper-connection norms grouped per stream | — the EP layer owns the experts; the shared expert stays eager | — interleaved mrope | ✅ | ✅ text-only; [forced off under the wrapper](#fused-loss-under-a-multimodal-wrapper) |
-| Nemotron-H | `nemotron_h` (the `nemotron_h_omni` composite resolves here) | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`); not `NemotronHRMSNormGated`, grouped per Mamba group | — no gate half on the experts or `NemotronHMLP` | — its attention takes no rotary | ✅ | ✅ **default**, text-only; [forced off under the composite](#fused-loss-under-a-multimodal-wrapper) |
+| Nemotron-H | `nemotron_h` (the `nemotron_h_omni` composite resolves here) | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`) **+ the grouped gated norm** `NemotronHRMSNormGated` (fla) | — no gate half on the experts or `NemotronHMLP` | — its attention takes no rotary | ✅ | ✅ **default**, text-only; [forced off under the composite](#fused-loss-under-a-multimodal-wrapper) |
 | GLM-5.3-Flash | `glm5_next`, `glm5_next_text` | ✅ the two plain norms **+ the GDN gated norm** (fla) | — clamped at `swiglu_limit` | — NoPE text tower | ✅ | — no `*ForCausalLM`; the `*ForConditionalGeneration` head adds the router aux loss after the projection |
 | Inkling | `inkling_text`, `inkling_mm_model` | ✅ | — trained `global_scale` on the MLP output | — no rotary (learned relative bias) | ✅ | — head divides by `logits_mup_width_multiplier` and truncates to `unpadded_vocab_size` |
 | Inkling 2, Inkling-2-Mini | `inkling2_text`, `inkling2`, `inkling2_loop_text`, `inkling2_loop` | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`); not the weightless `Inkling2UnweightedRMSNorm` | — softcapped SwiGLU (`Inkling2SoftcappedSwiGLU`) | — no rotary (learned relative logits) | ✅ | — head softcaps the logits at `final_logit_softcapping` and truncates to `unpadded_vocab_size` |
@@ -82,9 +82,13 @@ module's own, and `tests/gpu/kernels/test_liger_family_kernels.py` pins that rat
 The gate activation string is the family's own and is refused unless `fla` implements it; its kernel
 dispatches on the string with no else branch, so an unknown gate would apply none at all.
 
-A grouped gated norm is a different function and stays uncovered: Bailing's `*GroupRMSNorm`
-reduces over `hidden_size // group_norm_size`, where a last-dim kernel would normalize the wrong axis and
-still return the right shape.
+A grouped gated norm is a different function, with its own role. Nemotron-H's `NemotronHRMSNormGated` applies
+the SiLU gate first and then normalizes each slice of `group_size` channels, one per Mamba group, where a
+last-dim kernel would normalize the wrong axis and still return the right shape. The spec's
+`group_gated_rms_norm` role binds `fla`'s `rmsnorm_fn` with that `group_size` and the gate before the norm,
+under the same `rms_norm` flag. The kernel keeps the module's fp32 math, and
+`tests/gpu/kernels/test_liger_family_kernels.py` holds its error against an fp64 oracle at most 1.05× the eager
+module's. Bailing's `*GroupRMSNorm`, ungated, stays uncovered.
 
 Cross-entropy is scoped, not process-wide, for every family. Halo's CE patch overrides
 `transformers.loss.loss_utils`' view of `nn`, its single CE call site, leaving `F.cross_entropy` and every
@@ -306,6 +310,13 @@ the [framework comparison](throughput-benchmarks.md#levers-on-packed-64k-and-128
 other pairs are A/B runs of its [short-context setups](throughput-benchmarks.md#short-context-at-16k-and-4k), on FA4.
 With it `outputs.logits` is `None`, which disables entropy logging, and it serves SFT only, since other trainers
 need logits for log-probs.
+
+Liger splits the rows into chunks, and each chunk reads the whole head weight in its forward and in both gradient
+GEMMs. Its default chunk holds about as many logits as the hidden states hold values, so Nemotron-H's 131,072 × 2,688
+head runs 32 chunks at every row count from 1,024 to 32,768. Halo passes the `chunk_mem_const`
+(`resolve_flce_chunk_mem_const`) that keeps one chunk at or under 512 MiB of logits: one chunk up to 2,048 rows at
+that head. The transient logits chunk grows to that budget on every family with the fused loss, and a caller's own
+`chunk_mem_const` wins.
 
 In eval, Liger's `lce_forward` defaults `skip_logits` to `self.training and labels is not None`, so a plain
 `model.eval()` forward with labels materializes full fp32 logits: at 75k eval tokens × 155k vocabulary
