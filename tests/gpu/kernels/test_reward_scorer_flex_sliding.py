@@ -17,6 +17,7 @@ from halo.entrypoints.reward_scoring import load_reward_model, score_conversatio
 from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.models.attention import sdpa_flex_sliding
 from halo.models.attention.sdpa_flex_sliding import SDPA_FLEX_SLIDING
+from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.rank_log import log
 from tests.common.tiny_models import build_wide_head_gemma4_reward_checkpoint
@@ -88,9 +89,11 @@ def test_flex_sliding_scores_match_sdpa(ctx) -> None:
     assert flex_fp32_impl == flex_impl == SDPA_FLEX_SLIDING
     # FlexAttention serves the sliding layer; the 512-wide global layer runs matmul attention.
     assert (flex_fp32_modules, flex_modules) == (1, 1), "premise: one module FlexAttention serves per load"
-    # Every batch is right-padded past the window and the tile, so each served module runs FlexAttention once.
+    # Every batch is right-padded past the window and the tile, so each served module runs FlexAttention once, on a
+    # device that compiles its 256-wide kernel.
     batches = math.ceil(len(_conversations()) / BATCH_SIZE)
-    assert len(flex_calls) == batches * (flex_fp32_modules + flex_modules), "every batch's sliding layer must run it"
+    expected_calls = batches * (flex_fp32_modules + flex_modules) if compiles_tuned_width() else 0
+    assert len(flex_calls) == expected_calls, "every batch's sliding layer must run it"
     assert all(np.isfinite(scores).all() for scores in (flex_fp32, flex, sdpa))
     fp32_error = _relative_error(flex_fp32, reference)
     flex_error, sdpa_error = _relative_error(flex, reference), _relative_error(sdpa, reference)

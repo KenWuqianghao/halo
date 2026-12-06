@@ -1,6 +1,9 @@
-import numpy as np
+import sys
 
-from competition.muse_chess.prepare import board_for_orientation, decode_placement, nearest_position
+import numpy as np
+import pytest
+
+from competition.muse_chess.prepare import board_for_orientation, decode_placement, nearest_position, prepare
 
 
 def test_black_orientation_rotates_pieces_and_both_legends():
@@ -18,3 +21,14 @@ def test_near_duplicate_detection_catches_rotated_position():
     rotated = first[::-1].copy()
     rotated[8] = ord("P")
     assert nearest_position(rotated, np.array([first])) == 1
+
+
+def test_prepare_reports_missing_renderer_before_fetching_assets(monkeypatch, tmp_path):
+    monkeypatch.setitem(sys.modules, "resvg_py", None)
+    monkeypatch.setattr("competition.muse_chess.prepare._download", lambda url: pytest.fail(f"Fetched {url}"))
+    output = tmp_path / "boards"
+
+    with pytest.raises(ModuleNotFoundError, match="Rendering chess sprites requires resvg-py"):
+        prepare(tmp_path / "shard.parquet", output)
+
+    assert not output.exists()
