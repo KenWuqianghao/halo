@@ -57,6 +57,9 @@ GATED_ORACLE_ERROR_FLOOR = 1e-5
 # Eager materializes ~10 intermediates against the kernel's one; measured 2.3-4.6x at the production shape. The floor
 # only has to catch a patch that silently stopped firing.
 GATED_NORM_MIN_SPEEDUP = 1.2
+# (shape, group_size): Mamba-2's mixer norm on Nemotron 3.5 Lightning (64 heads x 64, 8 groups) at 8,192 tokens, and a
+# small batched form. Its input is the scan's fp32 output and its gate a bf16 projection.
+GROUP_GATED_NORM_CASES = (((1, 8192, 4096), 512), ((BATCH, SEQ, 1024), 256))
 LOSS_ATOL = 2e-2  # Both bf16 matmul + fp32 reduction.
 GRAD_COS_MIN = 0.99
 
@@ -114,7 +117,7 @@ def _snapshot_stock_classes(spec) -> dict[str, type]:
     """Captured before any applier runs: one flag swaps both norm roles and the EP check applies ``swiglu`` early, so a
     check capturing its own original afterwards would compare the patched class against itself."""
     module = importlib.import_module(spec.modeling_module)
-    return {name: getattr(module, name) for name in spec.rms_norm + spec.gated_rms_norm + spec.glu_mlp}
+    return {name: getattr(module, name) for name in spec.norm_classes + spec.glu_mlp}
 
 
 def _check_norms(spec, originals, device) -> None:
@@ -239,6 +242,69 @@ def _check_gated_norms(spec, originals, device) -> None:
             for shape in GATED_NORM_SHAPES:
                 _compare_gated_norm(name, original, patched, shape, weight_dtype, device)
         _time_gated_norm(name, original, patched, device)
+
+
+def _compare_group_gated_norm(name, original, patched, shape, group_size, weight_dtype, device) -> None:
+    torch.manual_seed(SEED)
+    weight = torch.empty(shape[-1]).normal_(mean=1.0, std=0.02)
+    x = torch.randn(*shape, device=device, dtype=torch.float32)
+    gate = torch.randn(*shape, device=device, dtype=torch.bfloat16)
+    dy = torch.randn(*shape, device=device, dtype=torch.float32)
+
+    def build(cls, dtype):
+        norm = cls(shape[-1], group_size, eps=NORM_EPS)
+        norm.weight.data.copy_(weight.to(weight_dtype))
+        return norm.to(device=device, dtype=dtype)
+
+    def outputs(norm):
+        norm.zero_grad()
+        xi, gi = x.clone().requires_grad_(True), gate.clone().requires_grad_(True)
+        out = norm(xi, gi)
+        out.backward(dy.to(out.dtype))
+        return out.detach(), xi.grad, gi.grad, norm.weight.grad.clone()
+
+    def function_in_fp64():
+        # The module upcasts to fp32 inside, so the oracle is the function itself in fp64.
+        xi, gi = x.double().requires_grad_(True), gate.double().requires_grad_(True)
+        wi = weight.to(device=device, dtype=weight_dtype).double().requires_grad_(True)
+        gated = (xi * torch.nn.functional.silu(gi)).unflatten(-1, (-1, group_size))
+        out = wi * (gated * torch.rsqrt(gated.pow(2).mean(-1, keepdim=True) + NORM_EPS)).flatten(-2)
+        out.backward(dy.double())
+        return out.detach(), xi.grad, gi.grad, wi.grad
+
+    oracle = function_in_fp64()
+    eager = outputs(build(original, weight_dtype))
+    fused = outputs(build(patched, weight_dtype))
+    assert fused[0].dtype == eager[0].dtype, f"{name} returned {fused[0].dtype} where eager returns {eager[0].dtype}"
+    assert fused[3].dtype == weight_dtype, f"{name} returned a {fused[3].dtype} gradient for a {weight_dtype} weight"
+    keys = ("fwd", "dx", "dgate", "dweight")
+    errors = {key: max_abs_rel_err(fused[i], oracle[i]) for i, key in enumerate(keys)}
+    ratios = {
+        key: errors[key] / max(max_abs_rel_err(eager[i], oracle[i]), GATED_ORACLE_ERROR_FLOOR)
+        for i, key in enumerate(keys)
+    }
+    log(
+        f"  {name} {tuple(shape)}/{group_size} w={weight_dtype}: "
+        + " ".join(f"{key}={errors[key]:.1e}/{ratios[key]:.2f}x" for key in keys)
+    )
+    failing = {key: value for key, value in errors.items() if not value < TOL_GATED_ORACLE}
+    assert not failing, f"{name} {tuple(shape)} errors {failing} exceed {TOL_GATED_ORACLE:.2e}"
+    less_accurate = {key: value for key, value in ratios.items() if not value <= GATED_ORACLE_RATIO_MAX}
+    assert not less_accurate, f"{name} {tuple(shape)} is less accurate than eager by {less_accurate}"
+
+
+def _check_group_gated_norms(spec, originals, device) -> None:
+    """Must reduce per group with the gate applied first: a kernel normalizing the whole row, or gating after the norm,
+    still returns the right shape."""
+    module = importlib.import_module(spec.modeling_module)
+    applier = liger_applier(spec.model_types[0])
+    applier(**_flags(applier, rms_norm=True))
+    for name in spec.group_gated_rms_norm:
+        original, patched = originals[name], getattr(module, name)
+        assert patched is not original, f"{name} was not swapped"
+        for weight_dtype in (torch.bfloat16, torch.float32):
+            for shape, group_size in GROUP_GATED_NORM_CASES:
+                _compare_group_gated_norm(name, original, patched, shape, group_size, weight_dtype, device)
 
 
 def _build_mlp(cls, config):
@@ -499,6 +565,15 @@ def run(ctx) -> dict:
                 checks,
                 f"gated_rms_norm[{spec.model_types[0]}]",
                 lambda spec=spec: _check_gated_norms(spec, stock[spec.model_types[0]], ctx.device),
+            )
+
+    log("\n--- grouped gated RMSNorm (fla) ---")
+    for spec in NATIVE_SPECS:
+        if spec.group_gated_rms_norm:
+            record_check(
+                checks,
+                f"group_gated_rms_norm[{spec.model_types[0]}]",
+                lambda spec=spec: _check_group_gated_norms(spec, stock[spec.model_types[0]], ctx.device),
             )
 
     # Before the per-module GLU check: this needs an EP-wrapped model built from the stock classes.

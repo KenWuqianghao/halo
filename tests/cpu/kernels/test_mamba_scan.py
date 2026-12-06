@@ -1,8 +1,6 @@
 #!/usr/bin/env python
 """Unit tests for the FLA Mamba-2 scan guard and mixer signature discovery."""
 
-from types import SimpleNamespace
-
 import pytest
 import torch
 import torch.nn as nn
@@ -20,23 +18,21 @@ class _FakeMambaMixer(nn.Module):
 
 
 @pytest.mark.parametrize(
-    ("cuda_available", "hopper", "triton_version", "expected"),
+    ("cuda_available", "torch_backward", "dispatch_disabled", "expected"),
     [
-        (False, False, "3.6.0", False),
-        (True, False, "3.6.0", True),
-        (True, True, "3.3.1", True),
-        (True, True, "3.4.0", False),
-        (True, True, "3.6.0", False),
-        (True, True, "3.7.0", False),
-        (True, True, "3.7.1", True),
+        (False, False, False, False),
+        (True, False, False, True),
+        (True, False, True, True),
+        (True, True, False, True),
+        (True, True, True, False),
     ],
 )
-def test_supports_fla_mamba_scan_guards_hopper_triton_bug(
-    monkeypatch, cuda_available, hopper, triton_version, expected
+def test_the_scan_needs_fla_dispatch_where_fla_refuses_its_kernel(
+    monkeypatch, cuda_available, torch_backward, dispatch_disabled, expected
 ):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: cuda_available)
-    monkeypatch.setattr(mamba_scan, "is_hopper_gpu", lambda: hopper)
-    monkeypatch.setattr(mamba_scan, "triton", SimpleNamespace(__version__=triton_version))
+    monkeypatch.setattr(mamba_scan, "uses_torch_gated_backward", lambda: torch_backward)
+    monkeypatch.setattr(mamba_scan.fla_backends, "_DISPATCH_DISABLED", dispatch_disabled)
     assert mamba_scan.supports_fla_mamba_scan() is expected
 
 

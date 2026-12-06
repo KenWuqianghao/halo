@@ -297,6 +297,9 @@ Hybrid sync, with one EP group:
   after accumulating earlier still gets it; a bank with no accumulated gradient keeps `grad=None` and the
   optimizer skips it (`EPConfig.runs_post_backward_sweep`, off only without peers or under
   `fsdp_shard_ep1_experts`).
+  With AdamWBF16 and a power-of-two divisor, the sweep hands the divide to the step
+  (`defer_grad_divisor`, [BF16 Optimizer](../optimization/bf16-optimizer.md#clipping-and-skipping-inside-the-step)), and
+  the clip norm scales the expert bucket by the divisor's square.
 
 More than one EP group registers no hooks at all. The cross-replica `all_reduce(SUM)` those
 topologies need cannot ride a post-accumulate hook: it fires only where a gradient accumulated, so a
@@ -444,8 +447,7 @@ which follow the routing; the small tile serves 128 rows or fewer
 ([Grouped GEMM](../optimization/grouped-gemm.md#tile-selection)). So the same pass runs the layer's own expert FFN, forward and backward, at one row per local expert and at 129 (`_warm_expert_gemm`), with the
 expert adapters on even when that first forward has them off. Its backward takes the gradients of the expert
 parameters as well as the tokens', so it also runs the expert-bias gather's backward, which sits off the tokens'
-path: the one-hot GEMM ([Grouped GEMM](../optimization/grouped-gemm.md#the-duplicate-index-gather-trap)), at those two
-receive sizes ([Limitations](#limitations)). Under `lowp_backend: native` with `lowp_backward_precision: fp8` the pass
+path ([Grouped GEMM](../optimization/grouped-gemm.md#the-duplicate-index-gather-trap)). Under `lowp_backend: native` with `lowp_backward_precision: fp8` the pass
 also warms DeepGEMM's weight-gradient kernel for each trainable expert bank (`warm_fp8_wgrad`).
 
 The warm-up's inputs are zeros, and its backward runs under identity saved-tensor hooks. The expert FFN's
@@ -625,10 +627,6 @@ before the process groups (`reject_ep_without_family`), and one that still patch
 
 **Axis combinations.** EP composes with one of TP, CP, ETP or PP; the allowlist and the topology rules
 on top of it: [Supported combinations](README.md#supported-combinations).
-
-**Kernel warm-up.** GptOss's expert-bias gradient is one cuBLAS GEMM contracting over the receive, whose kernel cuBLAS
-picks by the receive's length, so the [warm-up](#kernels) runs it at its own receive sizes only and a rank can still
-load another kernel for it mid-step the first time its receive falls in a new size class.
 
 **Replica start.** With more than one EP group, the copies the groups hold of a parameter (the expert shards, and
 under [deferred DP](multi-node.md#deferred-cross-replica-sync) the non-expert shards too) are not broadcast at

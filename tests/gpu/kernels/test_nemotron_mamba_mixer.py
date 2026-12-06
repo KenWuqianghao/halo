@@ -8,10 +8,14 @@ import statistics
 import time
 
 import torch
+import torch.nn.functional as F
+from fla.ops.simple_gla import chunk_simple_gla
 from torch.utils.checkpoint import checkpoint
 from transformers import NemotronHConfig
 from transformers.models.nemotron_h import modeling_nemotron_h as nemotron_modeling
 
+from halo.kernels.fla_launch import apply_fla_launch_options
+from halo.kernels.mamba_scan import mamba_chunk_scan_fla
 from halo.models.families import nemotron_h
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
 from tests.common.harness import gpu_test_main, record_check
@@ -38,6 +42,10 @@ _GC_GRAD_REL = 5e-3
 # Peak net of the block's gradients, reentrant recompute, with the per-group scan.
 _RECOMPUTE_MB_PER_TOKEN = 0.85
 _TIMED_PASSES = 5
+# The input kernels round as eager rounds; only sums over a head's values and over rows change order.
+_SCAN_INPUT_GRAD_REL = 1e-3
+# Upstream's default clamp and the release's (0, inf): the first masks some time steps out of the gradient.
+_TIME_STEP_LIMITS = ((1e-3, 0.1), (0.0, float("inf")))
 
 
 def _block(device: torch.device) -> nemotron_modeling.NemotronHBlock:
@@ -156,6 +164,84 @@ def test_the_grouped_body_equals_upstreams(device: torch.device, stock_scan) -> 
         assert fro_rel_err(grads[key], upstream_grad) <= _FP32_SCAN, key
 
 
+def _eager_input_scan(hidden_states, dt, A, B, C, D, dt_bias, dt_limit):
+    """The FLA scan fed by eager torch ops, its inputs built as before the fused input kernels."""
+    dt = torch.clamp(F.softplus(dt + dt_bias.to(dt.dtype)), min=dt_limit[0], max=dt_limit[1]).float()
+    x_f = hidden_states.float()
+    heads_per_group = hidden_states.shape[2] // B.shape[2]
+    out, _ = chunk_simple_gla(
+        q=C.repeat_interleave(heads_per_group, dim=2),
+        k=B.repeat_interleave(heads_per_group, dim=2),
+        v=(x_f * dt[..., None]).to(hidden_states.dtype),
+        g=A.float() * dt,
+        scale=1.0,
+        state_v_first=True,
+    )
+    return out.float() + D[..., None].float() * x_f
+
+
+def test_the_scan_inputs_equal_eager(device: torch.device, dt_limit: tuple[float, float]) -> None:
+    """On strided views laid out as the mixer's projections: the same output bit for bit, gradients within rounding."""
+    config = NEMOTRON_H_RELEASE_TEXT_CONFIG
+    heads, head_dim = config["mamba_num_heads"], config["mamba_head_dim"]
+    groups, state = config["n_groups"], config["ssm_state_size"]
+    inner, conv_dim = heads * head_dim, heads * head_dim + 2 * groups * state
+    generator = torch.Generator(device=device).manual_seed(_SEED)
+
+    def leaf(*shape, dtype=torch.bfloat16, scale=1.0):
+        values = torch.randn(*shape, generator=generator, device=device, dtype=torch.float32) * scale
+        return values.to(dtype).requires_grad_(True)
+
+    # Wide enough that some steps pass softplus's threshold of 20 and some fall under the clamp's floor.
+    projected = leaf(2, 1024, inner + conv_dim + heads, scale=8.0)
+    conv_out = leaf(2, 1024, conv_dim)
+    dt_bias, a_log, d = leaf(heads, dtype=torch.float32), leaf(heads, dtype=torch.float32), leaf(heads)
+    leaves = {"projected": projected, "conv_out": conv_out, "dt_bias": dt_bias, "A_log": a_log, "D": d}
+
+    def run(scan):
+        dt = projected[..., inner + conv_dim :]
+        hidden_states, B, C = conv_out.split([inner, groups * state, groups * state], dim=-1)
+        output = scan(
+            hidden_states.view(2, 1024, heads, head_dim),
+            dt,
+            -torch.exp(a_log),
+            B.view(2, 1024, groups, state),
+            C.view(2, 1024, groups, state),
+            d,
+            dt_bias,
+            dt_limit,
+        )
+        grads = torch.autograd.grad(output.pow(2).sum(), list(leaves.values()))
+        return output.detach(), dict(zip(leaves, grads, strict=True))
+
+    def fused(hidden_states, dt, A, B, C, D, dt_bias, dt_limit):
+        return mamba_chunk_scan_fla(hidden_states, dt, A, B, C, D, dt_bias, None, True, dt_limit, False)[0]
+
+    (eager, eager_grads), (ours, grads) = run(_eager_input_scan), run(fused)
+    assert torch.equal(ours, eager), f"the output moved by {max_abs_rel_err(ours, eager):.2e}"
+    errors = {name: fro_rel_err(grads[name], eager_grads[name]) for name in leaves}
+    log(f"  limit {dt_limit}: " + " ".join(f"{name}={error:.1e}" for name, error in errors.items()))
+    assert all(error <= _SCAN_INPUT_GRAD_REL for error in errors.values()), errors
+
+
+def test_a_nan_time_step_stays_nan(device: torch.device) -> None:
+    """A NaN time step must reach the output as eager's does, so the step guard sees it."""
+    heads, head_dim, groups, state = 8, 64, 2, 128
+    generator = torch.Generator(device=device).manual_seed(_SEED)
+
+    def leaf(*shape, dtype=torch.bfloat16):
+        return torch.randn(*shape, generator=generator, device=device, dtype=torch.float32).to(dtype)
+
+    x, dt = leaf(1, 256, heads, head_dim), leaf(1, 256, heads)
+    dt[0, 100, 3] = float("nan")
+    args = (x, dt, -torch.exp(leaf(heads, dtype=torch.float32)), leaf(1, 256, groups, state))
+    args += (leaf(1, 256, groups, state), leaf(heads), leaf(heads, dtype=torch.float32))
+    eager = _eager_input_scan(*args, (0.0, float("inf")))
+    ours = mamba_chunk_scan_fla(*args, None, True, (0.0, float("inf")), False)[0]
+    assert eager.isnan().any(), "the eager chain no longer propagates a NaN time step"
+    assert torch.equal(ours.isnan(), eager.isnan())
+
+
 def _checkpointed(block, use_reentrant: bool | None):
     """The layer's own checkpoint path, as a trainer enables it."""
     block.gradient_checkpointing = use_reentrant is not None
@@ -223,6 +309,8 @@ def run(ctx):
     stock_scan = nemotron_modeling.mamba2_chunk_scan
     stock_fused = nemotron_modeling.mamba2_split_conv1d_scan_combined
     apply_nemotron_h_patches()
+    # As a model load does: on SM90 under a miscompiling Triton, fla's gated chunk backward runs Halo's torch kernel.
+    apply_fla_launch_options()
     device = ctx.device
     checks: dict[str, bool] = {}
     record_check(checks, "the_conv_kernel_runs", lambda: test_the_conv_kernel_runs(device))
@@ -240,6 +328,13 @@ def run(ctx):
     record_check(
         checks, "the_grouped_body_equals_upstreams", lambda: test_the_grouped_body_equals_upstreams(device, stock_scan)
     )
+    for dt_limit in _TIME_STEP_LIMITS:
+        record_check(
+            checks,
+            f"the_scan_inputs_equal_eager[{dt_limit}]",
+            functools.partial(test_the_scan_inputs_equal_eager, device, dt_limit),
+        )
+    record_check(checks, "a_nan_time_step_stays_nan", functools.partial(test_a_nan_time_step_stays_nan, device))
     for use_reentrant in (True, False):
         for name, lengths in (("whole_row", None), ("documents", _DOCUMENTS["even"])):
             record_check(
