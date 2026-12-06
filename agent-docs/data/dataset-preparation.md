@@ -276,6 +276,12 @@ the `fork` start method, the Linux default, each worker inherits the callable an
 captured tokenizer is never pickled. Under another start method the callable is pickled once per map. A 190-worker bake
 of `HuggingFaceH4/ultrachat_200k` took 69 s as chat rows and 50 s as packed text with one pickle per map.
 
+The tool loads its tokenizer through `load_pretrained_tokenizer` (`halo/model_loading/tokenizer_setup.py`). A local
+tokenizer whose `tokenizer_config.json` holds no `added_tokens_decoder`, with no `special_tokens_map.json` or
+`added_tokens.json` beside it, gets that table from the leading `added_tokens` member of `tokenizer.json`. Without it,
+transformers decodes the whole file in Python to build the same table. The tokenizer is the same; the load of the
+Gemma 4, Mistral Small 4 and Muse Glimmer tokenizers takes 0.15 to 0.2 s less on an M1 Pro.
+
 A raw-text bake tokenizes each batch of documents into Arrow columns, `int32` ids and an `int8` mask
 (`build_text_batch_processor`, `halo/data/pipeline/text_rows.py`). A tokenizer on transformers' stock fast encode path
 encodes the batch in one backend call that skips character offsets; any other tokenizer encodes document by document.

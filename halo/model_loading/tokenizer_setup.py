@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import os
+import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from jinja2 import TemplateError
+from tokenizers import AddedToken
 from transformers import AutoProcessor, AutoTokenizer, PreTrainedModel, PreTrainedTokenizer, PreTrainedTokenizerBase
+from transformers.tokenization_utils_base import (
+    ADDED_TOKENS_FILE,
+    FULL_TOKENIZER_FILE,
+    SPECIAL_TOKENS_MAP_FILE,
+    TOKENIZER_CONFIG_FILE,
+)
 from transformers.utils import cached_file
 
 from halo.model_loading.tokenizer_backend import resolve_tokenizer_backend
@@ -40,6 +49,8 @@ _GROWN_VOCABULARY_ATTR = "_halo_grown_vocabulary"
 
 _TOKENIZER_FILES = ("tokenizer.json", "tokenizer_config.json", "vocab.json", "tokenizer.model")
 
+_JSON_WHITESPACE = re.compile(r"[ \t\n\r]*")
+
 
 def _holds_no_tokenizer(processing_class, path: str, revision: str | None) -> bool:
     """transformers 5 builds a ``model_type``'s tokenizer class with no file behind it, a vocabulary of its special
@@ -49,6 +60,57 @@ def _holds_no_tokenizer(processing_class, path: str, revision: str | None) -> bo
         return False
     lookup = {"_raise_exceptions_for_missing_entries": False, "_raise_exceptions_for_connection_errors": False}
     return not any(cached_file(path, name, revision=revision, **lookup) for name in _TOKENIZER_FILES)
+
+
+def _read_leading_json_member(path: str, name: str) -> Any:
+    """The value of the top-level member ``name`` of the JSON object in ``path``, or None when it has none. Decodes
+    only the members before it: ``tokenizers`` writes ``added_tokens`` ahead of the vocabulary and merges."""
+    with open(path, encoding="utf-8") as handle:
+        text = handle.read()
+    decoder = json.JSONDecoder()
+    index = _JSON_WHITESPACE.match(text).end()
+    if text[index : index + 1] != "{":
+        raise json.JSONDecodeError("Expecting '{'", text, index)
+    index = _JSON_WHITESPACE.match(text, index + 1).end()
+    while text[index : index + 1] == '"':
+        key, index = decoder.raw_decode(text, index)
+        index = _JSON_WHITESPACE.match(text, index).end()
+        value, index = decoder.raw_decode(text, _JSON_WHITESPACE.match(text, index + 1).end())
+        if key == name:
+            return value
+        index = _JSON_WHITESPACE.match(text, index).end()
+        if text[index : index + 1] == ",":
+            index = _JSON_WHITESPACE.match(text, index + 1).end()
+    return None
+
+
+def _find_legacy_added_tokens(path: str) -> dict[int, AddedToken] | None:
+    """The ``added_tokens_decoder`` transformers builds from ``tokenizer.json``'s ``added_tokens`` for a local tokenizer
+    whose ``tokenizer_config.json`` holds none, with no other legacy file beside it; None for any other tokenizer."""
+    config_file = os.path.join(path, TOKENIZER_CONFIG_FILE)
+    tokenizer_file = os.path.join(path, FULL_TOKENIZER_FILE)
+    if not (os.path.isfile(config_file) and os.path.isfile(tokenizer_file)):
+        return None
+    if any(os.path.exists(os.path.join(path, name)) for name in (SPECIAL_TOKENS_MAP_FILE, ADDED_TOKENS_FILE)):
+        return None
+    with open(config_file, encoding="utf-8") as handle:
+        config = json.load(handle)
+    if "added_tokens_decoder" in config or "fast_tokenizer_files" in config:
+        return None
+    added_tokens = _read_leading_json_member(tokenizer_file, "added_tokens")
+    if added_tokens is None:
+        return None
+    return {token.pop("id"): AddedToken(**token) for token in added_tokens}
+
+
+def load_pretrained_tokenizer(path: str, **kwargs) -> PreTrainedTokenizerBase:
+    """``AutoTokenizer.from_pretrained(path, **kwargs)``. A local tokenizer that ships its added tokens only in
+    ``tokenizer.json`` gets them as ``added_tokens_decoder``, read from that leading member alone: transformers'
+    legacy path otherwise decodes the whole file in Python to build the same table."""
+    added_tokens = None if "added_tokens_decoder" in kwargs else _find_legacy_added_tokens(path)
+    if added_tokens is not None:
+        kwargs["added_tokens_decoder"] = added_tokens
+    return AutoTokenizer.from_pretrained(path, **kwargs)
 
 
 def load_processing_class(path: str, *, trust_remote_code: bool = False, revision: str | None = None):
