@@ -26,22 +26,24 @@ The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per P
 - A local Parquet input loads through one pyarrow read into a memory-mapped Arrow IPC file (`halo/data/sources/loading.py`), and the bake loads it beside the tokenizer.
 - The `bfd` pack of the bake runs on Arrow columns with numpy (`halo/data/pipeline/bfd_pack.py`).
 - Maps inside `scratch_dataset_maps` skip the cache fingerprint.
+- Where the backend normalizer is NFC and a text is already in NFC, or the normalizer is a one-character `Replace` that no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (`find_python_normalizer` in `halo/data/pipeline/text_rows.py`).
+- Each forked map worker encodes with the Rust tokenizer's batch threads on, in a Rayon pool of ceil(2 x usable CPUs / workers) threads. The parent stays serial (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`).
 
 The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
 
 ## Result
 
-4,447,837.1 text-tokens/s without the change and 8,797,507.7 text-tokens/s with it, a gain of 97.79%. The conditions:
+6,372,842.1 text-tokens/s without the change and 13,510,823.4 text-tokens/s with it, a gain of 112.01%. The conditions:
 
 - reference row `gpt-oss-20b-tokenization-cpu16`, with the tokenizer of openai/gpt-oss-20b, and the kit of `base_commit` `2edfc96f`
-- CPU only: 16 map workers on CPUs 0-15, in a B200 container with 17 CPUs on Modal
+- CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal with a hard limit of 16 CPUs
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 - every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
 Measured points:
 
-- whole sample: 4,447,837.1 -> 8,797,507.7 text-tokens/s
+- whole sample: 6,372,842.1 -> 13,510,823.4 text-tokens/s
 
 ## How to reproduce
 
@@ -49,7 +51,7 @@ Measured points:
 python scripts/benchmarks/reference/compare.py measure gpt-oss-20b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. Each measured launch took 29.6 s (head) and 41.0 s (base) from launch to exit, with the model and sample cached.
+It uses CPUs only, measured on a B200 node. Each measured launch took 20.3 s (head) and 28.6 s (base) from launch to exit, with the model and sample cached.
 
 ## What it builds on
 

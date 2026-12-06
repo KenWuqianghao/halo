@@ -1,6 +1,8 @@
 """Text row processors: the per-row chat render and tokenization a coordinated map runs over a text corpus."""
 
 import functools
+import json
+import unicodedata
 from collections.abc import Callable
 from typing import Any
 
@@ -8,6 +10,7 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 from datasets import Dataset
+from tokenizers import Tokenizer, normalizers
 from transformers import PreTrainedTokenizer, TokenizersBackend
 from transformers.tokenization_utils_base import TruncationStrategy
 from transformers.utils import PaddingStrategy
@@ -218,11 +221,72 @@ def can_ignore_bpe_merges(tokenizer: PreTrainedTokenizer) -> bool:
     return True
 
 
+def _keep_if_nfc(text: str) -> str | None:
+    """``text`` where it is already in NFC, else None. The backend's NFC returns such text unchanged: its Unicode data
+    (9.0) is older than Python's, and the normalization stability policy keeps NFC text NFC in an older version."""
+    return text if unicodedata.is_normalized("NFC", text) else None
+
+
+def _replace_character(text: str, *, pattern: str, content: str) -> str:
+    return text.replace(pattern, content)
+
+
+def find_python_normalizer(tokenizer: PreTrainedTokenizer) -> Callable[[str], str | None] | None:
+    """A function that returns a text as the backend's whole normalizer would, or None where it cannot tell: for an NFC
+    normalizer, and for a one-character ``Replace`` no added token matched before normalization can tell apart. None
+    for any other normalizer."""
+    backend = tokenizer.backend_tokenizer
+    normalizer = getattr(backend, "normalizer", None)
+    if isinstance(normalizer, normalizers.NFC):
+        return _keep_if_nfc
+    if not isinstance(normalizer, normalizers.Replace):
+        return None
+    state = json.loads(normalizer.__getstate__())
+    pattern, content = state["pattern"].get("String"), state["content"]
+    if pattern is None or len(pattern) != 1 or len(content) != 1:
+        return None
+    # A token matched on the raw text would see the replaced characters, or the whitespace beside it, change.
+    raw_matched = [token for token in backend.get_added_tokens_decoder().values() if not token.normalized]
+    if any(
+        token.single_word or token.lstrip or token.rstrip or pattern in token.content or content in token.content
+        for token in raw_matched
+    ):
+        return None
+    return functools.partial(_replace_character, pattern=pattern, content=content)
+
+
+def _encode_batch(backend: Tokenizer, texts: list[str]) -> list[list[int]]:
+    return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+
+
+def _encode_python_normalized(
+    backend: Tokenizer, texts: list[str], normalize: Callable[[str], str | None]
+) -> list[list[int]]:
+    """:func:`_encode_batch` with each text ``normalize`` returns encoded through no normalizer; a text it returns None
+    for keeps the backend's."""
+    normalized = [normalize(text) for text in texts]
+    held = backend.normalizer
+    backend.normalizer = None
+    try:
+        done = iter(_encode_batch(backend, [text for text in normalized if text is not None]))
+    finally:
+        backend.normalizer = held
+    if all(text is not None for text in normalized):
+        return list(done)
+    rest = iter(_encode_batch(backend, [text for text, kept in zip(texts, normalized, strict=True) if kept is None]))
+    return [next(rest) if kept is None else next(done) for kept in normalized]
+
+
 def _encode_in_one_call(
-    tokenizer: PreTrainedTokenizer, texts: list[str], *, ignore_merges: bool = False
+    tokenizer: PreTrainedTokenizer,
+    texts: list[str],
+    *,
+    ignore_merges: bool = False,
+    normalize: Callable[[str], str | None] | None = None,
 ) -> list[list[int]]:
     """Each text's ids as ``tokenizer(text, add_special_tokens=False, truncation=False)`` returns them, from one backend
-    call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts."""
+    call that skips the character offsets. Only for a tokenizer :func:`_is_stock_fast_encode` accepts, and with
+    ``normalize`` only from :func:`find_python_normalizer`."""
     # The backend state the stock path sets before it encodes.
     tokenizer.set_truncation_and_padding(
         padding_strategy=PaddingStrategy.DO_NOT_PAD,
@@ -234,13 +298,14 @@ def _encode_in_one_call(
     )
     backend = tokenizer.backend_tokenizer
     backend.encode_special_tokens = tokenizer.split_special_tokens
+    encode = functools.partial(_encode_python_normalized, normalize=normalize) if normalize else _encode_batch
     if not ignore_merges:
-        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+        return encode(backend, texts)
     model = backend.model
     previous = model.ignore_merges
     model.ignore_merges = True
     try:
-        return [encoding.ids for encoding in backend.encode_batch_fast(texts, add_special_tokens=False)]
+        return encode(backend, texts)
     finally:
         model.ignore_merges = previous
 
@@ -273,16 +338,17 @@ def build_text_batch_processor(
     leaves the overflow to the strategy (``bfd_split`` keeps it, ``bfd`` drops it)."""
     if _is_stock_fast_encode(tokenizer):
         use_ignore_merges = can_ignore_bpe_merges(tokenizer)
-        encode = (
-            functools.partial(_encode_in_one_call, ignore_merges=True) if use_ignore_merges else _encode_in_one_call
+        normalize = find_python_normalizer(tokenizer)
+        encode = functools.partial(_encode_in_one_call, ignore_merges=use_ignore_merges, normalize=normalize)
+        paths = [
+            *(["verified BPE ignore_merges fast path"] if use_ignore_merges else []),
+            *(["normalized in Python"] if normalize else []),
+        ]
+        logger.info(
+            "Raw-text tokenization: %s encodes each batch in one backend call%s",
+            type(tokenizer).__name__,
+            f" ({', '.join(paths)})" if paths else "",
         )
-        if use_ignore_merges:
-            logger.info(
-                "Raw-text tokenization: %s encodes each batch in one backend call (verified BPE ignore_merges fast path)",
-                type(tokenizer).__name__,
-            )
-        else:
-            logger.info("Raw-text tokenization: %s encodes each batch in one backend call", type(tokenizer).__name__)
     else:
         encode = _encode_each
         logger.info(

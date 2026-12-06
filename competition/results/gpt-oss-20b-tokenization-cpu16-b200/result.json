@@ -27,11 +27,11 @@
  ],
  "warm_up": "run",
  "base_commit": "2edfc96f20515d17341b90bbee25ac3186076df2",
- "head_commit": "615a3b9f0ffb8061e1d161a943b168363e050e7d",
+ "head_commit": "604c04fd862b8bf9a82a35a8f9d93f2198a6fcc0",
  "head": {
-  "commit": "615a3b9f0ffb8061e1d161a943b168363e050e7d",
-  "modified": true,
-  "changes_sha256": "8cfc77fb7f22d9a8934456cf4f43505f6e589d7cd7576a3ab3a9be57abb28c31"
+  "commit": "604c04fd862b8bf9a82a35a8f9d93f2198a6fcc0",
+  "modified": false,
+  "changes_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
  },
  "head_changed_during_run": false,
  "config": "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml",
@@ -368,79 +368,79 @@
    "fit_problems": [],
    "base_fits": true,
    "head_fits": true,
-   "base_rate": 4447837.0598590765,
+   "base_rate": 6372842.083209344,
    "base_repeats": [
-    4396667.460502518,
-    4447837.0598590765,
-    4464279.587705406
+    6382763.112407767,
+    6289114.005528274,
+    6372842.083209344
    ],
-   "base_launch_seconds": 41.0,
-   "base_cpu_share": 0.6966492706786619,
+   "base_launch_seconds": 28.6,
+   "base_cpu_share": 0.6855732101031842,
    "base_cgroup_cpu_share": null,
    "base_launches": [
     {
-     "tokens_per_second": 4396667.460502518,
-     "tokenize_s": 22.898,
-     "cpu_seconds": 255.23,
-     "launch_seconds": 41.0,
+     "tokens_per_second": 6382763.112407767,
+     "tokenize_s": 15.773,
+     "cpu_seconds": 175.3,
+     "launch_seconds": 28.6,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-1"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/base-1"
     },
     {
-     "tokens_per_second": 4447837.0598590765,
-     "tokenize_s": 22.634,
-     "cpu_seconds": 252.22,
-     "launch_seconds": 41.2,
+     "tokens_per_second": 6289114.005528274,
+     "tokenize_s": 16.008,
+     "cpu_seconds": 175.55,
+     "launch_seconds": 28.6,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-2"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/base-2"
     },
     {
-     "tokens_per_second": 4464279.587705406,
-     "tokenize_s": 22.551,
-     "cpu_seconds": 251.66,
-     "launch_seconds": 40.6,
+     "tokens_per_second": 6372842.083209344,
+     "tokenize_s": 15.797,
+     "cpu_seconds": 173.28,
+     "launch_seconds": 28.7,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/base-3"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/base-3"
     }
    ],
-   "head_rate": 8797507.73654922,
+   "head_rate": 13510823.379853204,
    "head_repeats": [
-    8349094.58439582,
-    8815461.424548255,
-    8797507.73654922
+    13510823.379853204,
+    13610406.31513766,
+    13507477.999625627
    ],
-   "head_launch_seconds": 29.6,
-   "head_cpu_share": 0.7345745563111628,
+   "head_launch_seconds": 20.3,
+   "head_cpu_share": 0.7062829525483304,
    "head_cgroup_cpu_share": null,
    "head_launches": [
     {
-     "tokens_per_second": 8349094.58439582,
-     "tokenize_s": 12.058,
-     "cpu_seconds": 141.72,
-     "launch_seconds": 30.3,
+     "tokens_per_second": 13510823.379853204,
+     "tokenize_s": 7.451,
+     "cpu_seconds": 82.88,
+     "launch_seconds": 20.5,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-1"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/head-1"
     },
     {
-     "tokens_per_second": 8815461.424548255,
-     "tokenize_s": 11.42,
-     "cpu_seconds": 134.98,
-     "launch_seconds": 29.6,
+     "tokens_per_second": 13610406.31513766,
+     "tokenize_s": 7.397,
+     "cpu_seconds": 83.59,
+     "launch_seconds": 20.3,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-2"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/head-2"
     },
     {
-     "tokens_per_second": 8797507.73654922,
-     "tokenize_s": 11.443,
-     "cpu_seconds": 133.45,
-     "launch_seconds": 29.2,
+     "tokens_per_second": 13507477.999625627,
+     "tokenize_s": 7.453,
+     "cpu_seconds": 85.78,
+     "launch_seconds": 20.2,
      "cgroup_cpu_seconds": null,
-     "dir": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-3"
+     "dir": "/tmp/out/gptoss-tok-c16/sample/head-3"
     }
    ],
-   "noise_margin": 0.03040225003432577,
+   "noise_margin": 0.017854742622514602,
    "within_noise": false,
-   "speedup": 1.9779294111165024,
+   "speedup": 2.120062478160324,
    "checks": {
     "inputs": {
      "pass": true,
@@ -479,25 +479,25 @@
     "cold_launches": {
      "limit": 4.0,
      "base": {
-      "warm_up_s": 22.672,
-      "measured_median_s": 22.634,
-      "ratio": 1.002,
-      "warm_up_launch_s": 40.8
+      "warm_up_s": 15.927,
+      "measured_median_s": 15.797,
+      "ratio": 1.008,
+      "warm_up_launch_s": 28.9
      },
      "head": {
-      "warm_up_s": 11.464,
-      "measured_median_s": 11.443,
-      "ratio": 1.002,
-      "warm_up_launch_s": 29.6
+      "warm_up_s": 7.371,
+      "measured_median_s": 7.451,
+      "ratio": 0.989,
+      "warm_up_launch_s": 20.3
      },
      "problems": [],
      "pass": true
     },
     "whole_launch": {
-     "clock_saved_s": 11.19,
-     "launch_saved_s": 11.4,
-     "needed_s": -1.61,
-     "margin_s": 13.01,
+     "clock_saved_s": 8.35,
+     "launch_saved_s": 8.3,
+     "needed_s": -3.74,
+     "margin_s": 12.04,
      "problems": [],
      "pass": true
     }
@@ -505,14 +505,14 @@
   }
  ],
  "verdict": {
-  "gain": 1.9779294111165024,
+  "gain": 2.120062478160324,
   "points_measured": 1,
   "points_outside_noise": 1,
   "points_fit_on_head_only": [],
   "failed": [],
   "pass": true
  },
- "wall_seconds": 314.8,
- "launch_seconds": 282.3,
+ "wall_seconds": 259.4,
+ "launch_seconds": 196.1,
  "launches": 8
 }

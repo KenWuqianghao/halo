@@ -1,13 +1,13 @@
 {
  "mode": "tokenization",
- "tokenize_s": 11.42,
- "load_s": 2.126,
- "cpu_seconds": 134.98,
+ "tokenize_s": 7.397,
+ "load_s": 1.288,
+ "cpu_seconds": 83.59,
  "cgroup_cpu_seconds": null,
  "cgroup_outside_run": null,
  "tokenized_rows": 100000,
  "total_tokens": 100674116,
- "tokens_per_second": 8815461.424548255,
+ "tokens_per_second": 13610406.31513766,
  "content_sha256": "ea1f4b362cba9fb02f5bdd1b1b4f13241bd0a8a33cf168711b65f74480ceb70c",
  "batch_digests": {
   "0": [
@@ -410,12 +410,12 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/scratch/ref/results/gpt-oss-20b-tokenization-cpu16/sample/head-2/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/tmp/out/gptoss-tok-c16/sample/head-2/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
- "cpu_count": 17,
- "cpus_usable": 17,
+ "cpu_count": 16,
+ "cpus_usable": 16,
  "cpus_pinned": [
   0,
   1,
@@ -448,14 +448,14 @@
   "HALO_DATASET_NUM_PROC": "16",
   "TOKENIZERS_PARALLELISM": "false",
   "RAYON_NUM_THREADS": null,
-  "OMP_NUM_THREADS": "17"
+  "OMP_NUM_THREADS": "16"
  },
- "tokenizer": "/scratch/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee",
+ "tokenizer": "/tmp/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee",
  "tokenizer_sha256": "5d166cf76a735006c818d9bbd4e4052ec03011c243969a1b6d6697685bc77b70",
  "tokenizer_backend": "hf",
  "max_length": 4096,
  "packing_strategy": "bfd",
- "halo_commit": "615a3b9f0ffb8061e1d161a943b168363e050e7d",
+ "halo_commit": "604c04fd862b8bf9a82a35a8f9d93f2198a6fcc0",
  "versions": {
   "python": "3.12.3",
   "transformers": "5.24.1",
@@ -466,5 +466,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "82c21b1f69a1c47ed5e7a259291b3b989c21c7e990560c1abafd99e66b99dd4b"
+ "config_sha256": "8fe436a3b931af0c734e63e413912a822a757721673bf024ca1528a19a44d8bd"
 }
