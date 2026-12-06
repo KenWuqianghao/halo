@@ -15,10 +15,10 @@ from halo.models.attention import sdpa_flex_sliding
 from halo.models.attention.backend_setup import patch_sdpa_for_wide_heads
 from halo.models.attention.sdpa_flex_sliding import register_flex_sliding_attention, warm_flex_sliding_kernels
 from tests.common.attention_stubs import causal_attention
-from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.models import TINY_GEMMA4_WIDE_HEAD_CONFIG, TINY_STEP3P7_CONFIG, TINY_STEP3P7_VISION_CONFIG
 from tests.common.numerics import fro_rel_err
+from tests.gpu.kernels.flex_tuned_width import compiles_tuned_width
 
 LAYERS = TINY_STEP3P7_CONFIG["num_hidden_layers"]
 PACKINGS = ([150, 30, 90], [100, 7, 200])
