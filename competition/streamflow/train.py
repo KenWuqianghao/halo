@@ -4,10 +4,25 @@ import argparse
 import subprocess
 from pathlib import Path
 
+import pyarrow.parquet as pq
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
 RECIPE = Path(__file__).with_name("train.yaml")
+
+
+def resolve_training_data(argument: str) -> str:
+    """Select the train split and reject any held-out rows in local data."""
+    source = Path(argument)
+    if source.is_file():
+        splits = pq.read_table(source, columns=["split"])["split"].unique().to_pylist()
+        if splits != ["train"]:
+            raise ValueError(f"Expected only train rows in {source}, got {splits!r}")
+        return str(source.resolve())
+    dataset, marker, split = argument.rpartition("@")
+    if marker and split != "train":
+        raise ValueError(f"Expected the train split, got {split!r}")
+    return f"{dataset if marker else argument}@train"
 
 
 def main() -> None:
@@ -19,10 +34,9 @@ def main() -> None:
     if args.steps < 0:
         parser.error("--steps cannot be negative")
 
+    data = resolve_training_data(args.data)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=True)
-    source = Path(args.data)
-    data = str(source.resolve()) if source.is_file() else args.data
     config = yaml.safe_load(RECIPE.read_text(encoding="utf-8"))
     config.update(dataset=[data], output_dir=str(root / "checkpoint"))
     if args.steps:

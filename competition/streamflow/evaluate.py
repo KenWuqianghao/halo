@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from contextlib import nullcontext
 from dataclasses import asdict, dataclass
 from datetime import date
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from math import isfinite
 from pathlib import Path
 from statistics import mean
@@ -19,6 +19,7 @@ from typing import Any
 
 import torch
 from datasets import Image, load_dataset
+from huggingface_hub import HfApi
 from peft import PeftModel
 from transformers import AutoProcessor
 
@@ -205,20 +206,72 @@ def _case_seed(case_id: str, seed: int) -> int:
     return int.from_bytes(sha256(f"{seed}:{case_id}".encode()).digest()[:8], "big")
 
 
+def _source_identity(source: str, repo_type: str, revision: str | None, local_file: Path | None) -> dict:
+    if local_file is not None:
+        if revision is not None:
+            raise ValueError(f"A local {repo_type} input uses a file digest rather than a Hub revision: {local_file}")
+        with local_file.open("rb") as stream:
+            return {"sha256": file_digest(stream, "sha256").hexdigest()}
+    resolved = HfApi().repo_info(source, repo_type=repo_type, revision=revision).sha
+    if not resolved:
+        raise ValueError(f"Could not resolve a Hub commit for {repo_type} {source!r} at revision {revision!r}")
+    return {"revision": resolved}
+
+
+def _adapter_identity(source: str, revision: str | None) -> dict:
+    path = Path(source)
+    weights = path / "adapter_model.safetensors" if path.is_dir() else None
+    return {"id": source, **_source_identity(source, "model", revision, weights)}
+
+
+def _load_evaluation_data(data: str, *, split: str, revision: str | None, offset: int, limit: int | None):
+    path = Path(data)
+    local_file = path if path.suffix == ".parquet" else None
+    identity = _source_identity(data, "dataset", revision, local_file)
+    if local_file is not None:
+        # The Parquet loader calls its one physical split train, regardless of the split named in the rows.
+        dataset = load_dataset("parquet", data_files=data, split="train")
+    else:
+        dataset = load_dataset(data, split=split, revision=identity["revision"])
+    required_columns = {"id", "image", "messages", "task", "target_json", "split"}
+    if missing := required_columns.difference(dataset.column_names):
+        raise ValueError(f"Evaluation data is missing columns: {sorted(missing)}")
+    total_rows = len(dataset)
+    actual_splits = dataset.unique("split")
+    if actual_splits != [split]:
+        raise ValueError(f"Requested split {split!r}, but evaluation data contains splits {actual_splits!r}")
+    if not 0 <= offset <= total_rows:
+        raise ValueError(f"Evaluation offset {offset} must be between 0 and the split length {total_rows}")
+    stop = min(offset + limit, total_rows) if limit is not None else total_rows
+    dataset = dataset.select(range(offset, stop))
+    return dataset, {
+        "source": data,
+        "split": split,
+        **identity,
+        "offset": offset,
+        "limit": limit,
+        "total_rows": total_rows,
+        "selected_rows": len(dataset),
+    }
+
+
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", required=True, help="Local Parquet path or Hugging Face dataset ID")
     parser.add_argument("--output", required=True, type=Path, help="Output JSON path")
     parser.add_argument("--seeds", type=int, nargs="+", default=[42])
     parser.add_argument("--adapter", help="PEFT adapter directory or Hugging Face model ID")
-    parser.add_argument("--limit", type=int, help="Evaluate only the first N cases for a smoke run")
-    parser.add_argument("--split", default="test", help="Split to use for a Hugging Face dataset")
+    parser.add_argument("--offset", type=int, default=0, help="Skip this many cases before applying --limit")
+    parser.add_argument("--limit", type=int, help="Maximum number of cases to evaluate after the offset")
+    parser.add_argument("--split", choices=("dev", "test"), default="test", help="Expected split in every row")
     parser.add_argument("--data-revision", help="Hugging Face dataset revision")
     parser.add_argument("--adapter-revision", help="Hugging Face adapter revision")
     parser.add_argument("--max-new-tokens", default=512, type=int)
     parser.add_argument("--reasoning-effort", choices=("low", "medium", "high"), default="high")
     parser.add_argument("--temperature", type=float, default=0.0, help="Use 0 for greedy decoding")
     args = parser.parse_args()
+    if args.offset < 0:
+        parser.error("--offset must be nonnegative")
     if args.limit is not None and args.limit < 1:
         parser.error("--limit must be positive")
     if args.max_new_tokens < 1 or not isfinite(args.temperature) or args.temperature < 0:
@@ -234,21 +287,17 @@ def main() -> None:
     args = _parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    if Path(args.data).suffix == ".parquet":
-        split = "train"  # The Parquet loader names its single split train, including files of held-out cases.
-        dataset = load_dataset("parquet", data_files=args.data, split=split)
-    else:
-        split = args.split
-        dataset = load_dataset(args.data, split=split, revision=args.data_revision)
-    required_columns = {"id", "image", "messages", "task", "target_json"}
-    if missing := required_columns.difference(dataset.column_names):
-        raise ValueError(f"Evaluation data is missing columns: {sorted(missing)}")
-    if args.limit is not None:
-        dataset = dataset.select(range(min(args.limit, len(dataset))))
+    dataset, data_identity = _load_evaluation_data(
+        args.data, split=args.split, revision=args.data_revision, offset=args.offset, limit=args.limit
+    )
     ids = list(dataset["id"])
-    if not ids or len(set(ids)) != len(ids) or any(not isinstance(case_id, str) or not case_id for case_id in ids):
+    if not ids:
+        raise ValueError("Evaluation selection contains no cases")
+    if len(set(ids)) != len(ids) or any(not isinstance(case_id, str) or not case_id for case_id in ids):
         raise ValueError("Evaluation data must have nonempty, unique case IDs")
     dataset = dataset.cast_column("image", Image())
+    adapter_identity = _adapter_identity(args.adapter, args.adapter_revision) if args.adapter else None
+    logger.info("Evaluating %d rows from the %s split, starting at offset %d", len(dataset), args.split, args.offset)
 
     if not torch.cuda.is_available():
         raise RuntimeError("Muse Glimmer evaluation needs a CUDA device with room for its BF16 weights")
@@ -260,8 +309,8 @@ def main() -> None:
         MODEL_ID, revision=MODEL_REVISION, device_map={"": device}, dtype=torch.bfloat16, attn_implementation="sdpa"
     )
     finalize_loaded_model(model)
-    if args.adapter:
-        model = PeftModel.from_pretrained(model, args.adapter, revision=args.adapter_revision)
+    if adapter_identity is not None:
+        model = PeftModel.from_pretrained(model, adapter_identity["id"], revision=adapter_identity.get("revision"))
     model.eval()
 
     do_sample = args.temperature > 0
@@ -314,8 +363,8 @@ def main() -> None:
 
     report = {
         "model": {"id": MODEL_ID, "revision": MODEL_REVISION},
-        "adapter": {"id": args.adapter, "revision": args.adapter_revision} if args.adapter else None,
-        "data": {"source": args.data, "split": split, "revision": args.data_revision, "limit": args.limit},
+        "adapter": adapter_identity,
+        "data": data_identity,
         "decoding": {
             "seeds": args.seeds,
             "reasoning_effort": args.reasoning_effort,

@@ -1,8 +1,17 @@
 import json
+from hashlib import sha256
 
 import pytest
+from datasets import Dataset
 
-from competition.streamflow.evaluate import _paired_delta, build_prompt, score_response, summarize_results
+from competition.streamflow.evaluate import (
+    _adapter_identity,
+    _load_evaluation_data,
+    _paired_delta,
+    build_prompt,
+    score_response,
+    summarize_results,
+)
 
 PEAK = {"status": "answered", "answer": {"peak_date": "2026-04-09"}, "evidence_dates": ["2026-04-09"]}
 INTERVAL = {
@@ -83,3 +92,62 @@ def test_paired_accuracy_bootstrap_keeps_each_cases_seeds_together():
         {"trials": [{"base": {"joint_correct": True}, "adapter": {"joint_correct": True}}] * 5},
     ]
     assert _paired_delta(cases) == {"joint_accuracy_delta": 0.5, "paired_case_bootstrap_ci95": [0, 1]}
+
+
+def _write_evaluation_parquet(path, splits):
+    length = len(splits)
+    Dataset.from_dict(
+        {
+            "id": [f"row-{index}" for index in range(length)],
+            "split": splits,
+            "image": [None] * length,
+            "messages": [[{"role": "user", "content": "Read the chart."}]] * length,
+            "task": ["peak_date"] * length,
+            "target_json": [json.dumps(PEAK)] * length,
+        }
+    ).to_parquet(path)
+
+
+def test_local_parquet_identity_hashes_entire_file_and_reports_the_requested_slice(tmp_path):
+    path = tmp_path / "custom-name.parquet"
+    _write_evaluation_parquet(path, ["dev", "dev", "dev"])
+
+    data, identity = _load_evaluation_data(str(path), split="dev", revision=None, offset=1, limit=1)
+
+    assert list(data["id"]) == ["row-1"]
+    assert identity == {
+        "source": str(path),
+        "split": "dev",
+        "sha256": sha256(path.read_bytes()).hexdigest(),
+        "offset": 1,
+        "limit": 1,
+        "total_rows": 3,
+        "selected_rows": 1,
+    }
+
+
+def test_offset_cannot_hide_rows_from_another_split(tmp_path):
+    path = tmp_path / "test.parquet"
+    _write_evaluation_parquet(path, ["train", "test"])
+
+    with pytest.raises(ValueError, match="train"):
+        _load_evaluation_data(str(path), split="test", revision=None, offset=1, limit=1)
+
+
+def test_offset_past_the_end_is_rejected(tmp_path):
+    path = tmp_path / "test.parquet"
+    _write_evaluation_parquet(path, ["test"])
+
+    with pytest.raises(ValueError, match="offset"):
+        _load_evaluation_data(str(path), split="test", revision=None, offset=2, limit=None)
+
+
+def test_local_adapter_identity_hashes_the_safetensors_file(tmp_path):
+    weights = b"adapter weights for the fingerprint test"
+    (tmp_path / "adapter_model.safetensors").write_bytes(weights)
+    (tmp_path / "adapter_config.json").write_text("{}", encoding="utf-8")
+
+    assert _adapter_identity(str(tmp_path), revision=None) == {
+        "id": str(tmp_path),
+        "sha256": sha256(weights).hexdigest(),
+    }

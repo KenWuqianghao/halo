@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections import Counter
 from datetime import date, timedelta
 
 import datasets
@@ -86,20 +87,25 @@ def test_splits_hold_out_sites_watersheds_dates_and_rendering():
 def test_parquet_preserves_one_image_and_matching_assistant_target_per_stable_id(tmp_path):
     split = SPLITS["train"]
     site = split.sites[0]
-    window = (100, 120, 160, 860, 400, 420, 410, 180, 120, 150, 160, 190)
+    window = (100, 118, 430, 430, 100, 250, 251, 860, 430, 100, 101, 120)
     observed = {
         split.start + timedelta(days=index): float(window[index % len(window)] + index // len(window))
         for index in range(450)
     }
-    data = build_dataset(split, {site.id: observed}, limit=15)
+    data = build_dataset(split, {site.id: observed}, limit=30)
     path = tmp_path / "charts.parquet"
     data.to_parquet(path)
     reloaded = datasets.Dataset.from_parquet(str(path))
 
     assert reloaded.features["image"] == datasets.Image()
     assert list(reloaded["id"]) == list(data["id"])
-    assert list(reloaded["id"])[:8] == list(build_dataset(split, {site.id: observed}, limit=8)["id"])
-    assert len(set(reloaded["id"])) == len(set(reloaded["image_sha256"])) == len(reloaded) == 15
+    limited = build_dataset(split, {site.id: observed}, limit=8)
+    frozen = dict(
+        zip(reloaded["id"], zip(reloaded["target_json"], reloaded["image_sha256"], strict=True), strict=True)
+    )
+    for row in limited.select_columns(["id", "target_json", "image_sha256"]):
+        assert frozen[row["id"]] == (row["target_json"], row["image_sha256"])
+    assert len(frozen) == len(set(reloaded["image_sha256"])) == len(reloaded) == 30
     raw_images = reloaded.cast_column("image", datasets.Image(decode=False))["image"]
     for row, raw_image in zip(reloaded, raw_images, strict=True):
         assert row["image"].mode == "RGB"
@@ -107,12 +113,21 @@ def test_parquet_preserves_one_image_and_matching_assistant_target_per_stable_id
         assert [message["role"] for message in row["messages"]] == ["user", "assistant"]
         assert row["messages"][1]["content"] == row["target_json"]
         assert json.loads(row["target_json"])["status"] in {"answered", "abstain"}
-    hidden = [
-        row
-        for row in reloaded.select_columns(["task", "hidden_dates", "query_date", "target_json"])
-        if row["hidden_dates"]
-    ]
-    assert len(hidden) == 1
-    assert hidden[0]["task"] == "above_threshold"
-    assert hidden[0]["hidden_dates"] == [hidden[0]["query_date"]]
-    assert json.loads(hidden[0]["target_json"]) == ABSTAIN
+    threshold_labels = []
+    interval_labels = Counter()
+    for row in reloaded.select_columns(["task", "hidden_dates", "query_date", "target_json"]):
+        answer = json.loads(row["target_json"])
+        if row["task"] == "above_threshold":
+            threshold_labels.append(answer["answer"]["above"] if answer["answer"] is not None else None)
+            if row["hidden_dates"]:
+                assert row["hidden_dates"] == [row["query_date"]]
+                assert answer == ABSTAIN
+        elif row["task"] == "longest_interval":
+            duration = answer["answer"]["duration_days"] if answer["answer"] is not None else 0
+            interval_labels[duration] += 1
+            if duration == 1:
+                assert answer["evidence_dates"] == [answer["answer"]["start_date"]]
+
+    assert Counter(threshold_labels) == {True: 4, False: 4, None: 2}
+    assert threshold_labels != [True, False, True, False, None] * 2
+    assert interval_labels == {0: 1, 1: 2, 4: 7}

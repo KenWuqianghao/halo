@@ -25,7 +25,15 @@ logger = logging.getLogger(__name__)
 SOURCE = "https://api.waterdata.usgs.gov/ogcapi/v1/collections/daily/items"
 WINDOW_DAYS = 12
 DAY = timedelta(days=1)
-TASKS = ("above_threshold", "longest_interval", "peak_date")
+CASE_QUOTAS = {
+    ("above_threshold", "above"): 4,
+    ("above_threshold", "below"): 4,
+    ("above_threshold", "missing"): 2,
+    ("longest_interval", "multi"): 7,
+    ("longest_interval", "single"): 2,
+    ("longest_interval", "tie"): 1,
+    ("peak_date", "peak"): 10,
+}
 EVIDENCE = {
     "above_threshold": ('{"above":<boolean>}', "the requested date, whether the answer is true or false"),
     "longest_interval": (
@@ -267,7 +275,7 @@ def answer_for_task(
     }
 
 
-def _visible_case(task: str, dates: list[date], values: list[float | None], position: int, generator: random.Random):
+def _visible_case(task: str, kind: str, dates: list[date], values: list[float | None], generator: random.Random):
     plotted = [value for value in values if value is not None]
     if len(plotted) < WINDOW_DAYS - 2:
         return None
@@ -291,13 +299,12 @@ def _visible_case(task: str, dates: list[date], values: list[float | None], posi
     generator.shuffle(thresholds)
     if task == "above_threshold":
         threshold = thresholds[0]
-        target_class = position % 5
-        if target_class == 4:
+        if kind == "missing":
             index = generator.choice([index for index, value in enumerate(values) if value is not None])
             values = list(values)
             values[index] = None
         else:
-            want_above = target_class in (0, 2)
+            want_above = kind == "above"
             index = generator.choice(
                 [
                     index
@@ -315,7 +322,9 @@ def _visible_case(task: str, dates: list[date], values: list[float | None], posi
 
     for threshold in thresholds:
         answer = answer_for_task(task, dates, values, threshold=threshold)
-        if answer["answer"] is not None and answer["answer"]["duration_days"] >= 2:
+        interval = answer["answer"]
+        interval_kind = "tie" if interval is None else "single" if interval["duration_days"] == 1 else "multi"
+        if interval_kind == kind:
             return values, threshold, None, answer
     return None
 
@@ -341,11 +350,11 @@ def _render(split: Split, site: Site, dates: list[date], values: list[float | No
     title = ImageFont.load_default(size=27)
     draw.text((20, 17), site.name, font=title, fill=ink)
     draw.text(
-        (21, 55), f"USGS-{site.id}  |  Daily mean discharge  |  {dates[0]} – {dates[-1]}", font=regular, fill=ink
+        (21, 55), f"USGS-{site.id}  |  Daily mean discharge  |  {dates[0]} to {dates[-1]}", font=regular, fill=ink
     )
-    draw.text((21, 85), "Discharge (ft³/s)", font=small, fill=ink)
+    draw.text((21, 85), "Discharge (ft^3/s)", font=small, fill=ink)
     if threshold is not None:
-        draw.text((362, 85), f"Dashed line: {_format_flow(threshold)} ft³/s", font=small, fill=reference)
+        draw.text((362, 85), f"Dashed line: {_format_flow(threshold)} ft^3/s", font=small, fill=reference)
 
     x0, y0, x1, y1 = 96, 112, 838, 393
     shown = [value for value in values if value is not None]
@@ -444,21 +453,34 @@ def build_dataset(
             continue
         for offset in range(0, (split.end - split.start).days + 2 - WINDOW_DAYS, WINDOW_DAYS):
             start = split.start + timedelta(days=offset)
-            row_id = f"streamflow-v1-{site.id}-{start}"
+            row_id = f"streamflow-v2-{site.id}-{start}"
             candidates.append((hashlib.sha256(row_id.encode()).digest(), site, start, row_id))
 
     rows = []
+    remaining = CASE_QUOTAS.copy()
     for digest, site, start, row_id in sorted(candidates):
         dates = [start + index * DAY for index in range(WINDOW_DAYS)]
         values = [observations[site.id].get(day) for day in dates]
-        task = TASKS[len(rows) % len(TASKS)]
-        case = _visible_case(task, dates, values, len(rows) // len(TASKS), random.Random(digest))
-        if case is not None:
+        # Case assignment uses observations as well as identity, so ranks and IDs do not encode the target.
+        generator = random.Random(digest + json.dumps(values).encode())
+        profiles = list(remaining)
+        generator.shuffle(profiles)
+        for task, kind in profiles:
+            case = _visible_case(task, kind, dates, values, generator)
+            if case is None:
+                continue
             rows.append(_row(split, site, row_id, dates, values, task, case))
+            remaining[task, kind] -= 1
+            if not remaining[task, kind]:
+                del remaining[task, kind]
+            if not remaining:
+                remaining = CASE_QUOTAS.copy()
+            break
         if len(rows) == size:
             break
     if len(rows) < size:
         raise ValueError(f"{split.name} yielded {len(rows)} eligible charts against requested {size}")
+    rows.sort(key=lambda row: hashlib.sha256(f"presentation/{row['id']}".encode()).digest())
     return datasets.Dataset.from_list(rows, features=FEATURES)
 
 

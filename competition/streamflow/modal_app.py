@@ -34,7 +34,18 @@ def _mount_checkout(base_image):
         text=True,
     )
     paths = {Path(name) for name in (tracked + project).split("\0") if name}
-    return base_image.add_local_dir(repo, str(CHECKOUT), ignore=lambda relative: Path(relative) not in paths)
+    digest = hashlib.sha256()
+    for path in sorted(paths):
+        source = repo / path
+        if source.is_file():
+            if not source.resolve().is_relative_to(repo):
+                raise ValueError(f"Checkout source resolves outside the repository: {path}")
+            with source.open("rb") as contents:
+                digest.update(path.as_posix().encode() + b"\0" + hashlib.file_digest(contents, "sha256").digest())
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    return base_image.env(
+        {"STREAMFLOW_CHECKOUT_REVISION": revision, "STREAMFLOW_SOURCE_SHA256": digest.hexdigest()}
+    ).add_local_dir(repo, str(CHECKOUT), ignore=lambda relative: Path(relative) not in paths)
 
 
 image = (
@@ -103,6 +114,19 @@ def _tag(tag: str) -> str:
     return tag
 
 
+def _record_inputs(root: Path, dataset: Path, command: list[str]) -> None:
+    with dataset.open("rb") as data:
+        dataset_digest = hashlib.file_digest(data, "sha256").hexdigest()
+    sources = {
+        "checkout_revision": os.environ["STREAMFLOW_CHECKOUT_REVISION"],
+        "checkout_source_sha256": os.environ["STREAMFLOW_SOURCE_SHA256"],
+        "image": IMAGE_TAG,
+        "data_sha256": dataset_digest,
+        "command": command,
+    }
+    (root / "inputs.json").write_text(json.dumps(sources, indent=2) + "\n", encoding="utf-8")
+
+
 @app.function(image=image, cpu=4, memory=8192, timeout=CPU_TIMEOUT, volumes={str(SCRATCH): volume})
 def prepare_split(split: str, version: str, limit: int) -> dict[str, str | int]:
     _preflight(gpu=False)
@@ -160,6 +184,7 @@ def train_model(version: str, job: str, steps: int = 0) -> str:
     command = ["python", "-m", f"{PROJECT}.train", "--data", str(source), "--output", str(root)]
     if steps:
         command.extend(["--steps", str(steps)])
+    _record_inputs(root, source, command)
     try:
         _run(command, root / "train.log")
         checkpoints = sorted(
@@ -190,6 +215,7 @@ def evaluate_model(
     temperature: float = 0.0,
     max_new_tokens: int = 512,
     reasoning_effort: str = "high",
+    offset: int = 0,
 ) -> str:
     _preflight(gpu=True)
     if split not in ("dev", "test"):
@@ -207,6 +233,8 @@ def evaluate_model(
         f"{PROJECT}.evaluate",
         "--data",
         str(source),
+        "--split",
+        split,
         "--output",
         str(output),
         "--temperature",
@@ -215,6 +243,8 @@ def evaluate_model(
         str(max_new_tokens),
         "--reasoning-effort",
         reasoning_effort,
+        "--offset",
+        str(offset),
         "--seeds",
         *seeds.split(","),
     ]
@@ -222,6 +252,7 @@ def evaluate_model(
         command.extend(["--adapter", adapter])
     if limit:
         command.extend(["--limit", str(limit)])
+    _record_inputs(root, source, command)
     try:
         _run(command, root / "evaluate.log")
         return str(output)
