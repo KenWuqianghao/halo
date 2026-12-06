@@ -9,7 +9,6 @@ from pathlib import Path
 
 import modal
 
-from competition.newspaper_ocr.prepare import DATA_ID, DATA_REVISION, SOURCE_SHA256, prepare, sha256
 from competition.newspaper_ocr.score import advances
 
 _PROJECT = "competition/newspaper_ocr"
@@ -62,6 +61,15 @@ def _write_result(path: Path, value: dict) -> None:
 
 
 def _prepare(include_test: bool = False) -> dict:
+    # PyArrow is supplied by the Halo image when the data preparation runs.
+    from competition.newspaper_ocr.prepare import (  # noqa: PLC0415
+        DATA_ID,
+        DATA_REVISION,
+        SOURCE_SHA256,
+        prepare,
+        sha256,
+    )
+
     source = _MOUNT / "source"
     source.mkdir(exist_ok=True)
     for split, digest in SOURCE_SHA256.items():
