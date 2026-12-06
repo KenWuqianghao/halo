@@ -19,7 +19,7 @@ Score the adapter with the same command and a new output path. Pass `--adapter` 
 
 ## Run the paired experiment on Modal
 
-The development job scores both models on one H100. The test job reads the same adapter and runs only when development label macro F1 and evidence F1 each improve by at least three percentage points. It uses greedy decoding at seeds 42, 43, and 44 and includes the first 100 ARC-Challenge test questions at seed 42.
+The development job scores both models on one H100. The test job reads the same adapter and runs only when development label macro F1 and evidence F1 each improve by at least three percentage points. It uses greedy decoding at seeds 42, 43, and 44 and includes the first 100 ARC-Challenge test questions at seed 42. The development job has a 30-minute timeout and the full test has a 100-minute timeout.
 
 ```bash
 PYTHONPATH="$PWD" uvx --from modal modal run --detach competition/contract_evidence/modal_run.py \

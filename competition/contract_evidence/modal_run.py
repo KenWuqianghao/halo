@@ -124,7 +124,7 @@ def development(run_id: str, revision: str) -> dict:
     return result
 
 
-@app.function(image=image, gpu="H100", cpu=4, memory=32768, volumes={str(_MOUNT): volume}, timeout=2400)
+@app.function(image=image, gpu="H100", cpu=4, memory=32768, volumes={str(_MOUNT): volume}, timeout=6000)
 def test_comparison(run_id: str, revision: str) -> dict:
     root = _MOUNT / run_id
     development_result = json.loads((root / "development.json").read_text(encoding="utf-8"))
