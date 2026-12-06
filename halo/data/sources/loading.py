@@ -4,7 +4,10 @@ import contextlib
 import hashlib
 import os
 import pickle
+import queue
+import threading
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -59,45 +62,74 @@ _TRAIN_TEST_SPLIT_SEED = 42
 
 _DEFAULT_DATA_SEED = 42
 
-_PARQUET_FULL_READ_LIMIT_BYTES = 1 << 30
 _PARQUET_MAX_THREADS = 16
+# Decoded bytes per record batch of a Parquet row group, and the batches each row group holds before the IPC write takes
+# them: the write of one batch overlaps the decode of the next, and memory in flight stays bounded.
+_PARQUET_BATCH_BYTES = 32 << 20
+_PARQUET_BATCHES_AHEAD = 2
+# How often a decode thread blocked on a full queue checks that the write still runs.
+_PARQUET_PUT_TIMEOUT_S = 0.1
 
 # Separates the ``conversation`` fallback from a declared column, the only one worth failing on.
 _UNDECLARED = object()
 
 
-@contextlib.contextmanager
-def _bounded_arrow_threads():
-    """Hold PyArrow CPU/IO pools to available CPUs so container limits do not oversubscribe."""
-    threads = max(1, min(_PARQUET_MAX_THREADS, available_cpu_count()))
-    prev_cpu, prev_io = pa.cpu_count(), pa.io_thread_count()
-    pa.set_cpu_count(threads)
-    pa.set_io_thread_count(threads)
+def _decode_row_group(path: str, row_group: int, batches: queue.Queue, stop: threading.Event) -> None:
+    """Put each record batch of ``row_group`` into ``batches``, then None, or the error that ended the decode in its
+    place. Returns early once ``stop`` is set."""
+
+    def put(item: pa.RecordBatch | BaseException | None) -> bool:
+        while not stop.is_set():
+            try:
+                batches.put(item, timeout=_PARQUET_PUT_TIMEOUT_S)
+                return True
+            except queue.Full:
+                continue
+        return False
+
     try:
-        yield
-    finally:
-        pa.set_cpu_count(prev_cpu)
-        pa.set_io_thread_count(prev_io)
+        parquet_file = pq.ParquetFile(path, memory_map=True)
+        metadata = parquet_file.metadata.row_group(row_group)
+        rows = max(1, metadata.num_rows * _PARQUET_BATCH_BYTES // max(1, metadata.total_byte_size))
+        for batch in parquet_file.iter_batches(batch_size=rows, row_groups=[row_group], use_threads=False):
+            if not put(batch):
+                return
+    except BaseException as error:
+        put(error)
+        return
+    put(None)
 
 
-def _write_parquet_to_ipc(real_path: str, file_size: int, arrow_path: str) -> None:
+def _write_parquet_to_ipc(real_path: str, arrow_path: str) -> None:
+    """Decode ``real_path`` into an Arrow IPC stream at ``arrow_path``: row groups decode on up to
+    :data:`_PARQUET_MAX_THREADS` threads, each a few batches ahead of the write, which takes them in file order."""
     tmp_path = f"{arrow_path}.{os.getpid()}.tmp"
+    parquet_file = pq.ParquetFile(real_path, memory_map=True)
+    threads = max(1, min(_PARQUET_MAX_THREADS, available_cpu_count(), parquet_file.num_row_groups))
+    queues = [queue.Queue(maxsize=_PARQUET_BATCHES_AHEAD) for _ in range(parquet_file.num_row_groups)]
+    stop = threading.Event()
     try:
-        with _bounded_arrow_threads():
-            if file_size <= _PARQUET_FULL_READ_LIMIT_BYTES:
-                table = pq.read_table(real_path, use_threads=True, memory_map=True)
-                with pa.OSFile(tmp_path, "wb") as sink, pa.ipc.new_stream(sink, table.schema) as writer:
-                    writer.write_table(table)
-            else:
-                parquet_file = pq.ParquetFile(real_path, memory_map=True)
+        with ThreadPoolExecutor(max_workers=threads) as pool:
+            try:
+                for row_group, batches in enumerate(queues):
+                    pool.submit(_decode_row_group, real_path, row_group, batches, stop)
                 with pa.OSFile(tmp_path, "wb") as sink, pa.ipc.new_stream(sink, parquet_file.schema_arrow) as writer:
-                    for rg_index in range(parquet_file.num_row_groups):
-                        writer.write_table(parquet_file.read_row_group(rg_index))
+                    for batches in queues:
+                        while (batch := batches.get()) is not None:
+                            if isinstance(batch, BaseException):
+                                raise batch
+                            writer.write_batch(batch)
+            finally:
+                stop.set()
+                pool.shutdown(cancel_futures=True)
         os.replace(tmp_path, arrow_path)
     except BaseException:
         with contextlib.suppress(OSError):
             os.unlink(tmp_path)
         raise
+    finally:
+        # Map workers fork from this process: each fork copies the page tables of the freed decode memory the pool keeps.
+        pa.default_memory_pool().release_unused()
 
 
 def _load_local_parquet_dataset(path: str) -> DatasetDict:
@@ -113,7 +145,7 @@ def _load_local_parquet_dataset(path: str) -> DatasetDict:
     if not os.path.isfile(arrow_path):
         with FileLock(f"{arrow_path}.lock"):
             if not os.path.isfile(arrow_path):
-                _write_parquet_to_ipc(real_path, stat.st_size, arrow_path)
+                _write_parquet_to_ipc(real_path, arrow_path)
     return DatasetDict({"train": Dataset.from_file(arrow_path)})
 
 
