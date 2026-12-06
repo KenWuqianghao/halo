@@ -148,8 +148,9 @@ def _relative_position_bias_forward(upstream):
             return upstream(self, hidden_states, relative_distance, position_ids)
         relative_states = self.linear(hidden_states).view(*hidden_states.shape[:-1], self.num_heads, -1)
         relative_states = self.norm(relative_states, position_ids)
-        # relative_states: [batch, q_len, num_heads, d_rel] -> [batch, num_heads, q_len, rel_extent]
-        return (relative_states @ self.proj).transpose(1, 2)
+        # [batch, q_len, num_heads, d_rel] -> [batch, num_heads, q_len, rel_extent], with the heads moved ahead of the
+        # projection: the logits then leave it contiguous, so their gradient needs no copy to reach its matmul.
+        return relative_states.transpose(1, 2) @ self.proj
 
     return forward
 
