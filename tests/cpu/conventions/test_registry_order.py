@@ -7,14 +7,16 @@ import pytest
 
 import halo.distributed.expert_parallel.families.roster as ep_roster
 from tests.common.equivalence.revisions import probe_in_tree
-from tests.common.goldens.registry_order import GOLDEN_PATH, render
+from tests.common.goldens.registry_order import render
 from tests.common.repo import REPO_ROOT
+from tests.cpu.conventions import registry_order_golden
+from tests.cpu.conventions.registry_order_golden import GOLDEN_PATH
 
 GOLDEN = json.loads(GOLDEN_PATH.read_text(encoding="utf-8"))
 
 
 def test_every_registry_holds_the_golden_order():
-    check = probe_in_tree(REPO_ROOT, render.__module__)
+    check = probe_in_tree(REPO_ROOT, registry_order_golden.__name__)
     assert check.returncode == 0, check.stderr
 
 
