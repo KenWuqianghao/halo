@@ -6,7 +6,7 @@ title: Chessboard piece placement with Muse Glimmer 30B
 description: Train an attention LoRA with Halo to transcribe the piece-placement field of FEN from a chessboard image.
   Images use pinned Lichess positions and licensed piece artwork. The unseen test style was kept out of training and
   development.
-base_commit: 2edfc96f20515d17341b90bbee25ac3186076df2
+base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 run:
   command: PYTHONPATH="$PWD:${HALO_EVAL_ROOT:-$PWD}" python -m competition.muse_chess.evaluate --data "$HALO_EVAL_DATA/test.jsonl"
     --split test --output "$HALO_EVAL_OUT" --batch-size 4 --max-new-tokens 3072 --seed "${HALO_EVAL_SEED:-42}" ${HALO_ADAPTER:+--adapter

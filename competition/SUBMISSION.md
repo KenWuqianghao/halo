@@ -4,7 +4,7 @@ Track `ft-meta`. Model `meta-models/Muse-Glimmer-30B`.
 
 Train an attention LoRA with Halo to transcribe the piece-placement field of FEN from a chessboard image. Images use pinned Lichess positions and licensed piece artwork. The unseen test style was kept out of training and development.
 
-On the 128 held-out chessboards, exact piece placement improved from 21.09% to 51.56%. The same boards were evaluated for each seed. The model learned more on familiar styles than on unseen Fantasy pieces. The test covers synthetic diagrams and one unseen piece style. The fixed ARC subset is a single text diagnostic.
+On the 128 held-out chessboards, exact piece placement improved from 0.2109375 to 0.515625. The same boards were evaluated for each seed. The model learned more on familiar styles than on unseen Fantasy pieces. The test covers synthetic diagrams and one unseen piece style. The fixed ARC subset is a single text diagnostic.
 
 ## Reproduce
 
