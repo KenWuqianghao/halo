@@ -237,8 +237,8 @@ and stays BF16. Only `fp32_experts` applies.
 
 AdamWBF16 is auto-enabled with `bf16=True` (6 vs 12 bytes per parameter, stochastic rounding on the
 weight write) and takes precedence over the dtype-grouped optimizer, so `fp32_non_ep_params` does not
-pick the optimizer. AdamWBF16 handles the mix itself: bf16 parameters take the fused
-stochastic-rounding kernel, fp32 parameters the standard in-place AdamW
+pick the optimizer. AdamWBF16 handles the mix itself: bf16 parameters take the stochastic-rounding
+update, fp32 parameters plain AdamW, both in its fused kernel
 ([BF16 Optimizer](../optimization/bf16-optimizer.md)).
 
 ## DeepEP backend
