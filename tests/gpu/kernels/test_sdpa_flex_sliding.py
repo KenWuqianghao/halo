@@ -23,9 +23,9 @@ from halo.models.attention.sdpa_flex_sliding import (
 )
 from halo.models.attention.selection import has_head_dim_beyond_flash
 from tests.common.attention_stubs import causal_attention
-from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import fro_rel_err
+from tests.gpu.kernels.flex_tuned_width import compiles_tuned_width
 
 WINDOW = 32
 PACKINGS = ([100, 7, 45], [150])
