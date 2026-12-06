@@ -16,8 +16,8 @@ runtime values. Training and test projects are separate.
 ## Result
 
 Exact templates rose from 237/576 to 456/576 over three paired evaluations on one H200.
-Each greedy pass reused the same 192 cases. Character-span micro F1 rose from 0.507592 to
-0.790244. The adapter scored 93/100 on the ARC-Challenge diagnostic, up from 92/100.
+Each greedy pass reused the same 192 cases. Character-span micro F1 rose from 0.5075921908893709 to
+0.7902439024390244. The adapter scored 93/100 on the ARC-Challenge diagnostic, up from 92/100.
 A regex baseline recovered 55/192 exact templates per pass. [Measurements](results/sz-inkling-log-templates/tables.md)
 
 ## Reproduce
