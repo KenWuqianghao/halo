@@ -19,7 +19,6 @@ Train and score on one B200 in the public Halo Blackwell image. The recipe saves
 python -m competition.muse_chess.train --data "$scratch/chess/train.jsonl" --output "$scratch/train"
 python -m competition.muse_chess.evaluate --data "$scratch/chess/dev.jsonl" --split dev \
   --adapter "$scratch/train/checkpoint/checkpoint-80" --output "$scratch/dev-80"
-python -m competition.muse_chess.score --data "$scratch/chess/dev.jsonl" \
-  --predictions "$scratch/dev-80/adapter.jsonl" --base "$scratch/dev-80/base.jsonl" \
-  --output "$scratch/dev-80-metrics.json"
 ```
+
+The evaluator writes the scores to `metrics.json`. It also saves both prediction files when an adapter is supplied.

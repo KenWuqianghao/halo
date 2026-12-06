@@ -16,6 +16,7 @@ from PIL import Image
 from transformers import AutoProcessor
 
 from competition.muse_chess.boards import PROMPT, board_image_bytes, load_manifest
+from competition.muse_chess.score import load_jsonl, score_run
 from halo.data.vlm_render import render_vlm_text, run_vlm_processor
 from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.model_loading.finalization import finalize_loaded_model
@@ -166,6 +167,12 @@ def run(args) -> None:
             stream,
             indent=2,
         )
+
+    output_side = "adapter" if args.adapter else "base"
+    base = load_jsonl(args.output / "base.jsonl") if sides == ("base", "adapter") else None
+    metrics = score_run(cases, load_jsonl(args.output / f"{output_side}.jsonl"), base)
+    with (args.output / "metrics.json").open("x", encoding="utf-8") as stream:
+        json.dump(metrics, stream, ensure_ascii=False, indent=2)
 
 
 def main() -> None:
