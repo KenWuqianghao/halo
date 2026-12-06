@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import os
 import sys
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
@@ -37,7 +38,7 @@ class Case:
     answer: str
 
 
-def _digest(value) -> str:
+def json_sha256(value) -> str:
     data = json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode()
     return sha256(data).hexdigest()
 
@@ -85,8 +86,8 @@ def load_cases(source: Path) -> tuple[list[Case], dict]:
         "excluded_file_first": EXCLUDE_FILE_FIRST,
         "excluded_hash_first": EXCLUDE_HASH_FIRST,
         "unique_excluded_count": len(excluded),
-        "excluded_ids_sha256": _digest(sorted(excluded)),
-        "subset_sha256": _digest([case.id for case in cases]),
+        "excluded_ids_sha256": json_sha256(sorted(excluded)),
+        "subset_sha256": json_sha256([case.id for case in cases]),
         "cases": len(cases),
     }
 
@@ -163,33 +164,7 @@ def evaluate(model, tokenizer, cases, prompts, choice_ids, *, batch_size: int) -
     return [results[index] for index in range(len(cases))]
 
 
-def _summarize(results: list[dict]) -> dict:
-    correct = sum(row["correct"] for row in results)
-    return {
-        "count": len(results),
-        "correct": correct,
-        "accuracy": correct / len(results),
-        "ties": sum(row["tied"] for row in results),
-    }
-
-
-def _paired(base: list[dict], adapter: list[dict]) -> dict:
-    counts = {"both_correct": 0, "adapter_only": 0, "base_only": 0, "both_wrong": 0}
-    for left, right in zip(base, adapter, strict=True):
-        if left["id"] != right["id"]:
-            raise ValueError("ARC reports do not share the same question order")
-        outcome = {
-            (True, True): "both_correct",
-            (False, True): "adapter_only",
-            (True, False): "base_only",
-            (False, False): "both_wrong",
-        }[left["correct"], right["correct"]]
-        counts[outcome] += 1
-    counts["net_correct_delta"] = counts["adapter_only"] - counts["base_only"]
-    return counts
-
-
-def main() -> None:
+def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", required=True, type=Path, help="Pinned local ARC-Challenge test Parquet")
     parser.add_argument("--output", type=Path, help="Fresh JSON report path")
@@ -201,57 +176,16 @@ def main() -> None:
         parser.error("--batch-size must be positive and --output is required for evaluation")
     if args.output and args.output.exists():
         raise FileExistsError(args.output)
+    return args
 
-    cases, data = load_cases(args.source)
+
+def main() -> None:
+    args = parse_args()
     if args.verify_input:
+        _, data = load_cases(args.source)
         sys.stdout.write(json.dumps(data, indent=2, allow_nan=False) + "\n")
         return
-
-    from competition.redocred import evaluate as redocred  # noqa: PLC0415
-
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
-    if redocred.FINAL != FINAL:
-        raise RuntimeError("The relation evaluator and ARC guard must use the same Harmony final-channel marker")
-    identity = redocred.adapter_identity(args.adapter) if args.adapter else None
-    model, tokenizer = redocred.load_model_and_tokenizer()
-    model.eval()
-    prompts = [build_final_context(tokenizer, redocred.render_prompt(tokenizer, case.messages)) for case in cases]
-    option_ids = [choice_token_ids(tokenizer, case.labels) for case in cases]
-    data["prompt_tokens_sha256"] = _digest(prompts)
-    data["choice_tokens_sha256"] = _digest(option_ids)
-    data["chat_template_sha256"] = sha256(tokenizer.chat_template.encode()).hexdigest()
-    data["choices"] = sum(map(len, option_ids))
-    model_info = {
-        "id": redocred.MODEL_ID,
-        "revision": redocred.MODEL_REVISION,
-        "reasoning_effort": redocred.REASONING_EFFORT,
-        "attention": model.config._attn_implementation,
-        "gpu": torch.cuda.get_device_name(model.device),
-    }
-    base = evaluate(model, tokenizer, cases, prompts, option_ids, batch_size=args.batch_size)
-    post = None
-    if identity is not None:
-        model = redocred.load_adapter(model, "arc-paired", identity).eval()
-        post = evaluate(model, tokenizer, cases, prompts, option_ids, batch_size=args.batch_size)
-    report = {
-        "data": data,
-        "model": model_info,
-        "adapter": identity,
-        "scoring": {
-            "batch_size": args.batch_size,
-            "method": "rank displayed one-token labels by conditional next-token logits after Harmony final header",
-            "tie_break": "first displayed option in official order",
-        },
-        "metrics": {
-            "base": _summarize(base),
-            "adapter": _summarize(post) if post is not None else None,
-            "paired": _paired(base, post) if post is not None else None,
-        },
-        "cases": {"base": base, "adapter": post},
-    }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    with args.output.open("x", encoding="utf-8") as stream:
-        stream.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    os.execv(sys.executable, [sys.executable, "-m", "competition.redocred.arc_evaluate", *sys.argv[1:]])
 
 
 if __name__ == "__main__":
