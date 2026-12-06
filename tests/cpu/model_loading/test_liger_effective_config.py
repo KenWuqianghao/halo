@@ -182,6 +182,15 @@ def test_per_model_defaults_recorded_as_effective(monkeypatch):
     assert applier.calls == [applied]
 
 
+def test_inkling2_mini_composite_keeps_its_fused_loss_default(monkeypatch):
+    """Its spec claims the composite's own ``model_type`` and head class, so the wrapper rule leaves the default on."""
+    applier = _RecordingApplier()
+    monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "inkling2_loop", applier)
+    applied = dispatch.apply_liger_kernel(_wrapper_config("inkling2_loop", "inkling2_loop_text"), None)
+    assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False
+    assert applier.calls == [applied]
+
+
 def test_tp_force_off_recorded_as_effective(monkeypatch):
     applier = _RecordingApplier()
     monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "zaya", applier)
@@ -462,9 +471,17 @@ def test_an_export_carries_no_run_scoped_halo_keys(monkeypatch, tmp_path, family
 
 
 def test_the_large_vocab_families_still_default_to_flce(subtests):
-    """Losing the default silently puts GLM-4.7-Flash, DeepSeek-V4 and Zaya back on the full ``[seq, vocab]`` logits
-    plane."""
-    for model_type in ["deepseek_v4", "glm4_moe_lite", "zaya"]:
+    """Losing the default silently puts GLM-4.7-Flash, DeepSeek-V4, Zaya and Inkling 2 back on the full
+    ``[seq, vocab]`` logits plane."""
+    for model_type in [
+        "deepseek_v4",
+        "glm4_moe_lite",
+        "zaya",
+        "inkling2",
+        "inkling2_text",
+        "inkling2_loop",
+        "inkling2_loop_text",
+    ]:
         with subtests.test(model_type):
             defaults = dispatch._PER_MODEL_DEFAULTS[model_type]
             assert defaults == {"cross_entropy": False, "fused_linear_cross_entropy": True}
