@@ -2,8 +2,10 @@
 """Halo's Triton rotary embedding against transformers' eager chain: outputs and gradients bit-identical in bf16, fp16
 and fp32, signed zeros and subnormals included, for one table per batch and one per row, ragged row counts and an odd
 head count; Muse Glimmer's patched ``apply_rotary_pos_emb`` runs the kernel on the heads' layout, keeps that layout
-and hands every other call to upstream; Gemma 4's runs it on the text attention's heads at both head widths, and a
-tiny Gemma 4's loss and gradients keep upstream's bits with nothing compiled after the warm-up."""
+and hands every other call to upstream. The head norm, scale and rotary in one kernel against the three kernels and
+eager multiply it replaces, bit for bit, and a Muse Glimmer attention on it against the same attention on them.
+Gemma 4's patched function runs the kernel on the text attention's heads at both head widths, and a tiny Gemma 4's
+loss and gradients keep upstream's bits with nothing compiled after the warm-up."""
 
 from unittest import mock
 
@@ -12,10 +14,15 @@ from transformers.models.gemma4 import modeling_gemma4
 from transformers.models.muse_glimmer import modeling_muse_glimmer
 
 from halo.kernels import rotary
-from halo.kernels.rotary import rotary_embed
+from halo.kernels.rms_norm import rms_norm
+from halo.kernels.rotary import head_norm_rotary_embed, rotary_embed
 from halo.models.families import gemma4, muse_glimmer
 from halo.models.families.gemma4 import apply_gemma4_patches, warm_gemma4_kernels
-from halo.models.families.muse_glimmer import UPSTREAM_APPLY_ROTARY_POS_EMB, apply_muse_glimmer_patches
+from halo.models.families.muse_glimmer import (
+    UPSTREAM_APPLY_ROTARY_POS_EMB,
+    UPSTREAM_ATTENTION_FORWARD,
+    apply_muse_glimmer_patches,
+)
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.tiny_models import TINY_MOE_FAMILIES
 
@@ -99,6 +106,72 @@ def test_the_patched_glimmer_rotary_runs_the_kernel_on_the_heads_layout_only():
     assert _differing_bits(unrotated, _eager(contiguous, cos, sin)) == 0
 
 
+def _unfused_head(x, eps, scale, cos, sin):
+    """What the attention ran before the one kernel: the head norm, an eager multiply for the queries, the rotary."""
+    normed = rms_norm(x, None, eps)
+    if scale is not None:
+        normed = normed * scale
+    return normed if cos is None else rotary_embed(normed, cos, sin)
+
+
+def test_head_norm_rotary_matches_the_unfused_kernels_bitwise(dtype):
+    """Queries (Muse Glimmer's 3.87 scale), keys (no scale) and a layer with no position embedding (no rotary)."""
+    for layout in LAYOUTS:
+        x, cos, sin, dy = _inputs(layout, dtype)
+        dy = dy.transpose(1, 2).contiguous()
+        for scale, rotate in ((3.87, True), (None, True), (3.87, False), (None, False)):
+            tables = (cos, sin) if rotate else (None, None)
+            results = []
+            for fn, factor in ((head_norm_rotary_embed, 1.0 if scale is None else scale), (_unfused_head, scale)):
+                heads = x.clone().requires_grad_()
+                out = fn(heads, 1e-6, factor, *tables)
+                results.append((out, torch.autograd.grad(out, heads, dy)[0]))
+            for name, fused, unfused in zip(("out", "dx"), *results, strict=True):
+                case = f"{layout} scale={scale} rotate={rotate} {name}"
+                assert fused.dtype == unfused.dtype and fused.shape == unfused.shape, case
+                differing = _differing_bits(fused, unfused)
+                assert differing == 0, f"{case}: {differing} of {unfused.numel()} elements differ"
+                assert torch.isfinite(unfused).all() and unfused.abs().sum().item() > 0, f"{case}: empty reference"
+
+
+def _attention_layer(rotates: bool, dtype: torch.dtype):
+    """One Muse Glimmer attention at the release's head geometry on a narrow hidden size, with its inputs."""
+    config = modeling_muse_glimmer.MuseGlimmerTextConfig(
+        hidden_size=256, num_attention_heads=32, num_key_value_heads=2, head_dim=128, num_hidden_layers=4,
+        intermediate_size=64, vocab_size=32, attn_implementation="sdpa",
+    )  # fmt: skip
+    torch.manual_seed(7)
+    layer = modeling_muse_glimmer.MuseGlimmerTextAttention(config, layer_idx=3).to("cuda", dtype)
+    hidden = torch.randn(2, 65, 256, device="cuda").to(dtype)
+    angles = torch.rand(1, 65, 128, device="cuda") * 6.283
+    tables = (angles.cos().to(dtype), angles.sin().to(dtype)) if rotates else None
+    return layer, hidden, tables
+
+
+def test_the_patched_glimmer_attention_matches_the_unfused_attention_bitwise(dtype):
+    """Output and input gradient of the patched forward against upstream's forward over the patched norm and rotary,
+    which is what the attention ran before; the one kernel is reached twice a call, and a hidden state that carries a
+    cache rename or a table with a gradient takes upstream's forward."""
+    apply_muse_glimmer_patches()
+    for rotates in (True, False):
+        layer, hidden, tables = _attention_layer(rotates, dtype)
+        results = []
+        with mock.patch.object(muse_glimmer, "head_norm_rotary_embed", wraps=head_norm_rotary_embed) as kernel:
+            for forward in (type(layer).forward, UPSTREAM_ATTENTION_FORWARD):
+                x = hidden.clone().requires_grad_()
+                out, _ = forward(layer, x, tables, None)
+                results.append((out, torch.autograd.grad(out.float().square().sum(), x)[0]))
+            assert kernel.call_count == 2, f"rotates={rotates}: the one kernel ran {kernel.call_count} times, not 2"
+            layer(hidden, tables, None, past_key_values=None)
+            if rotates:
+                layer(hidden, tuple(t.clone().requires_grad_() for t in tables), None)
+            assert kernel.call_count == 2, f"rotates={rotates}: a call outside the kernel's contract reached it"
+        for name, fused, unfused in zip(("out", "dx"), *results, strict=True):
+            differing = _differing_bits(fused, unfused)
+            assert differing == 0, f"rotates={rotates} {name}: {differing} of {unfused.numel()} elements differ"
+            assert torch.isfinite(unfused).all() and unfused.abs().sum().item() > 0, f"rotates={rotates} {name}"
+
+
 def test_the_patched_gemma4_rotary_matches_upstream_bitwise_on_the_text_heads():
     """The text attention's call: contiguous ``[B, S, H, D]`` heads with ``unsqueeze_dim=2``. The vision tower's heads,
     split along ``D``, take upstream's chain."""
@@ -160,6 +233,17 @@ def run(ctx) -> dict:
     checks: dict[str, bool] = {}
     for dtype in _BIT_VIEWS:
         record_check(checks, f"matches_eager_bitwise[{dtype}]", lambda: test_matches_the_eager_chain_bitwise(dtype))
+        record_check(
+            checks,
+            f"head_norm_rotary_matches_unfused_bitwise[{dtype}]",
+            lambda: test_head_norm_rotary_matches_the_unfused_kernels_bitwise(dtype),
+        )
+    for dtype in (torch.bfloat16, torch.float32):
+        record_check(
+            checks,
+            f"glimmer_attention_matches_unfused_bitwise[{dtype}]",
+            lambda: test_the_patched_glimmer_attention_matches_the_unfused_attention_bitwise(dtype),
+        )
     record_check(
         checks,
         "glimmer_rotary_dispatch_and_layout",
