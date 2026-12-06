@@ -13,6 +13,7 @@ from transformers.models.cohere2_moe import Cohere2MoeConfig, Cohere2MoeForCausa
 from transformers.models.glm4_moe_lite import Glm4MoeLiteConfig, Glm4MoeLiteForCausalLM
 
 from halo.model_loading.liger import cross_entropy
+from halo.model_loading.liger.cross_entropy import resolve_flce_chunk_mem_const
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
 from halo.model_loading.liger.fused_modules import apply_fused_modules_to_model
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
@@ -40,7 +41,14 @@ FAMILIES = {
 
 
 def _torch_fused_loss(
-    hidden_states, lm_head_weight, labels, hidden_size, shift_labels=None, final_logit_softcapping=None, **kwargs
+    hidden_states,
+    lm_head_weight,
+    labels,
+    hidden_size,
+    shift_labels=None,
+    final_logit_softcapping=None,
+    chunk_mem_const=None,
+    **kwargs,
 ):
     """``LigerForCausalLMLoss``'s contraction on any device, its softcap in fp32 as its kernel applies it."""
     logits = (hidden_states.reshape(-1, hidden_size) @ lm_head_weight.T).float()
@@ -88,6 +96,32 @@ def test_fused_loss_trains_the_configured_logit_scale(family, monkeypatch):
     torch.testing.assert_close(fused.loss, native.loss)
     torch.testing.assert_close(unfused.logits, native.logits)
     torch.testing.assert_close(unfused.loss, native.loss)
+
+
+def test_fused_loss_forwards_a_softcap(monkeypatch):
+    """The kernel receives the family's softcap. The torch stand-in applies the same ``tanh`` form."""
+    seen = {}
+    model = _tiny_fused_model("glm4_moe_lite", monkeypatch, final_logit_softcapping=30.0)
+
+    def _spy(*args, **kwargs):
+        seen["softcap"] = kwargs.get("final_logit_softcapping")
+        return _torch_fused_loss(*args, **kwargs)
+
+    monkeypatch.setattr(cross_entropy, "LigerForCausalLMLoss", _spy)
+    input_ids, labels = _batch(model.config.vocab_size)
+    with torch.no_grad():
+        fused = model(input_ids=input_ids, labels=labels)
+    assert seen["softcap"] == 30.0
+    assert fused.logits is None
+    assert torch.isfinite(fused.loss)
+
+
+def test_flce_chunks_a_262k_head_under_the_byte_budget():
+    """Gemma 4 at 4,096 tokens is one multi-chunk plan. A tiny head stays one chunk. No sequence-length switch."""
+    wide = resolve_flce_chunk_mem_const(4096, 262144, 2816, 2)
+    tiny = resolve_flce_chunk_mem_const(16, 128, 32, 2)
+    assert wide > 1
+    assert tiny >= 1
 
 
 def test_fused_loss_applies_a_softcap_and_a_vocabulary_cut(monkeypatch):
@@ -166,7 +200,7 @@ def test_inkling2s_unfused_head_upcasts_before_the_softcap():
 
 def test_fused_loss_chunks_a_thousand_rows_at_a_time(monkeypatch):
     """Liger's default cuts Inkling-2-Mini's head into about 64 chunks at any length, each rereading the 0.9 GB
-    weight; the fused loss asks for chunks of 1,024 rows, or one chunk for a shorter batch."""
+    weight; the 512 MiB logits budget gives chunks of 1,024 bf16 rows, or one chunk for a shorter batch."""
     requested = []
 
     def record(hidden_states, lm_head_weight, labels, hidden_size, chunk_mem_const, **kwargs):
@@ -177,7 +211,7 @@ def test_fused_loss_chunks_a_thousand_rows_at_a_time(monkeypatch):
     model = types.SimpleNamespace(lm_head=torch.nn.Linear(MINI_HIDDEN, MINI_VOCAB, bias=False, device="meta"))
     expected = {512: 512, 1024: 1024, 4096: 1024, 16384: 1024, 32768: 1024, 131072: 2048}
     for rows in expected:
-        hidden = torch.empty(1, rows, MINI_HIDDEN, device="meta")
+        hidden = torch.empty(1, rows, MINI_HIDDEN, device="meta", dtype=torch.bfloat16)
         cross_entropy._fused_causal_lm_loss(model, HeadTransform(), hidden, None, None, {})
     assert {rows: _liger_chunk_rows(rows, c) for rows, c in zip(expected, requested, strict=True)} == expected
     assert _liger_chunk_rows(16384, 1) == 256, "Liger's default chunking changed; re-derive the chunk size"

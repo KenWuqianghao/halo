@@ -1,5 +1,6 @@
 """Offline dataset preparation: tokenize, optionally pack, then save or shard the artifact beside its stamp."""
 
+import functools
 import logging
 import os
 from dataclasses import asdict
@@ -8,7 +9,7 @@ from typing import Any
 from datasets import Dataset, DatasetDict
 
 from halo.data.chat_render import resolve_final_turn_closers
-from halo.data.pipeline.coordinated_map import coordinated_pack, resolve_map_num_proc
+from halo.data.pipeline.coordinated_map import coordinated_pack, find_packed_row_budget, resolve_map_num_proc
 from halo.data.preprocessed.metadata import PreprocessedDatasetMetadata, PreprocessingConfig, is_chat_bake
 from halo.data.preprocessed.shard_index import SHARD_INDEX_FILE, ShardIndex, ShardInfo, write_stamped_sidecar
 from halo.data.preprocessed.tokenization import resolve_label_eos_token_ids, tokenize_dataset, tokenize_vlm_dataset
@@ -124,7 +125,8 @@ def _tokenize_splits(
     config: PreprocessingConfig,
     eos_token_ids: frozenset[int] | None,
 ) -> dict[str, Dataset]:
-    tokenize = tokenize_vlm_dataset if config.is_vlm else tokenize_dataset
+    kept_ids = find_packed_row_budget(config.packing_strategy, config.max_length) if config.pack_sequences else None
+    tokenize = tokenize_vlm_dataset if config.is_vlm else functools.partial(tokenize_dataset, kept_ids=kept_ids)
     tokenized = {}
     for split, split_data in splits.items():
         if split_data is None:

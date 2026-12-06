@@ -348,9 +348,15 @@ def test_the_glu_check_rejects_a_scaled_or_clamped_body():
 def _declared_head_attributes(spec, head_class_name: str) -> set[str]:
     """Specs resolve by class name, so a bare class of that name stands in for the native or remote head."""
     head_class = type(head_class_name, (), {})
-    transform = resolve_head_transform_spec(head_class).transform(CONFIG_MAPPING[spec.model_types[0]]())
+    config = CONFIG_MAPPING[spec.model_types[0]]()
+    transform = resolve_head_transform_spec(head_class).transform(config)
     declared = {"logit_scale": transform.logit_scale, "logit_softcap": transform.softcap}
-    return {attribute for attribute, value in declared.items() if value is not None}
+    allowed = {attribute for attribute, value in declared.items() if value is not None}
+    # The fused loss forwards a softcap into the kernel, so the stock ``tanh`` between the head and the loss stays.
+    text = config.get_text_config() if hasattr(config, "get_text_config") else config
+    if hasattr(text, "final_logit_softcapping"):
+        allowed.add("tanh")
+    return allowed
 
 
 def test_declared_heads_do_nothing_the_fused_loss_would_drop(subtests):
