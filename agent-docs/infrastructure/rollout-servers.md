@@ -109,10 +109,12 @@ for strictly in turn), in the same collective order on every rank. Each layer ah
 the forwarding GPU. Gathered checkpoint saves keep the all-rank gather.
 
 The forwarding rank's peak during a sync is the assembled EP layer being sent (about 13 GB for one 397B
-layer, and the same again for the layer issued ahead), plus the snapshot of the chunk being sent and the engine path's
-staged copy of it. Each of the last two is the size of that chunk: SGLang's arena, grown to the largest chunk, or
-vLLM's packed buffers. At 397B with the default one layer ahead that is 12.9 + 12.9 + 8.6 + 8.6 GB, calculated from
-the fused bank's 8.6 GB, and 12.9 GB less at `HALO_WEIGHT_SYNC_GATHER_AHEAD=0`.
+layer, and the same again for the layer issued ahead), plus the engine path's staged copy of the chunk being sent, the
+size of that chunk: SGLang's arena, grown to the largest chunk, or vLLM's packed buffers. A tensor the push made
+(a gathered bank, a materialized shard, a folded adapter) is buffered as it is. Only a tensor that shares storage with
+a live weight, or is a view of a larger tensor, is copied first, and that snapshot is one more chunk. At 397B with the
+default one layer ahead the peak is 12.9 + 12.9 + 8.6 GB, calculated from the fused bank's 8.6 GB, and 12.9 GB less
+at `HALO_WEIGHT_SYNC_GATHER_AHEAD=0`.
 vLLM stages a whole chunk before broadcasting it, so a single server also holds one chunk's packed copy; lower
 `HALO_WEIGHT_SYNC_CHUNK_MB` to bound it. The staging is made once per chunk and every server's client broadcasts
 from that one read-only buffer, in `per_server` and `single_group` alike, so the figure does not grow with the number
