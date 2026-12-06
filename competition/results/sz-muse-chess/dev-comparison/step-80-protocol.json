@@ -1,0 +1,13 @@
+{
+  "model": "meta-models/Muse-Glimmer-30B",
+  "revision": "1297fd7dfeac4598948a5d15886968435c81c2b7",
+  "template_sha256": "d3b1ddb2ded615b720b6d853099747af76e6a141a5f5797856b905bb0e51bc56",
+  "split_sha256": "ac9cd1bb95113bf520bc8ef7a7a3c239f451a585acc7364363798e23e51c3f7c",
+  "adapter_sha256": "0b94ce47ac6c788c50515e6c0701ba7010273be90028e5d11aecaba5508fe068",
+  "split": "dev",
+  "batch_size": 4,
+  "reasoning_effort": "low",
+  "decoding": "greedy",
+  "seed": 42,
+  "max_new_tokens": 3072
+}

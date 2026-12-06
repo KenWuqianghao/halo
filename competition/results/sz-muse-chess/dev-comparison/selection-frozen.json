@@ -1,0 +1,15 @@
+{
+  "observed_base_boards": 32,
+  "observed_base_exact": 4,
+  "remaining_base_boards": 32,
+  "max_possible_base_exact": 36,
+  "max_possible_base_occupied_correct": 863,
+  "selected_checkpoint": 160,
+  "candidate_exact": 43,
+  "candidate_occupied_correct": 1114,
+  "gate_guaranteed": true,
+  "adapter_sha256": "ec8726cb15aa01f1bdfd96bc4e3e391e62893fb2e4aa2dfa13dc6e9b5220f031",
+  "frozen_at": "2026-12-06T15:34:18Z",
+  "test_manifest_sha256": "b641df88de871dab659ffa59b2b34cda7925b8ab75f53e41ce089398cdc72d05",
+  "heldout_max_new_tokens": 3072
+}

@@ -1,0 +1,97 @@
+"""Replay one unchanged measured batch in two clean Halo source trees."""
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tarfile
+from pathlib import Path
+
+import modal
+
+ROOT = Path(__file__).resolve().parent
+ARTIFACTS = Path("/tmp/chess-replay-artifacts")
+WORK = Path("/tmp/chess-replay")
+CACHE = Path("/mnt/halo")
+BASE = "2edfc96f20515d17341b90bbee25ac3186076df2"
+CANDIDATE = "51a316efcda523d6121cf081ac13e52cdf00e335"
+
+app = modal.App("halo-sz-muse-chess-replay")
+volume = modal.Volume.from_name("halo-sz-streamflow", version=2)
+image = modal.Image.from_registry("public.ecr.aws/whitecircle/halo:blackwell-1.3.0").entrypoint([])
+for name in ("base", "candidate", "data"):
+    image = image.add_local_file(ROOT / "replay-input" / f"{name}.tar.gz", str(ARTIFACTS / f"{name}.tar.gz"))
+
+
+def extract(name: str) -> Path:
+    directory = WORK / name
+    directory.mkdir(parents=True, exist_ok=False)
+    with tarfile.open(ARTIFACTS / f"{name}.tar.gz") as archive:
+        archive.extractall(directory, filter="data")
+    return directory
+
+
+def by_id(path: Path, side: str) -> dict:
+    return {row["id"]: row for line in path.read_text().splitlines() if (row := json.loads(line))["side"] == side}
+
+
+@app.function(image=image, gpu="B200", cpu=6, memory=65536, timeout=1200, volumes={str(CACHE): volume})
+def replay(adapter_sha256: str) -> dict:
+    base = extract("base")
+    candidate = extract("candidate")
+    data = extract("data") / "probe.jsonl"
+    adapter = CACHE / "muse-chess/pilot-v1/training/checkpoint/checkpoint-160"
+    with (adapter / "adapter_model.safetensors").open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != adapter_sha256:
+            raise ValueError("Adapter bytes differ from the frozen checkpoint.")
+    evidence = {"base_checkout": BASE, "candidate_checkout": CANDIDATE, "adapter_sha256": adapter_sha256}
+    for checkout in (base, candidate):
+        output = WORK / f"results-{checkout.name}"
+        env = {
+            **{key: value for key, value in os.environ.items() if key not in {"HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"}},
+            "PYTHONPATH": f"{checkout}:{candidate}",
+            "HF_HOME": str(CACHE / "hf"),
+            "HF_HUB_OFFLINE": "1",
+            "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        }
+        subprocess.run(
+            [
+                sys.executable, "-m", "competition.muse_chess.evaluate",
+                "--data", str(data), "--split", "test", "--output", str(output),
+                "--adapter", str(adapter), "--batch-size", "4", "--max-new-tokens", "3072", "--seed", "42",
+            ],
+            cwd=checkout,
+            env=env,
+            check=True,
+        )
+        protocol = json.loads((output / "protocol.json").read_bytes())
+        evidence[checkout.name] = {
+            "protocol": protocol,
+            "base": (output / "base.jsonl").read_text(),
+            "adapter": (output / "adapter.jsonl").read_text(),
+            "generation": (output / "generation.jsonl").read_text(),
+            "metrics": json.loads((output / "metrics.json").read_bytes()),
+        }
+    if evidence["base"]["protocol"] != evidence["candidate"]["protocol"]:
+        raise ValueError("Checkout evaluation protocols differ.")
+    evidence["agreement"] = {}
+    for side in ("base", "adapter"):
+        left = by_id(WORK / "results-base/generation.jsonl", side)
+        right = by_id(WORK / "results-candidate/generation.jsonl", side)
+        if set(left) != set(right) or len(left) != 4:
+            raise ValueError("Checkout evaluation IDs differ.")
+        evidence["agreement"][side] = {
+            "cases": len(left),
+            "identical_decoded_generations": sum(left[i]["raw"] == right[i]["raw"] for i in left),
+            "identical_predictions": evidence["base"][side] == evidence["candidate"][side],
+        }
+    return evidence
+
+
+@app.local_entrypoint()
+def main() -> None:
+    selected = json.loads((ROOT / "dev-comparison/selection-frozen.json").read_bytes())
+    evidence = replay.remote(selected["adapter_sha256"])
+    (ROOT / "replay.json").write_text(json.dumps(evidence, indent=2) + "\n")
+    print(evidence["agreement"])

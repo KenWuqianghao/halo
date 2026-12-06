@@ -1,195 +1,99 @@
-# Halo Competition submission: competition/submission.yaml. You fill it in your private copy and hand it in
-# with your final code in your public fork. competition/SUBMISSION.md goes with it: the compact description
-# of your submission.
-#
-# One file for every track. Fill sections 1 to 3 and section 7 for every track, section 4 (optimization) or 5
-# (post-training) for your track, and section 6 if you list partner_tracks. Leave the other sections as they
-# are. Section 7 also says which submission is judged.
-#
-# You submit by pushing your final code, with this file filled in, to your public fork before the cutoff,
-# Dec 10, 11:59 PM CET. Pull requests are not submissions, and nothing replies when you push. The judges
-# rerun and measure your submission after the cutoff.
-#
-# Nothing checks this file before then. Keep to the fields below and to the type of each value: a key this
-# file does not have (outside `extra`), a quoted number or a YAML error makes the whole file unreadable.
-
 schema: 1
-
-# ------------------------------------------------------------------------------------------------------------
-# 1. What this is                                                                               (every track)
-# ------------------------------------------------------------------------------------------------------------
-
-# Your track ID, for example opt-gemma or ft-gpt-oss. There are two kinds:
-#   optimization    opt-<model>   make Halo train that model faster or with less memory
-#   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
-# The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "opt-hf"
-
-# Best-use tracks this project also enters, one per partner platform you used:
-#   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
-# They aren't separate projects. Each is judged on its own.
-partner_tracks: []
-
-# One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Raw-text tokenization in balanced Arrow batch maps, one Rust call per batch"
-
-# What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: >-
-  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call, pickled the tokenizer
-  into every map task, gave workers equal row counts of unequal text, and then filtered rejected rows one Python dict
-  at a time. Now: (1) text mode tokenizes each batch as a pyarrow.Table and writes input_ids as int32 and
-  attention_mask as int8 (build_text_batch_processor in halo/data/pipeline/text_rows.py); (2) on the stock
-  TokenizersBackend path a batch is one encode_batch_fast call on the Rust backend, and a tokenizer that overrides
-  _encode_plus keeps the per-document call; (3) where an exhaustive check of the vocabulary proves the ids cannot
-  change (can_ignore_bpe_merges), that call runs with the BPE model's ignore_merges on; (4) forked map workers
-  inherit the map callable instead of unpickling the tokenizer (_WorkerMapCallable in coordinated_map.py); (5) the
-  map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass
-  runs (coordinated_balanced_arrow_map); (6) the rejected-row filter of the other modes reads Arrow columns with
-  numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
-  pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
-  tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
-  inside scratch_dataset_maps skip the cache fingerprint. The token ids are the same bit for bit: the kit's
-  batch_digests check passes on every repeat.
-
-# The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
-# characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
-# and the submitted commit is your submission.
-base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
-
-# ------------------------------------------------------------------------------------------------------------
-# 2. How we run it                                                                              (every track)
-# ------------------------------------------------------------------------------------------------------------
-# We run this from a clean checkout on the public Halo image, on a single node, and compare with what you
-# report in section 3. Apart from retraining and evaluating a model, the whole rerun has 30 minutes. In that
-# time your command runs at least twice on the base commit and twice on yours, so keep it to a few minutes.
-# The same command runs on the base commit, so use only scripts and config keys that exist there: Halo refuses
-# a config key no config declares. The rerun has no tokens and installs nothing (a change to pyproject.toml or
-# uv.lock is not installed), so download only public models and data and turn logging off (--report_to=none).
-# Files can lose their executable bit on the way: call scripts through an interpreter (bash run.sh).
-# With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
-# an rl or weight-sync row (README, "Measuring an optimization").
+track: ft-meta
+partner_tracks:
+- modal
+title: Chessboard piece placement with Muse Glimmer 30B
+description: Train an attention LoRA with Halo to transcribe the piece-placement field of FEN from a chessboard image.
+  Images use pinned Lichess positions and licensed piece artwork. The unseen test style was kept out of training and
+  development.
+base_commit: 2edfc96f20515d17341b90bbee25ac3186076df2
 run:
-  command: "python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16"  # ONE command that reproduces your result
-  config: "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"  # path of the configuration it uses, if any
-  gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "B200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 1        # how long the command takes on that hardware
-
-# ------------------------------------------------------------------------------------------------------------
-# 3. What you measured                                                                          (every track)
-# ------------------------------------------------------------------------------------------------------------
-# Your own numbers. Ours are the ones that count; if they are far from yours, we ask you to fix the
-# submission before we score it. Measure the base commit and your commit in the same job, with the same seed
-# and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
-# and compare.py report prints the block for this section (README, "Measuring an optimization").
+  command: PYTHONPATH="$PWD:${HALO_EVAL_ROOT:-$PWD}" python -m competition.muse_chess.evaluate --data "$HALO_EVAL_DATA/test.jsonl"
+    --split test --output "$HALO_EVAL_OUT" --batch-size 4 --max-new-tokens 3072 --seed "${HALO_EVAL_SEED:-42}" ${HALO_ADAPTER:+--adapter
+    "$HALO_ADAPTER"}
+  config: ''
+  gpus: 1
+  hardware: B200
+  minutes: null
 result:
-  metric: "text-tokens per second over the whole pinned text sample, on 16 pinned CPUs"  # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: "text-tokens/s"
-  baseline: 3945313.0  # headline number WITHOUT your change (base commit, or the base model)
-  value: 9252067.1     # the same WITH it
-  repeats: 3        # how many times you measured each side. At least 3.
-  seed: null
-  conditions: "reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 2.3451 (+134.51%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 44.0/28.5, 29.8. Seconds the head's median saves in the clock and from launch to exit: whole sample 15.1/15.5. The head's warm-up launch in the clock over its measured median: whole sample 1.04. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.71/0.76 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
-  # Every point you measured, slowdowns included, and every point your category requires. A submission that
-  # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
-  # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
-  # and 128k.
+  metric: Exact FEN piece-placement fields
+  unit: fraction
+  baseline: 0.2109375
+  value: 0.515625
+  repeats: 3
+  seed: 42
+  conditions: Muse Glimmer 30B at revision 1297fd7dfeac4598948a5d15886968435c81c2b7, BF16 on one B200 per worker, batch
+    size 4, greedy, low reasoning effort, 3072 generated tokens max, paired frozen step-160 adapter, four independent
+    shards per seed on the same 128 boards, seeds 42, 43 and 44.
   points:
-    - {label: "whole sample", baseline: 3945313.0, value: 9252067.1}
-  # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
-
-# ------------------------------------------------------------------------------------------------------------
-# 4. Optimization tracks                                                                         (opt-* only)
-# ------------------------------------------------------------------------------------------------------------
+  - label: Valid piece placement
+    baseline: 0.828125
+    value: 0.890625
+  - label: Exact board
+    baseline: 0.2109375
+    value: 0.515625
+  - label: Correct squares
+    baseline: 0.6719970703125
+    value: 0.8759765625
+  - label: Correct occupied squares
+    baseline: 0.4745065789473684
+    value: 0.8388157894736842
+  - label: Correct empty squares
+    baseline: 0.7553819444444444
+    value: 0.8916666666666667
+  - label: Exact board, familiar art
+    baseline: 0.109375
+    value: 0.65625
+  - label: Exact board, unseen Fantasy art
+    baseline: 0.3125
+    value: 0.375
+  - label: Exact board, Black orientation
+    baseline: 0.0625
+    value: 0.421875
+  - label: Exact board, White orientation
+    baseline: 0.359375
+    value: 0.609375
+  - label: Fixed ARC-Challenge diagnostic
+    baseline: 0.953125
+    value: 0.96875
 optimization:
-  # One of: data-processing | tokenization | sft-step-time | async-rl | weight-sync | other
-  # A reference row gives it (README, "Measuring an optimization").
-  # You are compared with submissions of the same category. Mistral Small 4 and Nemotron have no online RL in Halo
-  # yet: for them async-rl means offline RL (offline GRPO) and weight-sync means weight loading only.
-  category: "tokenization"
-  # We recommend FineWeb to test on. Name the dataset and subset you measured on, and if it is not FineWeb,
-  # explain why in `dataset_reason`.
-  dataset: "HuggingFaceFW/fineweb-edu"
-  subset: "sample-10BT: the first 100,000 rows of sample/10BT/000_00000.parquet at revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
-  dataset_reason: ""
-  post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
-                    # optimization, with a link to your writeup. Recommended for your final submission.
-
-# ------------------------------------------------------------------------------------------------------------
-# 5. Post-training tracks                                                                         (ft-* only)
-# ------------------------------------------------------------------------------------------------------------
+  category: ''
+  dataset: ''
+  subset: ''
+  dataset_reason: ''
+  post: ''
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
-                        # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
-  generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
-                        # about what you fine-tuned with Halo, with a link to your writeup
-
-# ------------------------------------------------------------------------------------------------------------
-# 6. Best-use tracks                                                               (anything in partner_tracks)
-# ------------------------------------------------------------------------------------------------------------
-# Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
-# much, and why. A platform you don't disclose there can't count toward its partner's track.
+  checkpoint: ''
+  recipe: competition/muse_chess/train.yaml
+  command: python -m competition.muse_chess.train --data "$HALO_EVAL_DATA/train.jsonl" --output "$HALO_TRAIN_OUT"
+  dataset: ''
+  dataset_code: competition/muse_chess/prepare.py
+  generated_with: []
+  eval_command: PYTHONPATH="$PWD:${HALO_EVAL_ROOT:-$PWD}" python -m competition.muse_chess.evaluate --data "$HALO_EVAL_DATA/test.jsonl"
+    --split test --output "$HALO_EVAL_OUT" --batch-size 4 --max-new-tokens 3072 --seed "${HALO_EVAL_SEED:-42}" ${HALO_ADAPTER:+--adapter
+    "$HALO_ADAPTER"}
+  eval_data: ''
+  post: ''
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
-  video: ""
-
-# ------------------------------------------------------------------------------------------------------------
-# 7. Which submission is judged, and the rest                                                   (every track)
-# ------------------------------------------------------------------------------------------------------------
-# WHICH SUBMISSION IS JUDGED. READ THIS.
-#   - One submission per track is judged for places, for the whole competition.
-#   - It is the last commit that your public fork holds at the cutoff on the branch competition/SUBMISSION.md
-#     names. An earlier commit is not judged, even if it performed better, so be careful with what you push
-#     last. Set final_review: true in that commit: it marks the version you hand in and makes `writeup`
-#     required.
-#   - About every 30 minutes the competition's GitHub App reads the newest commit of each pushed branch and
-#     keeps the time it first saw it, so push your final version as soon as the work is done.
-#   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
-#     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
-#     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
+  used: Modal ran the single-B200 Halo LoRA, checkpoint selection, ARC diagnostic, twelve single-B200 held-out shards
+    and the clean-checkout smoke. Modal Volume v2 stored the model cache, selected adapter and run files.
+  url: ''
+  video: ''
 final_review: false
-# TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
-# submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
-# Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
-# the sessions you used for this submission.
-#   1. Remove secrets: run a scanner such as `trufflehog filesystem ./trajectories`, then redact what it finds.
-#   2. Compress: tar -czf trajectories.tar.gz trajectories/
-#   3. Upload the archive to a Hugging Face repository, public by your final submission, and list its
-#      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
-#      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
-                    # without signing in. Required with final_review: true. Keep it online until results
-                    # are out. Cover: what you did and why, method, results, how to
-                    # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
-                    # a "Platforms used" section.
-artifacts: ["competition/results/qwen3-4b-tokenization-cpu16-b200", "competition/results/qwen3-4b-data-processing-cpu16-b200"]  # paths with logs, traces or profiles
-agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-# notes: free form: anything else the judges should know
-notes: >-
-  Measured on Modal in a B200 container with 17 CPUs, with the kit of base_commit 2edfc96f; the row uses CPUs only.
-  The same commit on qwen3-4b-data-processing-cpu16 in the same container: 3,596.1 to 8,890.5 input rows/s, gain
-  2.4723 (+147.23%), every check passed; its result.json is the second artifact. The rates of both sides depend on the
-  host: an earlier container of the same type measured an earlier commit at 5,416,789.8 to 13,025,855.8 text-tokens/s
-  (+140.47%). Tokenizer threads inside the map workers were tried and removed: on 16 pinned CPUs they were 17% to 27%
-  slower. Each measured launch took 28.5 s (head) and 44.0 s (base) from launch to exit, with the model and sample
-  cached.
-# limitations: free form: where it does not help, what it costs, what you did not test
-limitations: >-
-  Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
-  vocabulary check proves it (Qwen3's tokenizer passes; Gemma 4's has conflicts and is refused). A tokenizer that
-  overrides _encode_plus takes the per-document path and gets only the Arrow, worker and filter gains. Measured on the
-  kit's FineWeb-Edu sample only.
-# Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
-# model and GPU type. If you measured with a reference row, also name it as `reference_row`.
-# Every value under `extra` is a quoted string.
-extra: {model: "Qwen/Qwen3-4B-Instruct-2507", reference_row: "qwen3-4b-tokenization-cpu16"}  # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+builds_on:
+- Meta Muse Glimmer 30B release
+- Lichess Chess Puzzles CC0 snapshot
+- Lila piece sets Celtic, Chessnut, Fantasy and RhosGFX
+writeup: ''
+artifacts:
+- competition/results/sz-muse-chess
+agents:
+- name: Codex
+  model: GPT-6
+notes: The four-board replay agreed with the archived base and adapter generations on 4/4 and 4/4 boards from the official-base
+  tree and 4/4 and 4/4 boards from the candidate tree, respectively. A full sequential replay from those two trees remains
+  unverified. The private evidence contains all predictions, diagnostics and provenance.
+limitations: The test covers synthetic diagrams and one unseen piece style. The fixed ARC subset is a single text diagnostic.
+extra:
+  model: "meta-models/Muse-Glimmer-30B"

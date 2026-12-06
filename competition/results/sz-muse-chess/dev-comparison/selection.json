@@ -1,0 +1,132 @@
+{
+  "checkpoint": 160,
+  "meets_development_gate": true,
+  "reports": {
+    "80": {
+      "base": {
+        "count": 64,
+        "parse": {
+          "correct": 51,
+          "rate": 0.796875
+        },
+        "exact": {
+          "correct": 8,
+          "rate": 0.125
+        },
+        "squares": {
+          "correct": 2626,
+          "count": 4096,
+          "rate": 0.64111328125
+        },
+        "occupied": {
+          "correct": 510,
+          "count": 1142,
+          "rate": 0.44658493870402804
+        },
+        "empty": {
+          "correct": 2116,
+          "count": 2954,
+          "rate": 0.7163168584969533
+        }
+      },
+      "candidate": {
+        "count": 64,
+        "parse": {
+          "correct": 53,
+          "rate": 0.828125
+        },
+        "exact": {
+          "correct": 23,
+          "rate": 0.359375
+        },
+        "squares": {
+          "correct": 3277,
+          "count": 4096,
+          "rate": 0.800048828125
+        },
+        "occupied": {
+          "correct": 863,
+          "count": 1142,
+          "rate": 0.7556917688266199
+        },
+        "empty": {
+          "correct": 2414,
+          "count": 2954,
+          "rate": 0.8171970209884902
+        }
+      },
+      "paired": {
+        "count": 64,
+        "wrong_to_right": 18,
+        "right_to_wrong": 3,
+        "both_right": 5,
+        "both_wrong": 38,
+        "net_correct_delta": 15,
+        "rate_delta": 0.234375
+      }
+    },
+    "160": {
+      "base": {
+        "count": 64,
+        "parse": {
+          "correct": 51,
+          "rate": 0.796875
+        },
+        "exact": {
+          "correct": 8,
+          "rate": 0.125
+        },
+        "squares": {
+          "correct": 2626,
+          "count": 4096,
+          "rate": 0.64111328125
+        },
+        "occupied": {
+          "correct": 510,
+          "count": 1142,
+          "rate": 0.44658493870402804
+        },
+        "empty": {
+          "correct": 2116,
+          "count": 2954,
+          "rate": 0.7163168584969533
+        }
+      },
+      "candidate": {
+        "count": 64,
+        "parse": {
+          "correct": 64,
+          "rate": 1.0
+        },
+        "exact": {
+          "correct": 43,
+          "rate": 0.671875
+        },
+        "squares": {
+          "correct": 4060,
+          "count": 4096,
+          "rate": 0.9912109375
+        },
+        "occupied": {
+          "correct": 1114,
+          "count": 1142,
+          "rate": 0.9754816112084063
+        },
+        "empty": {
+          "correct": 2946,
+          "count": 2954,
+          "rate": 0.997291807718348
+        }
+      },
+      "paired": {
+        "count": 64,
+        "wrong_to_right": 35,
+        "right_to_wrong": 0,
+        "both_right": 8,
+        "both_wrong": 21,
+        "net_correct_delta": 35,
+        "rate_delta": 0.546875
+      }
+    }
+  }
+}
