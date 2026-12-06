@@ -77,7 +77,7 @@ run:
   config: "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"  # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "RTX 6000 PRO"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 3        # how long the command takes on that hardware
+  minutes: 1        # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -188,9 +188,10 @@ notes: >-
   this row (log rows MU-F3, MU-F4, MU-F6): 16 threads per worker against off, 1.247x slower on a B200 container and
   1.438x slower on a CPU container; the two-per-CPU share against off, 1.116x faster on a CPU container. The same code
   without the threads (0a429667) gave +86.94% on another B200 container (MU-F5). Base rates differed up to 1.5x
-  between containers of the same type, so only gains inside one run compare. One run of run.command from a fresh clone
-  of 0a429667, with an empty scratch root and HF cache, took 134 s in a Modal CPU container (MU-R1), the download and
-  the data build included; base and head gave the same batch digests.
+  between containers of the same type, so only gains inside one run compare. run.minutes: from a fresh clone of
+  f8c927b8, with an empty scratch root and HF cache, run.command took 58.1 s on the head, the download and the data
+  build included, on an HF Jobs cpu-performance host (AMD EPYC 7R13, no GPU; log row RP4, job
+  6b1567a0dccc34da945924f2).
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides _encode_plus stays on the
