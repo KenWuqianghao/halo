@@ -352,6 +352,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Mistral4MLP"
    ],
@@ -378,6 +379,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [
     "ZayaForCausalLM"
@@ -400,6 +402,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [
     "DeepseekV4ForCausalLM"
@@ -424,6 +427,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Glm4MoeLiteMLP"
    ],
@@ -450,6 +454,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "LagunaMLP"
    ],
@@ -484,6 +489,7 @@
    "gated_rms_norm": [
     "Glm5NextTextRMSNormGated"
    ],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -506,6 +512,9 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [
+    "NemotronHRMSNormGated"
+   ],
    "glu_mlp": [],
    "causal_lm": [
     "NemotronHForCausalLM"
@@ -531,6 +540,7 @@
    "gated_rms_norm": [
     "Qwen3_5RMSNormGated"
    ],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -554,6 +564,7 @@
    "gated_rms_norm": [
     "Qwen3_5MoeRMSNormGated"
    ],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Qwen3_5MoeMLP"
    ],
@@ -580,6 +591,7 @@
    "gated_rms_norm": [
     "Qwen3NextRMSNormGated"
    ],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Qwen3NextMLP"
    ],
@@ -604,6 +616,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [
     "Qwen4ExpForCausalLM"
@@ -628,6 +641,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -652,6 +666,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -676,6 +691,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Gemma4TextMLP"
    ],
@@ -702,6 +718,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -725,6 +742,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -748,6 +766,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -771,6 +790,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -793,6 +813,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [
     "Lfm2ForCausalLM"
@@ -817,6 +838,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [
     "Lfm2MoeForCausalLM"
@@ -839,6 +861,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Cohere2MLP"
    ],
@@ -865,6 +888,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "Cohere2MoeMLP"
    ],
@@ -892,6 +916,7 @@
    "rms_norm_offset": 1.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -915,6 +940,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "native",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
    "fp32_logits": false,
@@ -938,6 +964,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "BailingMoeV2MLP"
    ],
@@ -965,6 +992,7 @@
    "rms_norm_offset": 0.0,
    "rms_norm_kernel": "liger",
    "gated_rms_norm": [],
+   "group_gated_rms_norm": [],
    "glu_mlp": [
     "BailingMoeV3MLP"
    ],

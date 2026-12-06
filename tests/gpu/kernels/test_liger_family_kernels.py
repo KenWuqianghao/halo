@@ -255,7 +255,7 @@ def _compare_group_gated_norm(name, original, patched, shape, group_size, weight
     def function_in_fp64():
         # The module upcasts to fp32 inside, so the oracle is the function itself in fp64.
         xi, gi = x.double().requires_grad_(True), gate.double().requires_grad_(True)
-        wi = weight.to(weight_dtype).double().requires_grad_(True)
+        wi = weight.to(device=device, dtype=weight_dtype).double().requires_grad_(True)
         gated = (xi * torch.nn.functional.silu(gi)).unflatten(-1, (-1, group_size))
         out = wi * (gated * torch.rsqrt(gated.pow(2).mean(-1, keepdim=True) + NORM_EPS)).flatten(-2)
         out.backward(dy.double())

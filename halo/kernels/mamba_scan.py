@@ -144,7 +144,9 @@ def _scan_inputs_bwd_kernel(
     a = tl.load(a_ptr + heads, mask=heads < H, other=0.0).to(tl.float32)
     # The fp32 time step's two uses sum in fp32, then its cast back to the storage dtype rounds once.
     d_step = (tl.sum(dv * x, axis=2) + dg * a[None, :]).to(dtype).to(tl.float32)
-    d_soft = tl.where((soft >= lo) & (soft <= hi), d_step, 0.0)
+    # torch's clamp backward compares the input with each limit cast to the input's dtype.
+    lo_kept, hi_kept = lo.to(dtype).to(tl.float32), hi.to(dtype).to(tl.float32)
+    d_soft = tl.where((soft >= lo_kept) & (soft <= hi_kept), d_step, 0.0)
     d_pre = d_soft
     if SOFTPLUS:
         z = libdevice.exp(pre)
