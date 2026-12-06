@@ -146,7 +146,7 @@ def _train(data: Path, output: Path) -> Path:
     recipe["output_dir"] = str(output / "checkpoints")
     config = output / "effective-train.yaml"
     config.write_text(yaml.safe_dump(recipe, sort_keys=False), encoding="utf-8")
-    _run(output / "train.log", "scripts/training/sft.py", str(config))
+    _run(output / "train.log", "-m", "scripts.training.sft", str(config))
     checkpoints = list((output / "checkpoints").glob("checkpoint-*"))
     if len(checkpoints) != 1:
         raise RuntimeError(f"Expected one final LoRA checkpoint, received {checkpoints!r}.")
