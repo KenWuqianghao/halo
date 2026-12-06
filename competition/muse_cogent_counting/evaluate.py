@@ -10,10 +10,18 @@ from io import BytesIO
 from itertools import batched
 from pathlib import Path, PurePosixPath
 
+import pyarrow.parquet as pq
 import torch
+from huggingface_hub import hf_hub_download
+from peft import PeftModel
 from PIL import Image
+from transformers import AutoProcessor
 
 from competition.muse_cogent_counting.score import ANSWER_LABELS, predict_count, question_prompt, summarize
+from halo.data.vlm_render import render_vlm_text, run_vlm_processor
+from halo.model_loading.dtype import configure_float32_matmul_precision
+from halo.model_loading.finalization import finalize_loaded_model
+from halo.model_loading.model_preparation import auto_load_model
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +101,6 @@ def next_tokens(tokenizer, prefix: str, choices: tuple[str, ...]) -> list[int]:
 
 def render_prefix(processor, text: str, with_image: bool) -> str:
     """Render the Halo chat template up to the first visible assistant token."""
-    from halo.data.vlm_render import render_vlm_text  # noqa: PLC0415
-
     content = [{"type": "image"}] if with_image else []
     content.append({"type": "text", "text": text})
     rendered = render_vlm_text(
@@ -146,12 +152,6 @@ def adapter_identity(adapter: Path) -> dict:
 
 
 def load_model(adapter: Path | None, device: torch.device):
-    from peft import PeftModel  # noqa: PLC0415
-
-    from halo.model_loading.dtype import configure_float32_matmul_precision  # noqa: PLC0415
-    from halo.model_loading.finalization import finalize_loaded_model  # noqa: PLC0415
-    from halo.model_loading.model_preparation import auto_load_model  # noqa: PLC0415
-
     configure_float32_matmul_precision()
     model = auto_load_model(
         MODEL, revision=REVISION, device_map={"": device}, dtype=torch.bfloat16, attn_implementation="sdpa"
@@ -164,8 +164,6 @@ def load_model(adapter: Path | None, device: torch.device):
 
 def score_batches(model, processor, device, prompts, answer_token_ids, batch_size, *, images=None):
     """Score one prompt batch at a time through Halo's multimodal processor."""
-    from halo.data.vlm_render import run_vlm_processor  # noqa: PLC0415
-
     boundary_id = processor.tokenizer.convert_tokens_to_ids("<|message|>")
     outputs = []
     for batch in batched(enumerate(prompts), batch_size):
@@ -186,8 +184,6 @@ def score_batches(model, processor, device, prompts, answer_token_ids, batch_siz
 
 def read_arc(path: Path) -> list[dict]:
     """Read the first 100 questions of the separately pinned ARC-Challenge test shard."""
-    import pyarrow.parquet as pq  # noqa: PLC0415
-
     with path.open("rb") as stream:
         if file_digest(stream, "sha256").hexdigest() != ARC_FILE_SHA256:
             raise ValueError("The ARC-Challenge test shard differs from the pinned bytes.")
@@ -208,8 +204,6 @@ def read_arc(path: Path) -> list[dict]:
 
 
 def score_arc(model, processor, device, answer_token_ids, batch_size) -> dict:
-    from huggingface_hub import hf_hub_download  # noqa: PLC0415
-
     path = Path(hf_hub_download(ARC_REPO, ARC_FILE, repo_type="dataset", revision=ARC_REVISION))
     cases = read_arc(path)
     prompts = [render_prefix(processor, row["question"], False) for row in cases]
@@ -246,8 +240,6 @@ def write_report(path: Path, report: dict) -> None:
 
 
 def evaluate(args: argparse.Namespace) -> None:
-    from transformers import AutoProcessor  # noqa: PLC0415
-
     if args.output.exists():
         raise FileExistsError(args.output)
     manifest = args.data / f"{args.split}.jsonl" if args.data.is_dir() else args.data
