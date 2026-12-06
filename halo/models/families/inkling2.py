@@ -27,6 +27,7 @@ from halo.kernels.inkling2_projections import (
 )
 from halo.kernels.inkling2_residuals import (
     fused_attention_residual,
+    fused_gate_norm_concat,
     fused_message_gate_blend,
     warm_inkling2_residual_kernels,
 )
@@ -84,20 +85,27 @@ def _gate_projection(linear: nn.Module, inputs: torch.Tensor) -> torch.Tensor:
     return linear(inputs.to(linear.weight.dtype))
 
 
-def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
-    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
-    inputs against the weights it pins to fp32, which the run dtype casts."""
+def _message_gate_input(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
+    """``down_proj``'s input: the hidden states and the message, each normalized in fp32, side by side at the
+    projection's dtype. One fused kernel on CUDA under the weightless norm."""
     eps = float(getattr(self.norm, "eps", getattr(self.norm, "variance_epsilon", 1e-6)))
-    norm_weight = getattr(self.norm, "weight", None)
-    if norm_weight is None:
+    down_dtype = self.down_proj.weight.dtype
+    if getattr(self.norm, "weight", None) is None:
+        fused = fused_gate_norm_concat(hidden_states, message, eps, down_dtype)
+        if fused is not None:
+            return fused
         h_norm = F.rms_norm(hidden_states.float(), (hidden_states.shape[-1],), eps=eps)
         m_norm = F.rms_norm(message.float(), (message.shape[-1],), eps=eps)
     else:
         h_norm = self.norm(hidden_states.float())
         m_norm = self.norm(message.float())
-    down_dtype = self.down_proj.weight.dtype
-    gate_hidden_states = torch.cat([h_norm.to(down_dtype), m_norm.to(down_dtype)], dim=-1)
-    gate_hidden_states = self.down_proj(gate_hidden_states)
+    return torch.cat([h_norm.to(down_dtype), m_norm.to(down_dtype)], dim=-1)
+
+
+def _message_gate_forward(self, hidden_states: torch.Tensor, message: torch.Tensor) -> torch.Tensor:
+    """Inkling-2-Mini's ``(1 - forget) * hidden + gain * message``. Upstream runs the two gate projections on fp32
+    inputs against the weights it pins to fp32, which the run dtype casts."""
+    gate_hidden_states = self.down_proj(_message_gate_input(self, hidden_states, message))
     forget_pre = _gate_projection(self.forget_gate_proj, gate_hidden_states)
     message_pre = _gate_projection(self.message_gate_proj, gate_hidden_states)
     return fused_message_gate_blend(hidden_states, message, forget_pre, message_pre)
