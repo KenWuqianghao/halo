@@ -59,7 +59,11 @@ class LigerApplier:
         self.upstream = _upstream_applier(spec) if spec.delegates_to_upstream else None
         # Never handed to upstream as given: its CE branch rebinds `torch.nn.functional.cross_entropy`
         # for the whole process (the scoped patch serves CE instead), and the roles the spec took over.
+        # A spec that installs its own fused forward must also keep FLCE: upstream's reapply at train()
+        # would replace that forward with one that ignores the chunk budget.
         self.withheld = ("cross_entropy", *spec.upstream_off)
+        if spec.causal_lm:
+            self.withheld = (*self.withheld, "fused_linear_cross_entropy")
         # Resolved once, so the signature the dispatch reads and a call's defaults share one source.
         self.defaults = dict(self._declared_parameters())
         self.__signature__ = inspect.Signature(

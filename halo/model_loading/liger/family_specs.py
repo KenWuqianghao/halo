@@ -61,6 +61,10 @@ class LigerFamilySpec:
     rope: bool = False
     # True mirrors Liger's own loss default (FLCE on, CE off), for a vocab whose logits plane binds memory.
     flce_default: bool = False
+    # The multimodal wrapper's own class is in ``causal_lm``, so the fused loss reaches the head that
+    # runs. The generic wrapper rule would turn it off, because that rule assumes the text tower's
+    # causal-LM class is the only one the fused loss can patch.
+    wrapper_owns_head: bool = False
     # Keep the stock head until the fp32 logits plane reaches this many bytes. 0 fuses every labelled training step.
     flce_min_fp32_logits_bytes: int = 0
     # The class names that identify a `trust_remote_code` modeling module once transformers loads it,
@@ -100,6 +104,10 @@ class LigerFamilySpec:
             )
         if self.fp32_logits and not self.causal_lm:
             raise ValueError(f"LigerFamilySpec for {self.model_types} declares fp32 logits but no causal_lm")
+        if self.wrapper_owns_head and not self.causal_lm:
+            raise ValueError(
+                f"LigerFamilySpec for {self.model_types} says the wrapper owns the head but names no causal_lm"
+            )
         if self.rms_norm_casting_mode not in _RMS_NORM_CASTING_MODES:
             raise ValueError(
                 f"LigerFamilySpec for {self.model_types} sets rms_norm_casting_mode="
@@ -291,8 +299,9 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         upstream_off=("rms_norm",),
     ),
     # Gemma 4: the norms (fp32 normalize and weight multiply, some weightless) take torch's fused kernel.
-    # Upstream owns the rotary (off) and the head. `geglu` is taken over for `Gemma4TextMLP`, the dense
-    # MLP beside every layer's experts: upstream's swap never checks the activation.
+    # `geglu` is taken over for `Gemma4TextMLP`, the dense MLP beside every layer's experts: upstream's
+    # swap never checks the activation. Both heads run the fused linear cross-entropy (the 262,144-row
+    # logits plane, softcap inside the kernel). The wrapper's own class is the one a checkpoint loads.
     LigerFamilySpec(
         model_types=("gemma4_text",),
         modeling_module="transformers.models.gemma4.modeling_gemma4",
@@ -300,6 +309,9 @@ LIGER_FAMILY_SPECS: tuple[LigerFamilySpec, ...] = (
         rms_norm_casting_mode="gemma",
         rms_norm_kernel="native",
         glu_mlp=("Gemma4TextMLP",),
+        causal_lm=("Gemma4ForCausalLM", "Gemma4ForConditionalGeneration"),
+        flce_default=True,
+        wrapper_owns_head=True,
         delegates_to_upstream=True,
         upstream_off=("geglu", "rms_norm"),
     ),
