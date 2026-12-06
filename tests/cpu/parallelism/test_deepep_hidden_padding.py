@@ -89,6 +89,17 @@ def test_the_pad_columns_are_zero_whatever_the_allocator_returned():
     assert torch.count_nonzero(padded[:, GPTOSS_HIDDEN:]) == 0
 
 
+def test_a_row_strided_source_pads_to_a_contiguous_wire_tensor():
+    """DeepEP asserts a contiguous input; a gradient can arrive as a slice of an earlier wire buffer."""
+    backend = _backend(GPTOSS_HIDDEN)
+    source = backend._slice(torch.randn(6, 3072, dtype=torch.bfloat16))
+    padded = backend._pad(source)
+    assert padded.is_contiguous()
+    assert padded.dtype == source.dtype
+    assert torch.equal(padded[:, :GPTOSS_HIDDEN], source)
+    assert torch.count_nonzero(padded[:, GPTOSS_HIDDEN:]) == 0
+
+
 def test_a_conforming_hidden_is_passed_through_untouched():
     """Identity, so conforming models pay nothing."""
     backend = _backend(4096)
