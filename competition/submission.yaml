@@ -48,7 +48,7 @@ description: >-
   numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
   pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
   tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
-  inside scratch_dataset_maps skip the cache fingerprint; (10) where the backend normalizer is NFC and a text is already NFC, or the normalizer is a one-character Replace no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (find_python_normalizer in halo/data/pipeline/text_rows.py); (11) each forked map worker encodes with the Rust tokenizer's batch threads on, in a Rayon pool of ceil(2 x usable CPUs / workers) threads, while the parent stays serial (_MapWorkerCall in coordinated_map.py). The token ids are the same bit for bit: the kit's
+  inside scratch_dataset_maps skip the cache fingerprint; (10) where the backend normalizer is NFC and a text is already NFC, or the normalizer is a one-character Replace no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (find_python_normalizer in halo/data/pipeline/text_rows.py); (11) each forked map worker encodes with the Rust tokenizer's batch threads on, in a Rayon pool of ceil(2 x usable CPUs / workers) threads, while the parent stays serial (_MapWorkerCall in coordinated_map.py). On gpt-oss's tokenizer steps (3) and (10) do not engage: it has no normalizer, and its tokenizer.json already sets ignore_merges. The token ids are the same bit for bit: the kit's
   batch_digests check passes on every repeat.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
@@ -180,6 +180,7 @@ notes: >-
   2edfc96f; the row uses CPUs only. The limit keeps the head's Rust threads inside the CPU time of the 16 pinned
   CPUs, which the kit checks. Each measured launch took 20.3 s (head) and 28.6 s (base) from launch to
   exit, with the model and sample cached.
+  run.minutes counts launches with the model and sample cached; a run from an empty HF cache was not timed on this host.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
