@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime
 
 from competition.calendar_recurrence.cases import build_cases
 from competition.calendar_recurrence.score import score_rule
@@ -68,3 +68,9 @@ def test_splits_are_deterministic_and_keep_prompts_and_schedules_separate():
     assert len({case.prompt for case in [*train, *dev, *test]}) == 60
     assert max(case.start for case in train) < min(case.start for case in dev)
     assert max(case.start for case in dev) < min(case.start for case in test)
+
+
+def test_arrow_timestamps_score_like_json_dates():
+    rule = "FREQ=WEEKLY;BYDAY=TU;COUNT=2"
+    assert score_rule(rule, "2024-01-02", ["2024-01-02", "2024-01-09"])
+    assert score_rule(rule, datetime(2024, 1, 2), [datetime(2024, 1, 2), datetime(2024, 1, 9)])

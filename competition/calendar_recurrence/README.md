@@ -40,3 +40,14 @@ This runs the same 48 development cases on an H100 with a ten-minute timeout and
 ```bash
 uvx --from modal modal run competition/calendar_recurrence/modal_baseline.py --output /tmp/gemma-calendar/base-dev.json
 ```
+
+## Compare the checkpoint with base Gemma
+
+Pass a unique run ID to train on the 768 training rows and score the resulting adapter against base Gemma on the frozen test split. The Modal function runs on one H100 with a 40-minute timeout. The checkpoint and per-case results stay in the private `halo-sz-gemma-calendar` volume.
+
+```bash
+uvx --from modal modal run --detach competition/calendar_recurrence/modal_baseline.py \
+  --run-id calendar-paired --output /tmp/gemma-calendar/paired.json
+```
+
+Both models use greedy decoding with the same batch size. The runner repeats the comparison with seeds 42, 43, and 44. It also checks the first 100 ARC-Challenge test questions with seed 42 for changes in general multiple-choice accuracy.

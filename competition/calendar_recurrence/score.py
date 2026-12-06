@@ -1,6 +1,7 @@
 """Score date-only recurrence rules by their complete occurrence lists."""
 
 import re
+from collections.abc import Sequence
 from datetime import date, datetime, time
 from itertools import islice
 
@@ -33,8 +34,18 @@ def _valid_selectors(fields: dict[str, str]) -> bool:
     return all(re.fullmatch(weekday, day) for day in fields["BYDAY"].split(","))
 
 
-def score_rule(response: str, start: date, expected: list[date]) -> bool:
-    """Compare a finite, all-day RRULE with the gold dates for one request."""
+def _as_date(value: str | date) -> date:
+    if isinstance(value, str):
+        return date.fromisoformat(value)
+    if isinstance(value, datetime):
+        return value.date()
+    return value
+
+
+def score_rule(response: str, start: str | date, expected: Sequence[str | date]) -> bool:
+    """Compare a finite, all-day RRULE with gold dates from JSON or Arrow."""
+    start = _as_date(start)
+    gold_dates = [_as_date(day) for day in expected]
     parts = response.strip().removeprefix("RRULE:").split(";")
     fields = {}
     for part in parts:
@@ -65,7 +76,7 @@ def score_rule(response: str, start: date, expected: list[date]) -> bool:
         rule = rrulestr(
             ";".join(f"{key}={value}" for key, value in fields.items()), dtstart=datetime.combine(start, time())
         )
-        actual = [occurrence.date() for occurrence in islice(rule, len(expected) + 1)]
+        actual = [occurrence.date() for occurrence in islice(rule, len(gold_dates) + 1)]
     except (IndexError, OverflowError, TypeError, ValueError):
         return False
-    return bool(actual) and actual[0] == start and actual == expected
+    return bool(actual) and actual[0] == start and actual == gold_dates
