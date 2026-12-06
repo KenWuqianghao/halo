@@ -15,7 +15,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads through one pyarrow read into a memory-mapped Arrow IPC file while the tokenizer loads (`halo/data/sources/loading.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
+Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads into a memory-mapped Arrow IPC file while the tokenizer loads: a thread decodes it in record batches while the IPC write takes them, and the load then returns the freed decode memory to the OS before the map workers fork (`_write_parquet_to_ipc` in `halo/data/sources/loading.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
 Gemma 4's normalizer is a one-character `Replace`, and no added token matched on the raw text can see the replaced character, so Python replaces it and the backend encodes with no normalizer (`find_python_normalizer`). The proven `ignore_merges` switch stays off on this row: `can_ignore_bpe_merges` finds vocabulary entries that would encode differently.
 
@@ -23,7 +23,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 
 ## Result
 
-3,580,412.0 text-tokens/s without the change and 8,764,825.8 text-tokens/s with it, a gain of 144.80% (2.4480x). The conditions:
+3,604,475.5 text-tokens/s without the change and 9,223,971.7 text-tokens/s with it, a gain of 155.90% (2.5590x). The conditions:
 
 - reference row `gemma4-26b-a4b-tokenization-cpu16`, the tokenizer of google/gemma-4-26B-A4B-it, the kit of `base_commit` `2edfc96f`
 - CPU only: 16 map workers pinned to CPUs 0-15, on an HF Jobs `rtx-pro-6000` host with one RTX PRO 6000 Blackwell Server Edition and an Intel Xeon Platinum 8559C
@@ -33,9 +33,9 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 
 | Point | Base (text-tokens/s) | Head (text-tokens/s) | Speedup |
 |---|---|---|---|
-| whole sample | 3,580,412.0 | 8,764,825.8 | 2.4480 |
+| whole sample | 3,604,475.5 | 9,223,971.7 | 2.5590 |
 
-`competition/results/gemma4-26b-a4b-tokenization-cpu16-rtx-pro-6000/host.txt` holds the job's first log lines: the HF Jobs flavor and job ID, `nvidia-smi -L` naming the RTX PRO 6000, the CPU model, and a check run before the kit that processes pinned to CPUs 0-15 got no more CPU time than 16 CPUs give. In the kit's own clock, the head's process tree used 0.66 CPU seconds per pinned CPU and second, and the base's 0.60, so neither side used more CPU time than its 16 CPUs give.
+`competition/results/gemma4-26b-a4b-tokenization-cpu16-rtx-pro-6000/host.txt` holds the job's first log lines: the HF Jobs flavor and job ID, `nvidia-smi -L` naming the RTX PRO 6000, the CPU model, and a check run before the kit that processes pinned to CPUs 0-15 got no more CPU time than 16 CPUs give. In the kit's own clock, the head's process tree used 0.69 CPU seconds per pinned CPU and second, and the base's 0.60, so neither side used more CPU time than its 16 CPUs give.
 
 ## How to reproduce
 
@@ -43,7 +43,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 python scripts/benchmarks/reference/compare.py measure gemma4-26b-a4b-tokenization-cpu16
 ```
 
-The row runs on CPUs only. On the host above, one measured launch took 28.8 s on our commit and 46.0 s on the base, with the model and sample cached. `run.minutes` comes from those launches; a run from an empty HF cache was not timed on this host.
+The row runs on CPUs only. On the host above, one measured launch took 27.8 s on our commit and 45.6 s on the base, with the model and sample cached. `run.minutes` comes from those launches; a run from an empty HF cache was not timed on this host.
 
 ## What it builds on
 
