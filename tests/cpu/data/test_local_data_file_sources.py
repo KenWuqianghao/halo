@@ -2,12 +2,14 @@
 ``load_from_disk``-only route reads just ``save_to_disk`` directories."""
 
 import json
+import os
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 from datasets import Dataset, Features, Value
 
+from halo.data.sources import loading
 from halo.data.sources.loading import load_dataset_from_source
 from halo.data.sources.paths import parse_dataset_source
 
@@ -92,6 +94,43 @@ def test_local_parquet_preserves_schema_handles_empty_invalidates_and_fails_loud
     bad_path.write_bytes(b"not a parquet file")
     with pytest.raises((pa.ArrowInvalid, ValueError, FileNotFoundError)):
         load_dataset_from_source(str(bad_path))
+
+
+def test_local_parquet_keeps_row_order_across_row_groups_and_batches(tmp_path, monkeypatch):
+    """Row groups decode on parallel threads in one-row batches; the IPC stream still holds every row in file order."""
+    monkeypatch.setenv("HF_DATASETS_CACHE", str(tmp_path / "hf_cache"))
+    monkeypatch.setattr(loading, "_PARQUET_BATCH_BYTES", 1)
+    monkeypatch.setattr(loading, "_PARQUET_BATCHES_AHEAD", 1)
+    path = tmp_path / "groups.parquet"
+    texts = [f"row {index}" for index in range(50)]
+    pq.write_table(pa.table({"text": texts, "index": list(range(50))}), path, row_group_size=7)
+    assert pq.ParquetFile(path).metadata.num_row_groups == 8
+
+    loaded = load_dataset_from_source(str(path))["train"]
+    assert loaded["text"] == texts
+    assert loaded["index"] == list(range(50))
+
+
+def test_local_parquet_decode_error_raises_and_leaves_no_partial_stream(tmp_path, monkeypatch):
+    """A row group that fails to decode raises from the load while the other decode threads wait on full queues, and
+    no IPC stream, finished or partial, is left in the cache."""
+    cache = tmp_path / "hf_cache"
+    monkeypatch.setenv("HF_DATASETS_CACHE", str(cache))
+    monkeypatch.setattr(loading, "_PARQUET_BATCH_BYTES", 1)
+    monkeypatch.setattr(loading, "_PARQUET_BATCHES_AHEAD", 1)
+    path = tmp_path / "groups.parquet"
+    pq.write_table(pa.table({"text": [f"row {index}" for index in range(40)]}), path, row_group_size=10)
+    iter_batches = pq.ParquetFile.iter_batches
+
+    def fail_on_row_group_1(self, *args, row_groups=None, **kwargs):
+        if row_groups == [1]:
+            raise OSError("row group 1 is unreadable")
+        return iter_batches(self, *args, row_groups=row_groups, **kwargs)
+
+    monkeypatch.setattr(pq.ParquetFile, "iter_batches", fail_on_row_group_1)
+    with pytest.raises(FileNotFoundError, match="row group 1 is unreadable"):
+        load_dataset_from_source(str(path))
+    assert not [name for name in os.listdir(cache / "parquet-ipc") if not name.endswith(".lock")]
 
 
 if __name__ == "__main__":

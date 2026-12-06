@@ -1,15 +1,15 @@
 {
  "mode": "tokenization",
- "tokenize_s": 10.488,
- "load_s": 1.801,
- "cpu_seconds": 125.941,
+ "tokenize_s": 9.96,
+ "load_s": 1.456,
+ "cpu_seconds": 125.867,
  "cgroup_cpu_seconds": null,
  "cgroup_outside_run": [
-  460
+  462
  ],
  "tokenized_rows": 100000,
  "total_tokens": 104641092,
- "tokens_per_second": 9977384.206226964,
+ "tokens_per_second": 10506355.798782563,
  "content_sha256": "f6aa78075f564e8613b6ae08cf685a05d70a7bf597e2ace2ef23305636bce804",
  "batch_digests": {
   "0": [
@@ -412,7 +412,7 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/root/out/nemotron-3.5-lightning-tokenization-cpu16-tk_tok-code/sample/head-3/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/root/out/nemotron-3.5-lightning-tokenization-cpu16-tk-measured-4f1523b6/sample/head-3/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
@@ -437,14 +437,14 @@
   15
  ],
  "loadavg_start": [
-  10.94287109375,
-  10.14794921875,
-  7.11279296875
+  9.732421875,
+  10.19921875,
+  7.892578125
  ],
  "loadavg_end": [
-  12.57373046875,
-  10.54833984375,
-  7.2919921875
+  13.69775390625,
+  11.033203125,
+  8.18896484375
  ],
  "env": {
   "HALO_DATASET_NUM_PROC": "16",
@@ -457,7 +457,7 @@
  "tokenizer_backend": "hf",
  "max_length": 4096,
  "packing_strategy": "bfd",
- "halo_commit": "604c04fd862b8bf9a82a35a8f9d93f2198a6fcc0",
+ "halo_commit": "4f1523b6d8fea361b7f24ec80fb2f2cb8f79c6ce",
  "versions": {
   "python": "3.12.3",
   "transformers": "5.24.1",
@@ -468,5 +468,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "2899a186eea3ccb1fd94c024e5d270d0b1b63c03adc579085c85fe5dd01a314e"
+ "config_sha256": "6b9ba0f965ba8c62abff456ae3cadfb1765ed768858308c0831b6ae72b7c6b83"
 }
