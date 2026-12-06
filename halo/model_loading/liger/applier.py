@@ -15,7 +15,12 @@ from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
 
 from halo.model_loading.liger.cross_entropy import patch_loss_utils_cross_entropy
 from halo.model_loading.liger.family_specs import LigerFamilySpec
-from halo.model_loading.liger.fused_modules import GLU_FLAGS, apply_fused_modules, apply_fused_modules_to_model
+from halo.model_loading.liger.fused_modules import (
+    GLU_FLAGS,
+    apply_composite_fused_loss,
+    apply_fused_modules,
+    apply_fused_modules_to_model,
+)
 from halo.model_loading.liger.upstream_outputs import ensure_folded_output_classes
 from halo.model_loading.remote_code import register_remote_class_hook
 from halo.runtime.ranks import is_global_main_process
@@ -120,6 +125,7 @@ class LigerApplier:
 
         if spec.modeling_module:
             patched += apply_fused_modules(importlib.import_module(spec.modeling_module), spec, flags)
+        patched += apply_composite_fused_loss(spec, flags)
         if spec.remote_classes:
             # The modeling module does not exist until transformers loads the remote file.
             patch_remote_modules(spec.remote_classes, lambda module: apply_fused_modules(module, spec, flags))
