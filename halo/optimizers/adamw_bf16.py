@@ -14,6 +14,7 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
+from halo.kernels.tensor_table import DIVISIBILITY, ROW_FIRST_PROGRAM, ROW_NUMEL, program_blocks
 from halo.optimizers.param_groups import decay_groups
 from halo.optimizers.step_skip import DeviceStepSkipMixin, write_unless_skipped
 from halo.optimizers.stochastic_rounding import (
@@ -33,9 +34,7 @@ logger = logging.getLogger(__name__)
 _SR_KEY = 0xB165EED
 # One thread per Philox lane of four elements, which beats Triton's default 4 warps on a memory-bound step.
 _ADAM_NUM_WARPS = SR_BLOCK_SIZE // 4 // 32
-# Rows of the int64 index table (_launch_tables): first program, element count, seed, each role's element offset.
-_ROW_FIRST_PROGRAM = tl.constexpr(0)
-_ROW_NUMEL = tl.constexpr(1)
+# Rows of the int64 index table (_launch_tables) after tensor_table's two: seed, each role's element offset.
 _ROW_SEED = tl.constexpr(2)
 _ROW_P = tl.constexpr(3)
 _ROW_GRAD = tl.constexpr(4)
@@ -67,39 +66,7 @@ _BLOCKS_PER_PROGRAM = 16
 # 64K registers over 2,048 threads, a lone tensor's launch's count. Uncapped, the per-tensor scalars a program holds
 # across its blocks take 48, and an SM fits 5 programs instead of 8.
 _ADAM_MAX_REGISTERS = 32
-# Triton's launcher specializes an integer argument as divisible when it is a multiple of this, and a pointer
-# argument when its address is.
-_DIVISIBILITY = tl.constexpr(16)
 _DIVISIBILITY_FLAGS = ("NUMEL_DIVISIBLE", "P_ALIGNED", "GRAD_ALIGNED", "EA_ALIGNED", "EASQ_ALIGNED")
-
-
-@triton.constexpr_function
-def _halvings(size: int) -> int:
-    return size.bit_length() - 1
-
-
-@triton.jit
-def _program_blocks(
-    index_table,
-    num_tensors,
-    NUMEL_DIVISIBLE: tl.constexpr,
-    TABLE_SIZE: tl.constexpr,
-    BLOCKS_PER_PROGRAM: tl.constexpr,
-    BLOCK_SIZE: tl.constexpr,
-):
-    """The tensor slot this program steps, its element count and the range ``[first, end)`` of its blocks. The slot is
-    binary-searched in the sorted first-program row; a probe past ``num_tensors`` reads the last tensor's entry."""
-    pid = tl.program_id(0)
-    tensor = 0
-    for level in tl.static_range(_halvings(TABLE_SIZE)):
-        probe = tl.minimum(tensor + (TABLE_SIZE >> (level + 1)), num_tensors - 1)
-        tensor = tl.where(tl.load(index_table + probe) <= pid, probe, tensor)
-    n_elements = tl.load(index_table + _ROW_NUMEL * num_tensors + tensor)
-    # Hinted on the load, as Triton drops a hint applied to the value this call returns.
-    if NUMEL_DIVISIBLE:
-        n_elements = tl.multiple_of(n_elements, _DIVISIBILITY)
-    first = (pid - tl.load(index_table + tensor)) * BLOCKS_PER_PROGRAM
-    return tensor, n_elements, first, tl.minimum(first + BLOCKS_PER_PROGRAM, tl.cdiv(n_elements, BLOCK_SIZE))
 
 
 @triton.jit(do_not_specialize=["num_tensors"])
@@ -133,7 +100,7 @@ def _adam_bf16_sr_kernel(
     # One Philox call per lane of four elements: 4 x 32 bits give each element two 16-bit draws (high half for the
     # second moment, low half for the weight). A call per element would make the Philox rounds the bound over memory.
     QUARTER: tl.constexpr = BLOCK_SIZE // 4
-    tensor, n_elements, first_block, end_block = _program_blocks(
+    tensor, n_elements, first_block, end_block = program_blocks(
         index_table, num_tensors, NUMEL_DIVISIBLE, TABLE_SIZE, BLOCKS_PER_PROGRAM, BLOCK_SIZE
     )
     if HAS_SKIP:
@@ -150,13 +117,13 @@ def _adam_bf16_sr_kernel(
     eps = tl.load(hparam_table + _ROW_EPS * num_tensors + tensor)
     wd_factor = tl.load(hparam_table + _ROW_WD_FACTOR * num_tensors + tensor)
     if P_ALIGNED:
-        p_off = tl.multiple_of(p_off, _DIVISIBILITY // p_base.dtype.element_ty.itemsize)
+        p_off = tl.multiple_of(p_off, DIVISIBILITY // p_base.dtype.element_ty.itemsize)
     if GRAD_ALIGNED:
-        grad_off = tl.multiple_of(grad_off, _DIVISIBILITY // grad_base.dtype.element_ty.itemsize)
+        grad_off = tl.multiple_of(grad_off, DIVISIBILITY // grad_base.dtype.element_ty.itemsize)
     if EA_ALIGNED:
-        ea_off = tl.multiple_of(ea_off, _DIVISIBILITY // ea_base.dtype.element_ty.itemsize)
+        ea_off = tl.multiple_of(ea_off, DIVISIBILITY // ea_base.dtype.element_ty.itemsize)
     if EASQ_ALIGNED:
-        easq_off = tl.multiple_of(easq_off, _DIVISIBILITY // easq_base.dtype.element_ty.itemsize)
+        easq_off = tl.multiple_of(easq_off, DIVISIBILITY // easq_base.dtype.element_ty.itemsize)
 
     for block in range(first_block, end_block):
         lane = tl.arange(0, QUARTER)
@@ -234,7 +201,7 @@ def _flagged_fp32_operands(
 
 def _divisibility(tensors: Sequence[Tensor]) -> tuple[bool, bool, bool, bool, bool]:
     """What Triton would mark divisible in a launch over ``tensors`` alone: the element count, each tensor's start."""
-    divisor = _DIVISIBILITY.value
+    divisor = DIVISIBILITY.value
     return (tensors[0].numel() % divisor == 0, *(tensor.data_ptr() % divisor == 0 for tensor in tensors))
 
 
@@ -264,7 +231,7 @@ def _launch_tables(updates: Sequence[_FusedUpdate]) -> tuple[Tensor, Tensor, int
     sizes = [tensor.element_size() for tensor in updates[0].tensors]
     per_program = SR_BLOCK_SIZE * _BLOCKS_PER_PROGRAM
     rows: list[list[int]] = [[] for _ in range(_INDEX_ROWS)]
-    first_programs, numels, seeds = rows[_ROW_FIRST_PROGRAM], rows[_ROW_NUMEL], rows[_ROW_SEED]
+    first_programs, numels, seeds = rows[ROW_FIRST_PROGRAM], rows[ROW_NUMEL], rows[_ROW_SEED]
     offsets = [rows[row] for row in _ROLE_ROWS]
     num_programs = 0
     for update in updates:
@@ -340,8 +307,19 @@ def _fused_adam_bf16_step(updates: Sequence[_FusedUpdate], grad_scale: Tensor | 
     _launch_fused(updates, index, hparams, num_programs, grad_scale, skip, _tensors_per_launch(device))
 
 
-def _scaled_grad(grad: Tensor, grad_scale: Tensor | None) -> Tensor:
-    return grad if grad_scale is None else grad * grad_scale
+def _launch_grad_scale(grad_scale: Tensor | None, grad_factor: float, device: torch.device) -> Tensor | None:
+    """The scale of a launch whose tensors share ``grad_factor``: the clip scale times it, None for neither. The kernel
+    rounds the scale to the gradient's dtype, which commutes with a power-of-two factor."""
+    if grad_factor == 1.0:
+        return grad_scale
+    if grad_scale is None:
+        return torch.full((), grad_factor, dtype=torch.float32, device=device)
+    return grad_scale * grad_factor
+
+
+def _scaled_grad(grad: Tensor, grad_scale: Tensor | None, grad_factor: float = 1.0) -> Tensor:
+    scale = _launch_grad_scale(grad_scale, grad_factor, grad.device)
+    return grad if scale is None else grad * scale
 
 
 def _eager_adam_bf16_step(
@@ -358,11 +336,12 @@ def _eager_adam_bf16_step(
     sr_seeds: tuple[int, int],
     grad_scale: Tensor | None = None,
     skip: Tensor | None = None,
+    grad_factor: float = 1.0,
 ):
     """Eager Adam step for one bf16 parameter, seeding its two SR writes with ``sr_seeds``."""
     easq_seed, weight_seed = sr_seeds
     p_data = to_local(p).detach()
-    grad_fp32 = _scaled_grad(to_local(grad), grad_scale).float()
+    grad_fp32 = _scaled_grad(to_local(grad), grad_scale, grad_factor).float()
     exp_avg = to_local(exp_avg)
     exp_avg_sq = to_local(exp_avg_sq)
 
@@ -413,6 +392,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
         require_param_names(self.param_groups, type(self).__name__)
         self._use_triton = use_triton
         self._grad_scale: Tensor | None = None
+        self._grad_factors: dict[int, float] = {}
 
     def defer_grad_scale(self, scale: Tensor) -> None:
         """Multiply every gradient by ``scale`` (a device fp32 scalar) once, inside the next :meth:`step`. Each is
@@ -420,9 +400,23 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
         bit for bit and bf16 rounding absorbs the coefficient's last-bit run-to-run noise as the in-place clip does."""
         self._grad_scale = scale.detach().to(dtype=torch.float32).reshape(())
 
+    def defer_grad_divisor(self, params: Iterable[Tensor], divisor: int) -> None:
+        """Divide the gradient of each of ``params`` by ``divisor`` once, inside the next :meth:`step`, as
+        ``grad.div_(divisor)`` before it would. A power of two only: its reciprocal is exact, so the step's one
+        rounding of the scaled gradient falls where the in-place divide and the clip put theirs."""
+        if divisor < 1 or divisor & (divisor - 1):
+            raise ValueError(f"defer_grad_divisor takes a power of two, whose reciprocal is exact: got {divisor}")
+        for p in params:
+            self._grad_factors[id(p)] = 1.0 / divisor
+
+    def deferred_grad_divisor(self, param: Tensor) -> int:
+        """The divisor :meth:`defer_grad_divisor` left pending on ``param``'s gradient, 1 for none."""
+        return round(1.0 / self._grad_factors.get(id(param), 1.0))
+
     def zero_grad(self, set_to_none: bool = True) -> None:
         # A scale deferred for gradients that are being discarded must not reach the next step's.
         self._grad_scale = None
+        self._grad_factors = {}
         super().zero_grad(set_to_none=set_to_none)
 
     @torch.no_grad()
@@ -433,9 +427,12 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 loss = closure()
 
         grad_scale, self._grad_scale = self._grad_scale, None
+        grad_factors, self._grad_factors = self._grad_factors, {}
         skip = self._take_step_skip(self.param_groups)
-        # A full launch goes out at once, so the GPU starts on it while the host builds the rest.
+        # A full launch goes out at once, so the GPU starts on it while the host builds the rest. A launch shares one
+        # deferred grad factor, which its scale carries.
         pending: dict[tuple, list[_FusedUpdate]] = defaultdict(list)
+        launch_scales: dict[float, Tensor | None] = {}
         fused_params = []
         for group in self.param_groups:
             # They carry the group's hyperparameters, so they live per group (and dtype).
@@ -456,10 +453,13 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                     update = _fused_update(p, name, state, group)
                     if not update.tensors[0].numel():
                         continue
-                    launch = pending[update.group_key]
+                    grad_factor = grad_factors.get(id(p), 1.0)
+                    if grad_factor not in launch_scales:
+                        launch_scales[grad_factor] = _launch_grad_scale(grad_scale, grad_factor, p.device)
+                    launch = pending[(update.group_key, grad_factor)]
                     launch.append(update)
                     if len(launch) == _tensors_per_launch(update.tensors[0].device):
-                        _fused_adam_bf16_step(launch, grad_scale, skip)
+                        _fused_adam_bf16_step(launch, launch_scales[grad_factor], skip)
                         launch.clear()
                     continue
                 beta1, beta2, step_size, bc2_sqrt, eps, wd_factor = _step_hparams(group, state["step"])
@@ -478,6 +478,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                         sr_seed_pair(_SR_KEY, state["step"], sr_param_index(name)),
                         grad_scale,
                         skip,
+                        grad_factors.get(id(p), 1.0),
                     )
                     continue
 
@@ -486,7 +487,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 p_data = to_local(p).detach()
                 exp_avg = to_local(state["exp_avg"])
                 exp_avg_sq = to_local(state["exp_avg_sq"])
-                grad_fp32 = _scaled_grad(to_local(p.grad), grad_scale).float()
+                grad_fp32 = _scaled_grad(to_local(p.grad), grad_scale, grad_factors.get(id(p), 1.0)).float()
                 ea_decay, easq_decay, p_decay, denom_eps = beta1, beta2, wd_factor, eps
                 if skip is not None:
                     if p_data.dtype not in flagged_operands:
@@ -503,9 +504,9 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 denom = (exp_avg_sq.sqrt() / bc2_sqrt).add_(denom_eps)
                 p_data.addcdiv_(exp_avg, denom, value=-step_size)
 
-        for launch in pending.values():
+        for (_, grad_factor), launch in pending.items():
             if launch:
-                _fused_adam_bf16_step(launch, grad_scale, skip)
+                _fused_adam_bf16_step(launch, launch_scales[grad_factor], skip)
         if fused_params:
             torch.autograd.graph.increment_version(fused_params)
         return loss

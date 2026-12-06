@@ -40,10 +40,10 @@ and a dash is left unfused, with the reason.
 | GLM-4.7-Flash | `glm4_moe_lite` | ✅ torch's fused `F.rms_norm` in the llama casting mode (`rms_norm_kernel="native"`) | ✅ | — dual interleave/plain MLA | ✅ | ✅ **default** |
 | Laguna | `laguna` | ✅ | ✅ | — half-width on full-attention layers, full on sliding | ✅ | ✅ |
 | Qwen3.8-Flash-Next | `qwen4_exp_text` (the `qwen4_exp` wrapper resolves here) | — one class also runs the hyper-connection norms grouped per stream | — the EP layer owns the experts; the shared expert stays eager | — interleaved mrope | ✅ | ✅ text-only; [forced off under the wrapper](#fused-loss-under-a-multimodal-wrapper) |
-| Nemotron-H | `nemotron_h` (the `nemotron_h_omni` composite resolves here) | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`); not `NemotronHRMSNormGated`, grouped per Mamba group | — no gate half on the experts or `NemotronHMLP` | — its attention takes no rotary | ✅ | ✅ **default**, text-only; [forced off under the composite](#fused-loss-under-a-multimodal-wrapper) |
+| Nemotron-H | `nemotron_h` (the `nemotron_h_omni` composite resolves here) | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`) **+ the grouped gated norm** `NemotronHRMSNormGated` (fla) | — no gate half on the experts or `NemotronHMLP` | — its attention takes no rotary | ✅ | ✅ **default**, text-only; [forced off under the composite](#fused-loss-under-a-multimodal-wrapper) |
 | GLM-5.3-Flash | `glm5_next`, `glm5_next_text` | ✅ the two plain norms **+ the GDN gated norm** (fla) | — clamped at `swiglu_limit` | — NoPE text tower | ✅ | — no `*ForCausalLM`; the `*ForConditionalGeneration` head adds the router aux loss after the projection |
 | Inkling | `inkling_text`, `inkling_mm_model` | ✅ | — trained `global_scale` on the MLP output | — no rotary (learned relative bias) | ✅ | — head divides by `logits_mup_width_multiplier` and truncates to `unpadded_vocab_size` |
-| Inkling 2, Inkling-2-Mini | `inkling2_text`, `inkling2`, `inkling2_loop_text`, `inkling2_loop` | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`); not the weightless `Inkling2UnweightedRMSNorm` | — softcapped SwiGLU (`Inkling2SoftcappedSwiGLU`) | — no rotary (learned relative logits) | ✅ | — head softcaps the logits at `final_logit_softcapping` and truncates to `unpadded_vocab_size` |
+| Inkling 2, Inkling-2-Mini | `inkling2_text`, `inkling2`, `inkling2_loop_text`, `inkling2_loop` | ✅ torch's fused `F.rms_norm` in the Gemma casting mode (`rms_norm_kernel="native"`); not the weightless `Inkling2UnweightedRMSNorm` | — softcapped SwiGLU (`Inkling2SoftcappedSwiGLU`) | — no rotary (learned relative logits) | ✅ | ✅ **default**, on the text classes and the composites; the softcap at `final_logit_softcapping` runs in the kernel |
 | LFM-2 / LFM-2 MoE | `lfm2`, `lfm2_moe` | ✅ | — `w1`/`w3`/`w2`, no `act_fn` | ✅ **the only family whose rotary is Liger's** | ✅ | ✅ text-only; [forced off under `lfm2_vl`](#fused-loss-under-a-multimodal-wrapper) |
 | Cohere 2 / Cohere 2 MoE | `cohere2`, `cohere2_moe` | — dense: a mean-subtracting `LayerNorm` with no bias parameter; ✅ MoE `Cohere2MoeRMSNorm`, the live class when `rms_norm_eps` is set (`null` builds the LayerNorm) | ✅ | — GPT-J interleaved, on the sliding and `force_rope` layers | ✅ | ✅ text-only (`logit_scale` folded onto the hidden states); [forced off under `cohere2_vision`](#fused-loss-under-a-multimodal-wrapper) |
 | Step-3.7 Flash | `step3p7`, `step3p5` | ✅ Gemma-style (`offset=1.0`, fp32 weight) | — clamps the activated gate | — partial rotary + llama3 scaling | ✅ | — no `*ForCausalLM`; the `*ForConditionalGeneration` head is the only one |
@@ -82,9 +82,13 @@ module's own, and `tests/gpu/kernels/test_liger_family_kernels.py` pins that rat
 The gate activation string is the family's own and is refused unless `fla` implements it; its kernel
 dispatches on the string with no else branch, so an unknown gate would apply none at all.
 
-A grouped gated norm is a different function and stays uncovered: Bailing's `*GroupRMSNorm`
-reduces over `hidden_size // group_norm_size`, where a last-dim kernel would normalize the wrong axis and
-still return the right shape.
+A grouped gated norm is a different function, with its own role. Nemotron-H's `NemotronHRMSNormGated` applies
+the SiLU gate first and then normalizes each slice of `group_size` channels, one per Mamba group, where a
+last-dim kernel would normalize the wrong axis and still return the right shape. The spec's
+`group_gated_rms_norm` role binds `fla`'s `rmsnorm_fn` with that `group_size` and the gate before the norm,
+under the same `rms_norm` flag. The kernel keeps the module's fp32 math, and
+`tests/gpu/kernels/test_liger_family_kernels.py` holds its error against an fp64 oracle at most 1.05× the eager
+module's. Bailing's `*GroupRMSNorm`, ungated, stays uncovered.
 
 Cross-entropy is scoped, not process-wide, for every family. Halo's CE patch overrides
 `transformers.loss.loss_utils`' view of `nn`, its single CE call site, leaving `F.cross_entropy` and every
@@ -105,11 +109,18 @@ application that still leaves `torch.nn.LayerNorm` rebound raises. No Halo spec 
 One fused head serves the roster. Every family declaring a fused loss installs the same forward
 (`halo/model_loading/liger/cross_entropy.py`), which applies the head transform the family's `HeadTransformSpec`
 declares ([Adding a Model](../models/adding-a-model.md#declare-the-head-transform)): a logit scale (Cohere's
-`logit_scale`) folds onto the hidden states. It refuses the shapes it cannot reproduce: a softcap or a vocabulary
-cut, an `lm_head` bias, and `output_router_logits` on a family whose head adds the router aux loss *after* the
-projection the fused loss replaces (DeepSeek-V4, Laguna and Qwen3.8-Flash-Next, which declare `router_aux_loss_in_head`).
-A head that casts its logits to fp32 (Nemotron-H, declared `fp32_logits`) keeps the cast on a forward with no labels, so
-a log-softmax over them runs in the dtype it does unfused.
+`logit_scale`) folds onto the hidden states, a vocabulary cut keeps the head's first rows, and a softcap (Gemma 4's and
+Inkling 2's `final_logit_softcapping`) runs in fp32 inside Liger's cross-entropy kernel. It refuses an `lm_head` bias,
+and `output_router_logits` on a family whose head adds the router aux loss *after* the projection the fused loss
+replaces (DeepSeek-V4, Laguna and Qwen3.8-Flash-Next, which declare `router_aux_loss_in_head`). A head that casts its
+logits to fp32 (Nemotron-H and Inkling 2, declared `fp32_logits`) keeps the cast on a forward with no labels, ahead of
+its softcap, so a log-softmax over them runs in the dtype it does unfused.
+
+Each chunk of the fused loss keeps its `[rows, vocab]` logits within 512 MiB (`resolve_flce_chunk_mem_const`, set
+through Liger's `chunk_mem_const`), in power-of-two rows, or one chunk when the rows fit. Each chunk reads the whole
+head weight for its logits GEMM and again for its input gradient. Liger's default sizes a chunk's logits like the
+hidden states, about `vocab / hidden` chunks at any length: 64 on Inkling-2-Mini, 16 rows each at 1,024 tokens, so
+those reads set the time. The budget gives Inkling-2-Mini 1,024-row chunks.
 
 There the term would silently leave the objective, so use `moe_balancing: bias_update`, or
 `bias_update_transient` on Qwen3.8-Flash-Next, which has no bias slot. A head that only
@@ -124,10 +135,16 @@ Mistral Small 3.x / 4 checkpoint) and `qwen4_exp`. The applier resolved through 
 `*ForCausalLM`, which that model never instantiates. `nemotron_h_omni` does instantiate it, but calls it with no labels
 and scores the loss itself, so the fused path never runs there either.
 
-`mistral3` is the exception. `Mistral3ForConditionalGeneration.forward` is `lm_head` then the loss, with nothing
+`mistral3` is one exception. `Mistral3ForConditionalGeneration.forward` is `lm_head` then the loss, with nothing
 between, so the same fused forward is installed on that class. It runs once the fp32 logits plane reaches 8 GiB.
 Below that, cuBLAS is faster and the stock head stays. `fused_linear_cross_entropy: false` in `liger_kernel_config`
-leaves the stock head at every length.
+leaves the stock head at every length. Gemma 4 is the other exception (`wrapper_owns_head`):
+`Gemma4ForConditionalGeneration` is in the spec's `causal_lm`, so the fused loss patches the class the
+checkpoint loads, and the softcap stays in the kernel. Image or audio inputs call the class's stock forward.
+
+Inkling 2 and Inkling-2-Mini fuse their wrapper's head too: each spec claims the wrapper's own `model_type` and lists its
+`*ForConditionalGeneration` class, so it resolves without the text config, and the fused forward replaces that
+class's head at every length.
 
 On every other wrapper a fused loss would report as applied while the logits plane materializes anyway, and
 would trade away the CE kernel that does reach the decoder. The dispatch therefore forces
@@ -161,7 +178,7 @@ over (`upstream_off`) a role upstream gets wrong for the family.
 | Qwen3.5 / 3.6 MoE | `qwen3_5_moe`, `qwen3_5_moe_text` | RMSNorm, FLCE | GDN gated norm → `fla`; takes over `swiglu`: shared-expert `Qwen3_5MoeMLP`, withholding upstream's [routed-expert swap](#routed-experts) |
 | Qwen3-Next | `qwen3_next` | RMSNorm, FLCE | GDN gated norm → `fla`; takes over `swiglu`: dense + shared-expert `Qwen3NextMLP`, withholding upstream's [routed-expert swap](#routed-experts) |
 | GptOss | `gpt_oss` | RoPE, FLCE | takes over RMSNorm with torch's fused `F.rms_norm` (`rms_norm_kernel="native"`): `GptOssRMSNorm` multiplies its weight in fp32 before the cast back (Gemma's casting mode); upstream applies the llama-cast `LigerRMSNorm`, a bf16-ULP deviation on every norm |
-| Gemma 4 | `gemma4_text` (the `gemma4` wrapper resolves here) | FLCE | takes over RMSNorm with torch's fused `F.rms_norm` (`rms_norm_kernel="native"`: fp32 normalize and weight multiply, one cast; covers the weightless `with_scale=False` norms too). At [2048, 2816] bf16 on one B300 it runs fwd+bwd in 51 µs against LigerRMSNorm's gemma mode at 203 µs, and launches in 75 µs against 218 µs, with the same error against fp64. Takes over GeGLU: `Gemma4TextMLP` is the dense MLP every decoder layer keeps beside its experts, so the EP layer never replaces it; Halo's fused GLU probes its activation and survives EP, where upstream's swap is forced off |
+| Gemma 4 | `gemma4_text` (the `gemma4` wrapper resolves here) | FLCE on the text class; Halo also patches `Gemma4ForConditionalGeneration` | takes over RMSNorm with torch's fused `F.rms_norm` (`rms_norm_kernel="native"`: fp32 normalize and weight multiply, one cast; covers the weightless `with_scale=False` norms too). At [2048, 2816] bf16 on one B300 it runs fwd+bwd in 51 µs against LigerRMSNorm's gemma mode at 203 µs, and launches in 75 µs against 218 µs, with the same error against fp64. Takes over GeGLU: `Gemma4TextMLP` is the dense MLP every decoder layer keeps beside its experts, so the EP layer never replaces it; Halo's fused GLU probes its activation and survives EP, where upstream's swap is forced off. FLCE is the default: the softcap runs in the kernel and each chunk's logits stay within 512 MiB |
 
 `delegates_to_upstream` makes that a build-time contract: the upstream applier is looked up in liger-kernel's
 own registry (a family it stops covering fails at import), the delegating applier re-exports upstream's exact
@@ -255,14 +272,14 @@ resolved applier's signature does not accept is dropped with a warning naming it
 | `swiglu` | On | Auto-off where the applier's own default is `False` (GptOss, whose upstream applier has no SwiGLU patch block; Qwen3-VL), and where an upstream applier's expert-FFN swap is replaced by an EP layer, which runs Halo's own fused GLU combine instead. A Halo spec patches the dense and shared-expert MLPs, which survive EP ([EP behavior](#ep--cp--tp--pp-behavior)). Forced off, even when requested, wherever upstream's swap would reach [routed experts Halo does not wrap](#routed-experts) |
 | `geglu` | On | Gemma 4. Served by Halo's spec on the always-on dense `Gemma4TextMLP`, which survives the EP layer, so it is not forced off under EP |
 | `cross_entropy` | On | Keeps logits for metrics. Always Halo's scoped patch. Force-off under TP, CP and PP, and defaulted off when the config explicitly requests `fused_linear_cross_entropy` (the two are mutually exclusive; setting both explicitly raises) |
-| `fused_linear_cross_entropy` | Off (On for Zaya, DeepSeek-V4, GLM-4.7-Flash, GptOss and text-only Nemotron-H) | Fuses lm_head + CE, no logits materialization. Mutually exclusive with `cross_entropy`. Force-off under TP and PP, [under a multimodal wrapper](#fused-loss-under-a-multimodal-wrapper) and on a prefix LM (PaliGemma, same section); under CP the [Ulysses wrapper](../parallelism/context-parallelism.md#fused-head-loss) runs it instead of the model's head |
+| `fused_linear_cross_entropy` | Off (On for Zaya, DeepSeek-V4, GLM-4.7-Flash, GptOss, Inkling 2, Inkling-2-Mini and text-only Nemotron-H) | Fuses lm_head + CE, no logits materialization. Mutually exclusive with `cross_entropy`. Force-off under TP and PP, [under a multimodal wrapper](#fused-loss-under-a-multimodal-wrapper) and on a prefix LM (PaliGemma, same section); under CP the [Ulysses wrapper](../parallelism/context-parallelism.md#fused-head-loss) runs it instead of the model's head |
 
 Precedence is generic defaults < per-model defaults < user keys, and user keys win except over the TP/CP
 force-offs ([below](#ep--cp--tp--pp-behavior)), the wrapper and prefix-LM force-offs, the
 [routed-experts](#routed-experts) force-off and the `layer_norm` force-off, which overwrite an explicit `true`.
 
 Per-model defaults are read off each applier's own signature (`_PER_MODEL_DEFAULTS`), derived from the spec's
-`flce_default`, set by the five large-vocabulary families above and nothing else.
+`flce_default`, set by the large-vocabulary families above and nothing else.
 
 Halo overrides two library defaults. It turns TRL's `use_liger_kernel=False` to `True` through
 `_TOOLKIT_DEFAULTS` in `halo/configs/parser.py`. It reverses Liger's `fused_linear_cross_entropy=True,
@@ -304,6 +321,13 @@ the [framework comparison](throughput-benchmarks.md#levers-on-packed-64k-and-128
 other pairs are A/B runs of its [short-context setups](throughput-benchmarks.md#short-context-at-16k-and-4k), on FA4.
 With it `outputs.logits` is `None`, which disables entropy logging, and it serves SFT only, since other trainers
 need logits for log-probs.
+
+Liger splits the rows into chunks, and each chunk reads the whole head weight in its forward and in both gradient
+GEMMs. Its default chunk holds about as many logits as the hidden states hold values, so Nemotron-H's 131,072 × 2,688
+head runs 32 chunks at every row count from 1,024 to 32,768. Halo passes the `chunk_mem_const`
+(`resolve_flce_chunk_mem_const`) that keeps one chunk at or under 512 MiB of logits: one chunk up to 2,048 rows at
+that head. The transient logits chunk grows to that budget on every family with the fused loss, and a caller's own
+`chunk_mem_const` wins.
 
 In eval, Liger's `lce_forward` defaults `skip_logits` to `self.training and labels is not None`, so a plain
 `model.eval()` forward with labels materializes full fp32 logits: at 75k eval tokens × 155k vocabulary

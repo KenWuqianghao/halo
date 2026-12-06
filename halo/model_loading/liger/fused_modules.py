@@ -10,6 +10,7 @@ from types import MethodType, ModuleType
 import torch
 import torch.nn as nn
 from fla.modules import FusedRMSNormGated
+from fla.modules.norm.layernorm_gated import rmsnorm_fn
 from liger_kernel.transformers import LigerRMSNorm
 from liger_kernel.transformers.rope import liger_rotary_pos_emb
 
@@ -24,6 +25,10 @@ _PATCHED_MARKER = "_halo_liger_patched_role"
 
 # The resolved fused activation-and-multiply, latched per module at construction.
 _GLU_MUL_ATTR = "_halo_glu_mul"
+
+# The class forward from before the fused-loss patch. A second apply must not save the patched forward,
+# and image inputs call this one.
+_STOCK_FORWARD_ATTR = "_halo_liger_stock_forward"
 
 # Liger's two spellings of the gated-MLP flag; a non-delegating spec offers the first, a delegating one
 # whichever upstream declares. The kernel follows the module's own activation, not the spelling.
@@ -161,6 +166,48 @@ def _fused_gated_rms_norm_class(original: type) -> type:
     return _rebrand(_FusedGatedRMSNorm, original, "gated_rms_norm")
 
 
+def _bridge_group_gated_norm(module: nn.Module) -> None:
+    """Check a grouped gated norm has the ``group_size`` that splits its weight, and no bias, or raise."""
+    name = type(module).__name__
+    group_size = getattr(module, "group_size", None)
+    width = module.weight.shape[-1]
+    if not isinstance(group_size, int) or group_size < 1 or width % group_size:
+        raise ValueError(f"{name} has group_size {group_size!r}, which does not split its {width}-wide weight")
+    if getattr(module, "bias", None) is not None:
+        raise ValueError(f"{name} carries a bias the eager grouped gated norm never applies")
+    _norm_epsilon(module)
+
+
+def fused_group_gated_rms_norm_forward(
+    self, hidden_states: torch.Tensor, gate: torch.Tensor | None = None
+) -> torch.Tensor:
+    """``fla``'s grouped gated RMSNorm: ``x * silu(gate)``, normalized per ``group_size`` slice, times the weight in
+    fp32; the output keeps the input's dtype."""
+    return rmsnorm_fn(
+        hidden_states,
+        self.weight,
+        None,
+        z=gate,
+        eps=_norm_epsilon(self),
+        group_size=self.group_size,
+        norm_before_gate=False,
+    )
+
+
+def _fused_group_gated_rms_norm_class(original: type) -> type:
+    """``original`` with ``fla``'s grouped gated forward. It keeps the weight multiply in fp32, as the eager module
+    does on Mamba-2's fp32 scan output; on a half-precision input the eager module rounds first."""
+
+    class _FusedGroupGatedRMSNorm(original):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            _bridge_group_gated_norm(self)
+
+        forward = fused_group_gated_rms_norm_forward
+
+    return _rebrand(_FusedGroupGatedRMSNorm, original, "group_gated_rms_norm")
+
+
 def _glu_flag_on(flags: dict) -> bool:
     return any(flags.get(name) for name in GLU_FLAGS)
 
@@ -187,11 +234,20 @@ def _fused_glu_mlp_class(original: type) -> type:
     return _rebrand(_FusedGluMLP, original, "glu_mlp")
 
 
+def _stock_forward(cls: type) -> Callable:
+    """The class's pre-patch ``forward``, saved once so a re-apply stays idempotent."""
+    stock = getattr(cls, _STOCK_FORWARD_ATTR, None)
+    if stock is None:
+        stock = cls.forward
+        setattr(cls, _STOCK_FORWARD_ATTR, stock)
+    return stock
+
+
 def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) -> list[str]:
     """Swap every role the spec fills and the flags enable; idempotent, returns the roles patched."""
     patched: list[str] = []
 
-    if flags.get("rms_norm") and (spec.rms_norm or spec.gated_rms_norm):
+    if flags.get("rms_norm") and spec.norm_classes:
         for name in spec.rms_norm:
             original = _named_class(module, name, spec)
             if getattr(original, _PATCHED_MARKER, None) != "rms_norm":
@@ -200,7 +256,11 @@ def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) 
             original = _named_class(module, name, spec)
             if getattr(original, _PATCHED_MARKER, None) != "gated_rms_norm":
                 setattr(module, name, _fused_gated_rms_norm_class(original))
-        patched.append(f"RMSNorm({', '.join(spec.rms_norm + spec.gated_rms_norm)})")
+        for name in spec.group_gated_rms_norm:
+            original = _named_class(module, name, spec)
+            if getattr(original, _PATCHED_MARKER, None) != "group_gated_rms_norm":
+                setattr(module, name, _fused_group_gated_rms_norm_class(original))
+        patched.append(f"RMSNorm({', '.join(spec.norm_classes)})")
 
     if _glu_flag_on(flags) and spec.glu_mlp:
         for name in spec.glu_mlp:
@@ -215,13 +275,15 @@ def apply_fused_modules(module: ModuleType, spec: LigerFamilySpec, flags: dict) 
         patched.append("RoPE")
 
     if flags.get("fused_linear_cross_entropy") and spec.causal_lm:
-        lce_forward = build_lce_forward(
-            spec.router_aux_loss_in_head,
-            spec.fp32_logits,
-            min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
-        )
         for name in spec.causal_lm:
-            patch_layer_forward(_named_class(module, name, spec), lce_forward)
+            cls = _named_class(module, name, spec)
+            lce_forward = build_lce_forward(
+                spec.router_aux_loss_in_head,
+                spec.fp32_logits,
+                multimodal_fallback=_stock_forward(cls),
+                min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
+            )
+            patch_layer_forward(cls, lce_forward)
         patched.append(f"FusedLinearCrossEntropy({', '.join(spec.causal_lm)})")
 
     return patched
@@ -266,6 +328,12 @@ def apply_fused_modules_to_model(model, spec: LigerFamilySpec, flags: dict) -> N
             elif name in spec.gated_rms_norm and getattr(type(module), _PATCHED_MARKER, None) != "gated_rms_norm":
                 _bridge_gated_norm(module)
                 _bind_forward(module, fused_gated_rms_norm_forward)
+            elif (
+                name in spec.group_gated_rms_norm
+                and getattr(type(module), _PATCHED_MARKER, None) != "group_gated_rms_norm"
+            ):
+                _bridge_group_gated_norm(module)
+                _bind_forward(module, fused_group_gated_rms_norm_forward)
     if _glu_flag_on(flags):
         for module in model.modules():
             if type(module).__name__ not in spec.glu_mlp:
@@ -285,6 +353,7 @@ def apply_fused_modules_to_model(model, spec: LigerFamilySpec, flags: dict) -> N
             build_lce_forward(
                 spec.router_aux_loss_in_head,
                 spec.fp32_logits,
+                multimodal_fallback=_stock_forward(type(model)),
                 min_fp32_logits_bytes=spec.flce_min_fp32_logits_bytes,
             ),
             model,

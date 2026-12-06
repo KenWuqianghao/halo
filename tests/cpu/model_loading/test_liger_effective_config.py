@@ -91,6 +91,17 @@ def test_an_appliers_own_swiglu_default_off_is_honored(monkeypatch):
     assert dispatch.apply_liger_kernel(config, {"swiglu": True})["swiglu"] is True
 
 
+def test_gemma4_wrapper_keeps_flce():
+    """The checkpoint loads ``Gemma4ForConditionalGeneration``. FLCE has to stay on that class.
+
+    Builds the flag dict only. Applying the real applier would swap Gemma classes for the rest of the process.
+    """
+    applier = dispatch._TOOLKIT_LIGER_APPLIERS["gemma4_text"]
+    applied = dispatch._build_liger_config(applier, "gemma4_text", {}, frozenset(), wrapper_head=True)
+    assert applied["fused_linear_cross_entropy"] is True
+    assert applied["cross_entropy"] is False
+
+
 def test_flce_is_never_applied_through_a_multimodal_wrappers_text_tower(monkeypatch, caplog):
     """The fused loss patches a causal-LM class the wrapper never instantiates, and trades away the CE kernel that
     reaches the decoder."""
@@ -179,6 +190,15 @@ def test_per_model_defaults_recorded_as_effective(monkeypatch):
     assert applied["fused_linear_cross_entropy"] is True
     assert applied["cross_entropy"] is False
     assert config._halo_liger_applied_config == applied
+    assert applier.calls == [applied]
+
+
+def test_inkling2_mini_composite_keeps_its_fused_loss_default(monkeypatch):
+    """Its spec claims the composite's own ``model_type`` and head class, so the wrapper rule leaves the default on."""
+    applier = _RecordingApplier()
+    monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "inkling2_loop", applier)
+    applied = dispatch.apply_liger_kernel(_wrapper_config("inkling2_loop", "inkling2_loop_text"), None)
+    assert applied["fused_linear_cross_entropy"] is True and applied["cross_entropy"] is False
     assert applier.calls == [applied]
 
 
@@ -472,7 +492,16 @@ def test_an_export_carries_no_run_scoped_halo_keys(monkeypatch, tmp_path, family
 
 def test_the_large_vocab_families_still_default_to_flce(subtests):
     """Losing the default silently puts these families back on the full ``[seq, vocab]`` logits plane."""
-    for model_type in ["deepseek_v4", "glm4_moe_lite", "mistral4", "zaya"]:
+    for model_type in [
+        "deepseek_v4",
+        "glm4_moe_lite",
+        "mistral4",
+        "zaya",
+        "inkling2",
+        "inkling2_text",
+        "inkling2_loop",
+        "inkling2_loop_text",
+    ]:
         with subtests.test(model_type):
             defaults = dispatch._PER_MODEL_DEFAULTS[model_type]
             assert defaults == {"cross_entropy": False, "fused_linear_cross_entropy": True}
@@ -572,12 +601,14 @@ def test_finalize_turns_the_withheld_roles_off_for_trls_reapplication():
     assert training_config.liger_kernel_config == {**applied, "rms_norm": False}
     assert model.config._halo_liger_applied_config == applied, "the effective record must not change"
 
-    # Through a wrapper's text config too: Gemma 4's dense GeGLU and its norms are the toolkit's.
+    # Gemma 4's dense GeGLU, its norms, and its fused head are the toolkit's. Upstream's reapply
+    # must not turn FLCE back on: that would replace Halo's chunked forward.
     wrapper = _wrapper_config("gemma4", "gemma4_text")
     geglu_applied = {"rope": False, "cross_entropy": False, "fused_linear_cross_entropy": True, "geglu": True}
     reapplied = dispatch.trl_reapplication_config(wrapper, geglu_applied)
     assert reapplied["geglu"] is False and reapplied["rms_norm"] is False
-    assert {flag for flag, on in reapplied.items() if on} == {"fused_linear_cross_entropy"}
+    assert reapplied["fused_linear_cross_entropy"] is False
+    assert not any(reapplied.values())
     assert dispatch.trl_reapplication_config(_zaya_like_config(), applied) == applied
 
 

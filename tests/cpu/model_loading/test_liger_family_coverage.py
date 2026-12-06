@@ -191,7 +191,7 @@ def test_every_declared_class_exists(subtests):
     for spec in NATIVE_SPECS:
         with subtests.test(spec.model_types[0]):
             module = importlib.import_module(spec.modeling_module)
-            for name in spec.rms_norm + spec.gated_rms_norm + spec.glu_mlp + spec.causal_lm:
+            for name in spec.norm_classes + spec.glu_mlp + spec.causal_lm:
                 assert isinstance(getattr(module, name, None), type), (
                     f"{spec.modeling_module} defines no class {name!r}"
                 )
@@ -348,8 +348,15 @@ def test_the_glu_check_rejects_a_scaled_or_clamped_body():
 def _declared_head_attributes(spec, head_class_name: str) -> set[str]:
     """Specs resolve by class name, so a bare class of that name stands in for the native or remote head."""
     head_class = type(head_class_name, (), {})
-    transform = resolve_head_transform_spec(head_class).transform(CONFIG_MAPPING[spec.model_types[0]]())
-    return {"logit_scale"} if transform.logit_scale is not None else set()
+    config = CONFIG_MAPPING[spec.model_types[0]]()
+    transform = resolve_head_transform_spec(head_class).transform(config)
+    declared = {"logit_scale": transform.logit_scale, "logit_softcap": transform.softcap}
+    allowed = {attribute for attribute, value in declared.items() if value is not None}
+    # The fused loss forwards a softcap into the kernel, so the stock ``tanh`` between the head and the loss stays.
+    text = config.get_text_config() if hasattr(config, "get_text_config") else config
+    if hasattr(text, "final_logit_softcapping"):
+        allowed.add("tanh")
+    return allowed
 
 
 def test_declared_heads_do_nothing_the_fused_loss_would_drop(subtests):
