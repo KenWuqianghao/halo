@@ -1,0 +1,17 @@
+{
+  "step": 764,
+  "weights_sha256": "d68b8045f0b57247974adb4ce962e0ce8bfaeae77e799982266f1ac853808d2a",
+  "base_f1": 0.12891207153502235,
+  "adapter_f1": 0.6697498423376077,
+  "base_valid": 77,
+  "adapter_valid": 100,
+  "gain": 0.5408377708025853,
+  "arc_base": 87,
+  "arc_adapter": 86,
+  "passes": true,
+  "training_run": "sft-r16-v1",
+  "dev_seed": 42,
+  "test_batch_size": 12,
+  "test_data_sha256": "009d0b146fe2da61822708db07a38bbff23b4efc8e0c6d56da552c335b788cde",
+  "dev_data_sha256": "fd1b60c1a4b4508f33854ad2951e974c8993c273a6518d31a2d81271be8bd04b"
+}

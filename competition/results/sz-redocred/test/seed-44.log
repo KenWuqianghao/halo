@@ -1,0 +1,190 @@
+[INFO|hub.py:454] 2026-12-06 10:51:34,090 >> Offline mode: forcing local_files_only=True
+[INFO|configuration_utils.py:1037] 2026-12-06 10:51:34,547 >> loading configuration file config.json from cache at /mnt/halo/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee/config.json
+[INFO|configuration_utils.py:1109] 2026-12-06 10:51:34,549 >> Model config GptOssConfig {
+  "architectures": [
+    "GptOssForCausalLM"
+  ],
+  "attention_bias": true,
+  "attention_dropout": 0.0,
+  "bos_token_id": null,
+  "eos_token_id": 200002,
+  "experts_per_token": 4,
+  "head_dim": 64,
+  "hidden_act": "silu",
+  "hidden_size": 2880,
+  "initial_context_length": 4096,
+  "initializer_range": 0.02,
+  "intermediate_size": 2880,
+  "layer_types": [
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 131072,
+  "model_type": "gpt_oss",
+  "num_attention_heads": 64,
+  "num_experts_per_tok": 4,
+  "num_hidden_layers": 24,
+  "num_key_value_heads": 8,
+  "num_local_experts": 32,
+  "output_router_logits": false,
+  "pad_token_id": 199999,
+  "quantization_config": {
+    "modules_to_not_convert": [
+      "model.layers.*.self_attn",
+      "model.layers.*.mlp.router",
+      "model.embed_tokens",
+      "lm_head"
+    ],
+    "quant_method": "mxfp4"
+  },
+  "rms_norm_eps": 1e-05,
+  "rope_parameters": {
+    "beta_fast": 32.0,
+    "beta_slow": 1.0,
+    "factor": 32.0,
+    "original_max_position_embeddings": 4096,
+    "rope_theta": 150000,
+    "rope_type": "yarn",
+    "truncate": false
+  },
+  "router_aux_loss_coef": 0.9,
+  "sliding_window": 128,
+  "swiglu_alpha": 1.702,
+  "swiglu_limit": 7.0,
+  "tie_word_embeddings": false,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "vocab_size": 201088
+}
+
+[INFO|hub.py:454] 2026-12-06 10:51:34,549 >> Offline mode: forcing local_files_only=True
+[INFO|tokenization_utils_base.py:1624] 2026-12-06 10:51:34,672 >> Offline mode: forcing local_files_only=True
+[INFO|hub.py:454] 2026-12-06 10:51:36,988 >> Offline mode: forcing local_files_only=True
+[INFO|hub.py:454] 2026-12-06 10:51:36,989 >> Offline mode: forcing local_files_only=True
+[INFO|configuration_utils.py:1037] 2026-12-06 10:51:36,990 >> loading configuration file config.json from cache at /mnt/halo/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee/config.json
+[INFO|configuration_utils.py:1109] 2026-12-06 10:51:36,991 >> Model config GptOssConfig {
+  "architectures": [
+    "GptOssForCausalLM"
+  ],
+  "attention_bias": true,
+  "attention_dropout": 0.0,
+  "bos_token_id": null,
+  "dtype": "bfloat16",
+  "eos_token_id": 200002,
+  "experts_per_token": 4,
+  "head_dim": 64,
+  "hidden_act": "silu",
+  "hidden_size": 2880,
+  "initial_context_length": 4096,
+  "initializer_range": 0.02,
+  "intermediate_size": 2880,
+  "layer_types": [
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention",
+    "sliding_attention",
+    "full_attention"
+  ],
+  "max_position_embeddings": 131072,
+  "model_type": "gpt_oss",
+  "num_attention_heads": 64,
+  "num_experts_per_tok": 4,
+  "num_hidden_layers": 24,
+  "num_key_value_heads": 8,
+  "num_local_experts": 32,
+  "output_router_logits": false,
+  "pad_token_id": 199999,
+  "quantization_config": {
+    "modules_to_not_convert": [
+      "model.layers.*.self_attn",
+      "model.layers.*.mlp.router",
+      "model.embed_tokens",
+      "lm_head"
+    ],
+    "quant_method": "mxfp4"
+  },
+  "rms_norm_eps": 1e-05,
+  "rope_parameters": {
+    "beta_fast": 32.0,
+    "beta_slow": 1.0,
+    "factor": 32.0,
+    "original_max_position_embeddings": 4096,
+    "rope_theta": 150000,
+    "rope_type": "yarn",
+    "truncate": false
+  },
+  "router_aux_loss_coef": 0.9,
+  "sliding_window": 128,
+  "swiglu_alpha": 1.702,
+  "swiglu_limit": 7.0,
+  "tie_word_embeddings": false,
+  "transformers_version": "5.24.1",
+  "use_cache": true,
+  "vocab_size": 201088
+}
+
+[INFO|auto.py:282] 2026-12-06 10:51:36,992 >> You passed `quantization_config` or equivalent parameters to `from_pretrained` but the model you're loading already has a `quantization_config` attribute. The `quantization_config` from the model will be used.However, loading attributes (e.g. ['dequantize']) will be overwritten with the one you passed to `from_pretrained`. The rest will be ignored.
+[INFO|modeling_utils.py:764] 2026-12-06 10:51:36,993 >> loading weights file model.safetensors from cache at /mnt/halo/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee/model.safetensors.index.json
+[INFO|configuration_utils.py:1154] 2026-12-06 10:51:36,997 >> Generate config GenerationConfig {
+  "eos_token_id": 200002,
+  "output_attentions": false,
+  "output_hidden_states": false,
+  "pad_token_id": 199999,
+  "use_cache": true
+}
+
+Loading weights:   0%|          | 0/411 [00:00<?, ?it/s]Loading weights:   0%|          | 1/411 [00:01<08:28,  1.24s/it]Loading weights:   0%|          | 2/411 [00:02<07:12,  1.06s/it]Loading weights:   1%|          | 5/411 [00:03<03:24,  1.98it/s]Loading weights:   2%|▏         | 7/411 [00:03<02:32,  2.65it/s]Loading weights:   5%|▌         | 22/411 [00:03<00:34, 11.36it/s]Loading weights:   6%|▌         | 24/411 [00:04<00:37, 10.26it/s]Loading weights:   9%|▉         | 39/411 [00:04<00:19, 18.62it/s]Loading weights:  10%|█         | 42/411 [00:05<00:33, 11.12it/s]Loading weights:  14%|█▎        | 56/411 [00:06<00:27, 13.08it/s]Loading weights:  14%|█▍        | 58/411 [00:06<00:30, 11.60it/s]Loading weights:  18%|█▊        | 73/411 [00:07<00:19, 17.00it/s]Loading weights:  18%|█▊        | 75/411 [00:07<00:23, 14.06it/s]Loading weights:  22%|██▏       | 90/411 [00:07<00:15, 21.04it/s]Loading weights:  43%|████▎     | 175/411 [00:07<00:02, 92.88it/s]Loading weights:  63%|██████▎   | 260/411 [00:07<00:00, 175.68it/s]Loading weights:  80%|████████  | 330/411 [00:08<00:00, 242.29it/s]Loading weights:  96%|█████████▋| 396/411 [00:08<00:00, 307.44it/s]Loading weights: 100%|██████████| 411/411 [00:08<00:00, 50.07it/s]
+[INFO|configuration_utils.py:1110] 2026-12-06 10:51:48,698 >> loading configuration file generation_config.json from cache at /mnt/halo/hf/hub/models--openai--gpt-oss-20b/snapshots/6cee5e81ee83917806bbde320786a8fb61efebee/generation_config.json
+[INFO|configuration_utils.py:1154] 2026-12-06 10:51:48,698 >> Generate config GenerationConfig {
+  "bos_token_id": 199998,
+  "do_sample": true,
+  "eos_token_id": [
+    200002,
+    199999,
+    200012
+  ],
+  "pad_token_id": 199999
+}
+
+[INFO|logging.py:355] 2026-12-06 10:52:02,568 >> We will be switching to 'batched_mm' for the decoding stage as it is much more performant than 'grouped_mm' on smaller inputs. If you experience any issues with this, please open an issue on the Hugging Face Transformers GitHub repository.

@@ -1,0 +1,20 @@
+{
+  "base_checkout": "2edfc96f20515d17341b90bbee25ac3186076df2",
+  "candidate_checkout": "d5b8c4bc679bec58c79a587cd7eb6e89dc0668f2",
+  "data_sha256": "fd1b60c1a4b4508f33854ad2951e974c8993c273a6518d31a2d81271be8bd04b",
+  "subset_sha256": "2888d23c656b28d99abbc6762de90a5119d32336466635cd8b3f62bd1f42a59b",
+  "checks": {
+    "base": {
+      "identical_predictions": 8,
+      "identical_tokens": 8,
+      "base_checkout_f1": 0.13584905660377358,
+      "candidate_checkout_f1": 0.13584905660377358
+    },
+    "adapter-1": {
+      "identical_predictions": 8,
+      "identical_tokens": 8,
+      "base_checkout_f1": 0.7434052757793765,
+      "candidate_checkout_f1": 0.7434052757793765
+    }
+  }
+}

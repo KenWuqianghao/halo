@@ -1,6 +1,16 @@
 # Document relation extraction with GPT-OSS 20B
 
-Post-training track `ft-gpt-oss`, model `openai/gpt-oss-20b`. The experiment measures whether Halo attention LoRA improves extraction of directed relation graphs on Re-DocRED.
+The `ft-gpt-oss` candidate uses Halo attention LoRA on `openai/gpt-oss-20b`. It takes a document with annotated entity mentions and returns all directed triples in a fixed 16-relation catalog. The catalog and the checkpoint were selected using training and development data respectively. The test preserves all official Re-DocRED documents.
+
+Across three matched test passes, exact triple micro F1 rose from 10.07% to 69.65% and cross-sentence recall rose from 1.72% to 68.41%. The adapter returned valid output in 1,493 of 1,500 trials. It produced 17 exact complete graphs, so most test documents still had at least one missing or extra edge.
+
+The [recipe and reproduction commands](redocred/README.md) use the public Halo Hopper image. The [run evidence](results/sz-redocred/RESULTS.md) records the dataset revision, all per-seed results, and the clean-checkout smoke. The public-fork branch and public artifact links are pending.
+
+Team lead: @KenWuqianghao
+
+## Platforms used
+
+Modal ran Halo SFT on one H100 and placed each paired test seed on its own H100 on a single node. A Modal Volume held the pinned model cache, checkpoint, and reports.
 
 ## Acknowledgment
 

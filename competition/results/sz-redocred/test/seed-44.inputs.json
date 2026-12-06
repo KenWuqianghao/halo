@@ -1,0 +1,22 @@
+{
+  "command": [
+    "/usr/bin/python",
+    "-m",
+    "competition.redocred.evaluate",
+    "--input",
+    "/mnt/halo/redocred/data/data-v1/test.jsonl",
+    "--output",
+    "/mnt/halo/redocred/eval/test-764-v1/seed-44",
+    "--adapter",
+    "/mnt/halo/redocred/train/sft-r16-v1/checkpoint/checkpoint-764",
+    "--temperature",
+    "0.2",
+    "--batch-size",
+    "12",
+    "--max-new-tokens",
+    "1536",
+    "--seeds",
+    "44"
+  ],
+  "device": "2"
+}

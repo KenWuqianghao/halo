@@ -1,0 +1,56 @@
+✓ Initialized. View run at
+https://modal.com/apps/jiayou-zhong/main/ap-x6PJmKMcrDtNSidRIbVnTh
+Building image im-lA6IrGnxwcji6f9T5hwrKf
+
+=> Step 0: FROM base
+
+=> Step 1: ENV REDOCRED_CHECKOUT=d5b8c4bc679bec58c79a587cd7eb6e89dc0668f2
+
+=> Step 2: ENV REDOCRED_SOURCE_SHA256=dff1ba778f5c4fe9c255fc2c67c35f8bd07f66fedcb7fbf695e01497b4e0eeff
+Saving image...
+Image saved, took 4.93s
+
+Built image im-lA6IrGnxwcji6f9T5hwrKf in 6.70s
+
+
+✓ Created objects.
+├── ✓ Uploaded
+│   /Users/samzhong/.codex/worktrees/gptoss-redocred/halo-private/competition/re
+│   docred/modal_app.py
+├── ✓ Uploaded /Users/samzhong/.codex/worktrees/gptoss-redocred/halo-private
+├── ✓ Created Function input_check.
+├── ✓ Created Function train.
+├── ✓ Created Function development.
+├── ✓ Created Function test_comparison.
+├── ✓ Created Function arc_guard.
+└── ✓ Created Function check.
+All checks passed!
+2571 files already formatted
+OK: every relative link, anchor and code reference resolves
+Running 43 items in this shard
+...........................................                              [100%]
+=============================== warnings summary ===============================
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:1: DeprecationWarning: Importing from torchao.dtypes.uintx.dyn_int8_act_int4_wei_cpu_layout is deprecated. Please use 'from torchao.prototype.dtypes import Int8DynamicActInt4WeightCPULayout' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .dyn_int8_act_int4_wei_cpu_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/uintx/__init__.py:22: DeprecationWarning: Importing from torchao.dtypes.uintx.uintx_layout is deprecated. Please use 'from torchao.prototype.dtypes import UintxLayout, UintxTensor' instead. This import path will be removed in a future release of torchao. See https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx_layout import (
+
+../usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23
+  /usr/local/lib/python3.12/dist-packages/torchao/dtypes/__init__.py:23: DeprecationWarning: Importing BlockSparseLayout from torchao.dtypes is deprecated. Please use 'from torchao.prototype.dtypes import BlockSparseLayout' instead. This import path will be removed in a future torchao release. Please check issue: https://github.com/pytorch/ao/issues/2752 for more details.
+    from .uintx.block_sparse_layout import BlockSparseLayout
+
+../usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: 14 warnings
+  /usr/local/lib/python3.12/dist-packages/torch/jit/_script.py:365: DeprecationWarning: `torch.jit.script_method` is deprecated. Please switch to `torch.compile` or `torch.export`.
+    warnings.warn(
+
+../usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62
+  /usr/local/lib/python3.12/dist-packages/fla/utils/hardware.py:62: UserWarning: Triton is not supported on current platform, roll back to CPU.
+    _cpu_device_warning()
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+43 passed, 18 warnings in 28.97s
+✓ App completed. View run at
+https://modal.com/apps/jiayou-zhong/main/ap-x6PJmKMcrDtNSidRIbVnTh

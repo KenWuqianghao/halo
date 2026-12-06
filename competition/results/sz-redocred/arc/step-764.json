@@ -1,0 +1,1063 @@
+{
+  "data": {
+    "source_url": "https://huggingface.co/datasets/allenai/ai2_arc/resolve/210d026faf9955653af8916fad021475a3f00453/ARC-Challenge/test-00000-of-00001.parquet",
+    "source_revision": "210d026faf9955653af8916fad021475a3f00453",
+    "source_sha256": "62f03257e737aed263f55c6abf87c7bb0028a44a6bdd2a26eb1279eb42c1d1e9",
+    "subset_salt": "halo-npm-semver-arc-challenge-v1",
+    "excluded_file_first": 100,
+    "excluded_hash_first": 200,
+    "unique_excluded_count": 281,
+    "excluded_ids_sha256": "66e6c48a68820e651e9ed405eb30cbe8ccc9d67ab24231613e954c3f3ae68dc2",
+    "subset_sha256": "cd0e0deba514d53da576a0e5f31a2db4e8e48183ea28251c15e3458c86c4bbb5",
+    "cases": 100,
+    "prompt_tokens_sha256": "027877456f403c8da30df8ab16be87e6ec11dbd7b50f4fcbbaa461aa7a0f92bc",
+    "choice_tokens_sha256": "d47098e4b0d73939a7faf69e37483de0085aa3662d2dd463c15170bd11867697",
+    "chat_template_sha256": "60be6c0ba75f995a5a07930f6b56e1a50a2bbb08eab7752e03d297db611a80ad",
+    "choices": 400
+  },
+  "model": {
+    "id": "openai/gpt-oss-20b",
+    "revision": "6cee5e81ee83917806bbde320786a8fb61efebee",
+    "reasoning_effort": "low",
+    "attention": "eager",
+    "gpu": "NVIDIA H100 80GB HBM3"
+  },
+  "adapter": {
+    "id": "/mnt/halo/redocred/train/sft-r16-v1/checkpoint/checkpoint-764",
+    "revision": null,
+    "config_sha256": "67428df7d977174e1c1f7be1b8559ecd8f4dd97149a96ed231d2fefe24c24064",
+    "weights_sha256": "d68b8045f0b57247974adb4ce962e0ce8bfaeae77e799982266f1ac853808d2a"
+  },
+  "scoring": {
+    "batch_size": 16,
+    "method": "rank displayed one-token labels by conditional next-token logits after Harmony final header",
+    "tie_break": "first displayed option in official order"
+  },
+  "metrics": {
+    "base": {
+      "count": 100,
+      "correct": 87,
+      "accuracy": 0.87,
+      "ties": 0
+    },
+    "adapter": {
+      "count": 100,
+      "correct": 86,
+      "accuracy": 0.86,
+      "ties": 0
+    },
+    "paired": {
+      "both_correct": 83,
+      "adapter_only": 3,
+      "base_only": 4,
+      "both_wrong": 10,
+      "net_correct_delta": -1
+    }
+  },
+  "cases": {
+    "base": [
+      {
+        "id": "MCAS_2006_8_12",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_2005_9_6",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7123078",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_415081",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7216300",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7071523",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7093958",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405341",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_184363",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10932",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7027248",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_8_3",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_402629",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1998_4_19",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "VASoL_2009_3_23",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_4_3",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7030555",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "ACTAAP_2014_7_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7270358",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7210455",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "OHAT_2009_8_36",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_400750",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_402547",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415453",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1999_8_16",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7015540",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7190120",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7210210",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7171570",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7223160",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_416380",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7016538",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_175053",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_28",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_416379",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415471",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10662",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416108",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7032428",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10027",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_415082",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_400324",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1998_4_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7038028",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7222600",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7033845",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_4_24",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_409383",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7230405",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "TIMSS_1995_8_L6",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "ACTAAP_2010_7_12",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7056823",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7015995",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401185",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7263183",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7215670",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_8_32",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_406794",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7252245",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7139545",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_417460",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7032515",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7086608",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401142",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7239628",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "AKDE&ED_2008_8_40",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416177",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MSA_2012_5_2",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_417593",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_4_11",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7128555",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_5",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405481",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_185010",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7042945",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415473",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416174",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7159303",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401265",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MDSA_2010_5_29",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_407138",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_57",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10273",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_403930",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7212888",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7085225",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_8_42",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7162400",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_410669",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "MSA_2012_5_15",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "TIMSS_2007_8_pg113",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7222460",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MEAP_2005_8_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7217298",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401661",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7024273",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_408631",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NAEP_2000_8_S11+11",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "MDSA_2009_4_34",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405827",
+        "correct": true,
+        "tied": false
+      }
+    ],
+    "adapter": [
+      {
+        "id": "MCAS_2006_8_12",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_2005_9_6",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7123078",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_415081",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7216300",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7071523",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7093958",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405341",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_184363",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10932",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7027248",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_8_3",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_402629",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1998_4_19",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "VASoL_2009_3_23",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_4_3",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7030555",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "ACTAAP_2014_7_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7270358",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7210455",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "OHAT_2009_8_36",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_400750",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_402547",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415453",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1999_8_16",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7015540",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7190120",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7210210",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7171570",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7223160",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_416380",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7016538",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_175053",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_28",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_416379",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415471",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10662",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416108",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7032428",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10027",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_415082",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_400324",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MCAS_1998_4_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7038028",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7222600",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7033845",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_4_24",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_409383",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7230405",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "TIMSS_1995_8_L6",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "ACTAAP_2010_7_12",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7056823",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7015995",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401185",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7263183",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7215670",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_8_32",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_406794",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7252245",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7139545",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_417460",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7032515",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7086608",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401142",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7239628",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "AKDE&ED_2008_8_40",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416177",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MSA_2012_5_2",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_417593",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2015_4_11",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7128555",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_5",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405481",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_185010",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7042945",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_415473",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_416174",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7159303",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401265",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MDSA_2010_5_29",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_407138",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NCEOGA_2013_8_57",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_LBS10273",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_403930",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7212888",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7085225",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NYSEDREGENTS_2008_8_42",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7162400",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_410669",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "MSA_2012_5_15",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "TIMSS_2007_8_pg113",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7222460",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MEAP_2005_8_13",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7217298",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_401661",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_7024273",
+        "correct": false,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_408631",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "NAEP_2000_8_S11+11",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "MDSA_2009_4_34",
+        "correct": true,
+        "tied": false
+      },
+      {
+        "id": "Mercury_SC_405827",
+        "correct": true,
+        "tied": false
+      }
+    ]
+  }
+}
