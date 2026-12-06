@@ -314,6 +314,29 @@ the native expert adapters trainable again (`apply_expert_lora_trainability`) an
 an active adapter that trains holds, less the weights its variant keeps frozen, through PEFT's own `set_requires_grad`
 (`apply_cp_adapter_trainability`).
 
+## The adapted linear as one autograd node
+
+Trainer construction gives every PEFT LoRA layer over a plain `nn.Linear` a forward that runs as one autograd node
+(`apply_fused_lora_linear`, `halo/models/lora_linear.py`). The node makes the three `F.linear` calls PEFT's forward
+makes and draws the same dropout mask, so the output is PEFT's bit for bit. Its backward returns PEFT's gradients bit
+for bit, for an input several adapted layers share too (q, k and v, or gate and up).
+
+A step whose time goes to the host, short rows on one GPU, pays per autograd record and per saved tensor: under a
+non-reentrant checkpoint each saved tensor passes a Python hook in the forward and again in the recompute. PEFT's
+forward records 14 autograd nodes and saves six tensors per adapted layer with dropout live, and the one-node forward
+records three and saves three. A power-of-two `lora_alpha / r` (2 at r=64, alpha=128) multiplies exactly, so the node
+folds it into the add of the forward and into the GEMMs of the backward and makes no output-wide multiply.
+
+A call the node does not express takes PEFT's own forward: a merged or disabled adapter, more than one active
+adapter, a variant PEFT tags (DoRA among them), `lora_bias`, a trained base weight, adapters in another dtype than
+the base, autocast, a forward hook on the base layer or on `lora_A` / `lora_B`, `torch.compile`, an argument beyond
+the input (`adapter_names`), and a strided or single-row input, whose gradient autograd rounds another way. QLoRA
+layers (bitsandbytes bases), embedding and convolution adapters and the native expert adapters are not wrapped.
+
+The node has one backward: a double backward, a `torch.func` transform or forward-mode AD through an adapted layer
+raises, and a global module hook does not see the base layer, `lora_A` or `lora_B`. Its backward raises, as autograd
+does, when a weight it read was modified in place after the forward.
+
 ## Measured cost
 
 Both tables measured on the Blackwell image, Halo 1.1.0 or earlier.
@@ -697,6 +720,9 @@ replaces them, and the adapter config lands in `original_adapter_config/`.
 ## Tests and benchmarks
 
 ```bash
+# The one-node LoRA linear against PEFT's forward, bit for bit: CPU, then CUDA at a decoder's widths
+python tests/cpu/peft/test_fused_lora_linear.py
+torchrun --nproc_per_node=1 tests/gpu/kernels/test_fused_lora_linear.py
 # LoRA SFT under one shape (ep / ep_cp / etp / cp / fsdp / dp_stock_experts, --qlora for a 4-bit base), the save
 # reloaded on a fresh base; LoRA under TP is refused at construction (tests/cpu/trainers/test_expert_lora_tp_gate.py),
 # adapters that left the wrap frozen likewise (tests/cpu/peft/test_adapters_trainable_check.py)
