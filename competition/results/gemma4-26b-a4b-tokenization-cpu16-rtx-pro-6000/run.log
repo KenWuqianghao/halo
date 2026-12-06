@@ -7,27 +7,27 @@
 
 Reconstructing (incomplete total...):   0%|          |  0.00B / 3.81kB            [A
 Reconstructing (incomplete total...):   0%|          | 3.81kB / 32.2MB            [A
-Reconstructing (incomplete total...):   0%|          | 3.81kB / 32.3MB            [A
-Reconstructing (incomplete total...):   0%|          | 3.81kB / 32.3MB            [A
-Reconstructing (incomplete total...):   0%|          | 22.5kB / 32.3MB            [A
-Reconstructing (incomplete total...):   0%|          |  127kB / 32.3MB            [A
-Reconstructing (incomplete total...):   0%|          |  130kB / 32.3MB            [AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 15.96it/s]
+Reconstructing (incomplete total...):   0%|          | 3.81kB / 32.2MB            [A
+Reconstructing (incomplete total...):   0%|          | 5.50kB / 32.3MB            [A
+Reconstructing (incomplete total...):   0%|          | 5.50kB / 32.3MB            [A
+Reconstructing (incomplete total...):   0%|          | 24.2kB / 32.3MB            [A
+Reconstructing (incomplete total...):   0%|          |  128kB / 32.3MB            [AFetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 15.30it/s]
 
 Downloading bytes: ██████████| 8.89MB,   ???B/s  [A
 Download complete: ██████████| 8.89MB,   ???B/s  [A
-Reconstruction complete: 100%|██████████| 32.3MB / 32.3MB,   ???B/s               [A[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/warm-up-head
+Reconstruction complete: 100%|██████████| 32.3MB / 32.3MB,   ???B/s               [A[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/warm-up-head
 Download complete: ██████████| 8.89MB,   ???B/s  
 Reconstruction complete: 100%|██████████| 32.3MB / 32.3MB,   ???B/s  
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/warm-up-base
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/base-1
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/head-1
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/head-2
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/base-2
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/base-3
-[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/head-3
-gemma4-26b-a4b-tokenization-cpu16: base 2edfc96f2051, head 731d8b5173b1
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/warm-up-base
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/base-1
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/head-1
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/head-2
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/base-2
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample base in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/base-3
+[compare] gemma4-26b-a4b-tokenization-cpu16 whole sample head in /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/head-3
+gemma4-26b-a4b-tokenization-cpu16: base 2edfc96f2051, head 6ded9b9cf9b4
 CPU only: 16 map workers on CPUs 0-15
 point                   base text-tokens/s  head text-tokens/s  speedup  checks
-whole sample                   3,580,412.0         8,764,825.8    2.448  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
-gain (geometric mean over 1 of 1 points): 2.448 (+144.8%, 1 points outside noise)
-[compare] wrote /root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/result.json
+whole sample                   3,604,475.5         9,223,971.7    2.559  inputs ok, batch_digests ok, cold_launches ok, whole_launch ok
+gain (geometric mean over 1 of 1 points): 2.559 (+155.9%, 1 points outside noise)
+[compare] wrote /root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/result.json

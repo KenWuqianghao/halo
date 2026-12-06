@@ -1,15 +1,15 @@
 {
  "mode": "tokenization",
- "tokenize_s": 28.364,
- "load_s": 3.328,
- "cpu_seconds": 277.657,
+ "tokenize_s": 29.134,
+ "load_s": 3.489,
+ "cpu_seconds": 280.564,
  "cgroup_cpu_seconds": null,
  "cgroup_outside_run": [
-  460
+  462
  ],
  "tokenized_rows": 100000,
  "total_tokens": 103527061,
- "tokens_per_second": 3649962.335243431,
+ "tokens_per_second": 3553538.618104898,
  "content_sha256": "dae5e4493a27859e2b32382bb5dc99205eb24b3ef391b0a552054c3283387cab",
  "batch_digests": {
   "0": [
@@ -412,7 +412,7 @@
  "digest_block_rows": 256,
  "input_rows": 100000,
  "sample": {
-  "path": "/root/out/gemma4-26b-a4b-tokenization-cpu16-tk_tok-nfc/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
+  "path": "/root/out/gemma4-26b-a4b-tokenization-cpu16-tk-measured-6ded9b9c/sample/warm-up-base/input/HuggingFaceFW--fineweb-edu-87f09149ef47-100000.parquet",
   "file_sha256": "6c28be092469c33d983d50786511908b4a77261e8dda3c677e8c2d04f1889bcf"
  },
  "workers": 16,
@@ -437,14 +437,14 @@
   15
  ],
  "loadavg_start": [
-  8.80712890625,
-  10.271484375,
-  9.27734375
+  8.01953125,
+  9.28759765625,
+  8.8388671875
  ],
  "loadavg_end": [
-  9.8251953125,
-  10.3876953125,
-  9.34814453125
+  10.80078125,
+  9.8046875,
+  9.0263671875
  ],
  "env": {
   "HALO_DATASET_NUM_PROC": "16",
@@ -468,5 +468,5 @@
  "world_size": null,
  "gpu_name": null,
  "script": "scripts/before_training/prepare_dataset.py",
- "config_sha256": "e1534a8a3805f1f94b15ceca7ce77c3be0054e06d2223f7cfdb77f48c37ca01d"
+ "config_sha256": "8adaedae88ee1615f2e9dde4e14740e3bca6528224d0c5e3554388a112142c1a"
 }
