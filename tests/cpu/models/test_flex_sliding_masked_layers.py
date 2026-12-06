@@ -2,6 +2,7 @@
 and keys its warm-up on what each attention module calls with."""
 
 import os
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -233,7 +234,7 @@ def _dense_blocks(counts: torch.Tensor, indices: torch.Tensor, kv_blocks: int) -
 def test_a_packed_full_mask_reduces_to_exactly_its_tiles(lengths, pad):
     mask = _documents(lengths, pad)
     seq = mask.shape[0]
-    (block_mask,) = sdpa_flex_sliding.row_block_masks(mask[None, None].clone())
+    block_mask = sdpa_flex_sliding.batch_block_mask(mask[None, None].clone())
     padded = torch.nn.functional.pad(mask, (0, -seq % TILE, 0, -seq % TILE))
     tiles = padded.view(padded.shape[0] // TILE, TILE, -1, TILE)
     kv_blocks = tiles.shape[2]
@@ -265,6 +266,63 @@ def test_flex_serves_masked_rows_past_a_tile_on_narrow_heads():
     # The mask must cover exactly the call's queries and keys, the only shape the warm-up compiles.
     assert not serves(q, k[:, :, :280], mask, None)
     assert not serves(q[:, :, :299], k, mask, None)
+
+
+class _OnCuda(torch.Tensor):
+    """A CPU tensor that names a CUDA device, for the gate that reads that device's properties."""
+
+    device = torch.device("cuda", 0)
+
+
+@pytest.mark.parametrize(
+    ("shared_memory", "within_window"),
+    [(232448, True), (147456, True), (101376, False)],
+    ids=["sm_100", "edge", "sm_120"],
+)
+def test_flex_serves_rows_within_the_window_where_sdpa_is_mem_efficient_only(shared_memory, within_window):
+    """With the flash backend off process-wide, SDPA runs a masked call on its mem-efficient kernel, which computes
+    every tile of the dense mask: FlexAttention takes the call from one tile up, whatever the window, on a device
+    whose shared memory per block holds the kernel's tiles. A device with less compiles no such kernel and keeps the
+    gate of a process with the flash backend on."""
+    q = torch.zeros(2, 4, 300, 64).as_subclass(_OnCuda)
+    k = torch.zeros(2, 2, 300, 64)
+    mask = torch.ones(2, 1, 300, 300, dtype=torch.bool)
+    properties = SimpleNamespace(shared_memory_per_block_optin=shared_memory)
+    assert not _flex_serves(q, k, mask, 300)
+    with (
+        patch.object(torch.backends.cuda, "flash_sdp_enabled", lambda: False),
+        patch.object(torch.cuda, "get_device_properties", lambda device: properties),
+    ):
+        assert _flex_serves(q, k, mask, 300) is within_window
+        assert _flex_serves(q, k, mask, 4096) is within_window
+        assert _flex_serves(q, k, mask, 128)  # past the window, as before
+        assert not _flex_serves(q, k, None, 300)  # no mask to read the keys from
+        assert not _flex_serves(q[..., :TILE, :], k[..., :TILE, :], mask[..., :TILE, :TILE], 300)
+
+
+@pytest.mark.parametrize(
+    ("shared_memory", "served"),
+    [(232448, True), (147456, True), (101376, False)],
+    ids=["sm_100", "edge", "sm_120"],
+)
+def test_a_tuned_width_call_keeps_sdpa_where_its_kernel_does_not_compile(shared_memory, served, caplog):
+    """At head_dim 256 neither the tuned tiles nor Inductor's own fit the shared memory per block of sm_120: a masked
+    call past the window keeps SDPA there, with one warning, and a narrower head still runs FlexAttention."""
+    q = torch.zeros(2, 4, 300, 256).as_subclass(_OnCuda)
+    k = torch.zeros(2, 2, 300, 256)
+    mask = torch.ones(2, 1, 300, 300, dtype=torch.bool)
+    properties = SimpleNamespace(shared_memory_per_block_optin=shared_memory)
+    wide = causal_attention(4, 2, 256, scaling=0.125, sliding_window=128)
+    with (
+        patch.object(torch.cuda, "get_device_properties", lambda device: properties),
+        patch.object(sdpa_flex_sliding, "_warned_sdpa_calls", set()),
+        caplog.at_level("WARNING", logger=sdpa_flex_sliding.logger.name),
+    ):
+        for _ in range(2):
+            assert _flex_serves(q, k, mask, 128, module=wide) is served
+        assert _flex_serves(q[..., :64], k[..., :64], mask, 128)
+    warnings = [r for r in caplog.records if "shared memory per block" in r.getMessage()]
+    assert len(warnings) == (0 if served else 1)
 
 
 def test_flex_takes_only_the_call_the_warmup_compiles(caplog):
@@ -307,7 +365,7 @@ def test_full_layer_flex_matches_per_document_attention():
     v = torch.randn(1, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
     with torch.no_grad(), patch.object(sdpa_flex_sliding, "_compiled_flex", flex_attention):
         out = sdpa_flex_sliding._block_sparse_attention(
-            q, k, v, sdpa_flex_sliding.row_block_masks(mask[None, None]), 0.2
+            q, k, v, sdpa_flex_sliding.batch_block_mask(mask[None, None]), 0.2
         )
     expected, start = [], 0
     for n in lengths:
@@ -371,7 +429,7 @@ def _loss_and_grads(model, batch: dict) -> tuple[torch.Tensor, dict[str, torch.T
 @pytest.mark.parametrize("batch, lengths", [(_packed, [150, 30, 90]), (_padded, [260, 140])], ids=["packed", "padded"])
 @pytest.mark.parametrize("family", FORWARD_FAMILIES)
 def test_the_flex_model_matches_the_sdpa_model(family, batch, lengths):
-    """Every layer of every row takes FlexAttention and reproduces the SDPA model to fp32 round-off.
+    """Every layer takes FlexAttention, one call for the batch, and reproduces the SDPA model to fp32 round-off.
     Its uncompiled math runs a CPU backward; only its input check refuses one."""
     register_flex_sliding_attention()
     torch.manual_seed(0)
@@ -390,11 +448,38 @@ def test_the_flex_model_matches_the_sdpa_model(family, batch, lengths):
     ):
         loss, grads = _loss_and_grads(candidate, inputs)
     ref_loss, ref_grads = _loss_and_grads(reference, inputs)
-    assert len(calls) == text_config.num_hidden_layers * inputs["input_ids"].shape[0]
+    assert len(calls) == text_config.num_hidden_layers
     torch.testing.assert_close(loss, ref_loss, rtol=1e-5, atol=1e-6)
     assert grads.keys() == ref_grads.keys()
     for name, grad in ref_grads.items():
         assert fro_rel_err(grads[name], grad) < 1e-4, name
+
+
+@pytest.mark.parametrize("queries", [497, 300], ids=["every_query", "the_last_queries"])
+def test_a_batch_attends_each_row_under_its_own_mask(queries):
+    """One kernel call serves the batch, read as the compiled kernel reads its block mask: each row keeps its own
+    documents and padding, and none takes another row's bounds, with fewer queries than keys too."""
+    layouts = [([300, 7, 150], 40), ([200, 250], 47), ([497], 0)]
+    masks = torch.stack([_documents(lengths, pad) for lengths, pad in layouts])[:, None, -queries:]
+    batch, seq, heads, kv_heads, dim = len(layouts), masks.shape[-1], 4, 2, 32
+    generator = torch.Generator().manual_seed(0)
+    q = torch.randn(batch, heads, queries, dim, dtype=torch.float64, generator=generator)
+    k = torch.randn(batch, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
+    v = torch.randn(batch, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
+    calls = []
+    with torch.no_grad(), patch.object(sdpa_flex_sliding, "_compiled_flex", _uncompiled_kernel(calls)):
+        out = sdpa_flex_sliding._block_sparse_attention(q, k, v, sdpa_flex_sliding.batch_block_mask(masks), 0.2)
+    assert len(calls) == 1
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q,
+        k.repeat_interleave(heads // kv_heads, 1),
+        v.repeat_interleave(heads // kv_heads, 1),
+        attn_mask=masks,
+        scale=0.2,
+    ).transpose(1, 2)
+    live = masks.any(-1)[:, 0]  # a padded query attends nothing, which SDPA softmaxes to NaN
+    assert fro_rel_err(out[live], expected[live]) < 1e-12
+    assert torch.equal(out[~live], torch.zeros_like(out[~live]))
 
 
 @pytest.mark.parametrize("head_dim", [8, sdpa_flex_sliding.FLEX_MIN_HEAD_DIM])
