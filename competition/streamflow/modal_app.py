@@ -278,3 +278,52 @@ def evaluate_model(
 def data(version: str, limit: int = 0) -> None:
     rows = list(prepare_split.starmap((split, version, limit) for split in SPLITS))
     sys.stdout.write(json.dumps(rows, indent=2) + "\n")
+
+
+@app.local_entrypoint()
+def score_shards(
+    version: str,
+    job: str,
+    adapter: str,
+    rows: int,
+    seeds: str,
+    reasoning_effort: str,
+    chunk_size: int = 60,
+    max_new_tokens: int = 1536,
+    temperature: float = 0.2,
+    controls: bool = False,
+) -> None:
+    if rows <= 0 or chunk_size <= 0:
+        raise ValueError("rows and chunk_size must be positive")
+    tests = [
+        (
+            version,
+            f"{job}-{offset}",
+            "test",
+            seeds,
+            adapter,
+            min(chunk_size, rows - offset),
+            temperature,
+            max_new_tokens,
+            reasoning_effort,
+            offset,
+        )
+        for offset in range(0, rows, chunk_size)
+    ]
+    if controls:
+        tests.append(
+            (
+                version,
+                f"{job}-control",
+                "test_threshold_pairs",
+                seeds,
+                adapter,
+                0,
+                temperature,
+                max_new_tokens,
+                reasoning_effort,
+                0,
+            )
+        )
+    for path in evaluate_model.starmap(tests, order_outputs=False):
+        sys.stdout.write(path + "\n")
