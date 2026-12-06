@@ -1,6 +1,6 @@
 """Launch options for FLA's autotuned Triton kernels, set before a loaded model's first launch: under
 ``HALO_FLA_L2NORM_FIXED_NB``, the q/k L2 norm on one compiled kernel and one tuned config per feature width and
-dtype; on every run, the torch gated chunk backward where fla refuses its Triton kernel."""
+dtype; on every run, the Hopper gated chunk backward where fla refuses its Triton kernel."""
 
 import ast
 
@@ -108,7 +108,7 @@ def warm_fla_l2norm(model: nn.Module) -> None:
 
 
 def apply_fla_launch_options() -> None:
-    """Idempotent; run before a loaded model's first FLA launch: the torch gated chunk backward fla selects where it
+    """Idempotent; run before a loaded model's first FLA launch: the Hopper gated chunk backward fla selects where it
     refuses its Triton kernel, and the constant-NB q/k norm under ``HALO_FLA_L2NORM_FIXED_NB``."""
     register_torch_gated_backward()
     if uses_fla_l2norm_fixed_nb():

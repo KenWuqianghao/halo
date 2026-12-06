@@ -57,9 +57,10 @@ _ROW_ONE_MINUS_BETA2 = tl.constexpr(7)
 _ROW_GRAD_FACTOR = tl.constexpr(8)
 # Each program binary-searches its launch's first-program row, one probe per halving: 8 probes at this cap.
 _MAX_TENSORS_PER_LAUNCH = 256
-# B200 and B300, where the multi-tensor launch is measured. Elsewhere each launch steps one tensor at TABLE_SIZE 1,
-# which compiles to a lone tensor's per-element code.
-_MULTI_TENSOR_LAUNCH_CAPABILITIES = frozenset({(10, 0), (10, 3)})
+# H200, B200 and B300. One launch steps up to 256 tensors. Elsewhere each launch steps one tensor at
+# TABLE_SIZE 1, which compiles to a lone tensor's per-element code. The grouped launch matches a lone launch
+# element for element: each program's Philox counter is the block index inside its own tensor.
+_MULTI_TENSOR_LAUNCH_CAPABILITIES = frozenset({(9, 0), (10, 0), (10, 3)})
 # A program's lookup and table reads run once for all its blocks (the two 1 - beta reads run per block), so a block
 # costs about what a lone launch's program does; more would leave a launch of small tensors too few programs to fill
 # the GPU.
@@ -364,7 +365,8 @@ def _eager_adam_bf16_step(
 
 class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
     """bf16 params take the fused Triton step (eager with ``use_triton=False`` or off CUDA), many per launch on
-    sm_100/103 and one elsewhere; fp32 params (``fp32_router`` / ``fp32_experts``) take plain AdamW."""
+    sm_90, sm_100 and sm_103, and one tensor per launch on any other GPU; fp32 params (``fp32_router`` /
+    ``fp32_experts``) take plain AdamW."""
 
     def __init__(
         self,

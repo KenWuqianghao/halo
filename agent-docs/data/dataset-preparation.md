@@ -282,7 +282,12 @@ encodes the batch in one backend call that skips character offsets; any other to
 The ids match on both paths, and the bake logs at INFO which path the tokenizer takes. The map splits the documents
 among its workers by characters, not by count (`coordinated_balanced_arrow_map`), so no worker holds the longest
 documents alone. The map leaves out a document the filter would drop (an empty or non-string text, or one with no ids),
-so a raw-text bake runs no filter pass. A chat bake's rejected-row filter reads each batch's Arrow columns
+so a raw-text bake runs no filter pass. Under `--packing_strategy bfd`, which keeps only each document's first
+`--max_length` ids, the bake cuts each row there (`find_packed_row_budget`). Where `can_encode_by_prefix` proves that
+a text cut at a space between an ASCII letter or digit and an ASCII letter encodes to its two parts' ids joined (a
+byte-level BPE with an NFC normalizer or none and an o200k, Tekken or Qwen2 split), a document over 6 characters per
+kept id encodes only up to such a space, and its rest only when that part gives too few ids. The packed rows match a
+full encode's. A chat bake's rejected-row filter reads each batch's Arrow columns
 (`find_valid_rows`, `halo/data/pipeline/rejected_rows.py`).
 
 The pack runs on the `--num_proc` workers too. TRL packs each 1000-row batch on its own, so every worker
