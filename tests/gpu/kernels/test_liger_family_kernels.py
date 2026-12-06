@@ -13,11 +13,14 @@ import time
 import torch
 from liger_kernel.transformers.swiglu import LigerExperts
 from transformers import AutoModelForCausalLM
+from transformers.loss.loss_utils import ForCausalLMLoss
 from transformers.models.auto.configuration_auto import CONFIG_MAPPING
 
 from halo.distributed.expert_parallel.config import EPConfig
 from halo.distributed.expert_parallel.parallelize import apply_ep_layers
+from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
+from halo.model_loading.liger.fused_modules import apply_fused_modules_to_model
 from tests.common.ep_reference import compare_grad, ep_layers
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.liger_appliers import liger_applier
@@ -29,6 +32,7 @@ from tests.common.models import (
 )
 from tests.common.numerics import cos_sim, max_abs_rel_err, max_or_nan
 from tests.common.rank_log import log
+from tests.common.tiny_models import TINY_MOE_VLM_FAMILIES, tiny_family_model
 
 SEED = 42
 BATCH, SEQ, HIDDEN, INTERMEDIATE, HEAD_DIM = 2, 64, 256, 512, 128
@@ -68,6 +72,13 @@ FUSED_HEAD_FAMILIES = {
     "glm4_moe_lite": TINY_GLM4_MOE_LITE_CONFIG,
     "nemotron_h": TINY_NEMOTRON_H_CONFIG,
 }
+
+# Inkling-2-Mini's composite, the class its SFT row trains, in fp32: its softcap runs inside Liger's kernel. The tiny
+# head's logits reach about 1, where a cap of 0.25 moves the loss by about 3e-3 of itself, 300 times the tolerance.
+SOFTCAPPED_HEAD_FAMILY = "inkling2_loop"
+TINY_SOFTCAP = 0.25
+SOFTCAPPED_LOSS_RTOL = 1e-5
+SOFTCAPPED_GRAD_COS_MIN = 0.9999
 
 # Keyed by the text model_type: the composite config ignores flat decoder kwargs, so only the text one builds tiny.
 EP_SHARED_EXPERT_FAMILIES = {"qwen3_5_moe_text": TINY_QWEN35_MOE_CONFIG}
@@ -481,6 +492,43 @@ def _check_fused_head(model_type, tiny_config, device) -> None:
     assert worst_cos > GRAD_COS_MIN, f"{model_type} gradient {worst_name} diverged (cos={worst_cos:.5f})"
 
 
+def _check_softcapped_head(device) -> None:
+    """The family's default fused loss against its own softcapped head, on the instance, so no class is swapped."""
+    configure_float32_matmul_precision()
+    torch.manual_seed(SEED)
+    family = TINY_MOE_VLM_FAMILIES[SOFTCAPPED_HEAD_FAMILY]
+    model = tiny_family_model(family, overrides={"final_logit_softcapping": TINY_SOFTCAP}).to(device).train()
+    spec = next(spec for spec in LIGER_FAMILY_SPECS if SOFTCAPPED_HEAD_FAMILY in spec.model_types)
+    assert spec.flce_default, f"{SOFTCAPPED_HEAD_FAMILY} no longer fuses its head by default"
+    vocab = model.lm_head.out_features
+    input_ids = torch.randint(0, vocab, (BATCH, SEQ), device=device)
+    labels = input_ids.clone()
+
+    reference = type(model).forward(model, input_ids=input_ids, labels=labels, use_cache=False)
+    reference.loss.backward()
+    reference_grads = {name: p.grad.detach().clone() for name, p in model.named_parameters() if p.grad is not None}
+    with torch.no_grad():
+        hidden = model.model(input_ids=input_ids, use_cache=False).last_hidden_state
+        uncapped = ForCausalLMLoss(model.lm_head(hidden).float(), labels, vocab_size=vocab).item()
+
+    model.zero_grad(set_to_none=True)
+    apply_fused_modules_to_model(model, spec, {"fused_linear_cross_entropy": True})
+    fused = model(input_ids=input_ids, labels=labels, use_cache=False)
+    assert fused.logits is None, "the fused head must not materialize the logits plane"
+    fused.loss.backward()
+
+    expected = reference.loss.item()
+    delta = abs(fused.loss.item() - expected) / expected
+    log(f"  {SOFTCAPPED_HEAD_FAMILY}: loss {expected:.6f} vs {fused.loss.item():.6f} (rel Δ{delta:.2e})")
+    assert delta < SOFTCAPPED_LOSS_RTOL, f"the softcapped fused loss differs by {delta:.3e}"
+    assert abs(uncapped - expected) / expected > 10 * SOFTCAPPED_LOSS_RTOL, "the cap is inert at this size"
+    fused_grads = {name: p.grad for name, p in model.named_parameters() if p.grad is not None}
+    assert fused_grads.keys() == reference_grads.keys(), "the fused head changed which parameters take a gradient"
+    cosines = {name: cos_sim(grad, reference_grads[name], label=name) for name, grad in fused_grads.items()}
+    worst_name = min(cosines, key=cosines.get)
+    assert cosines[worst_name] > SOFTCAPPED_GRAD_COS_MIN, f"gradient {worst_name} diverged ({cosines[worst_name]:.6f})"
+
+
 @gpu_test_main(min_world_size=1, prefix="test_liger_family_kernels")
 def run(ctx) -> dict:
     checks: dict[str, bool] = {}
@@ -498,6 +546,8 @@ def run(ctx) -> dict:
                 model_type, tiny_config, ctx.device
             ),
         )
+
+    record_check(checks, f"fused_head_softcap[{SOFTCAPPED_HEAD_FAMILY}]", lambda: _check_softcapped_head(ctx.device))
 
     log("\n--- RMSNorm ---")
     for spec in NATIVE_SPECS:

@@ -130,15 +130,7 @@ def _resolve_fused_scoring(model: nn.Module, skip_logits: bool | None, has_label
         raise ValueError("skip_logits is True, but labels and shift_labels are None")
     if skip_logits is None:
         skip_logits = model.training and has_labels
-    transform = resolve_head_transform_spec(type(model)).transform(model.config)
-    if skip_logits and transform.vocab_size is not None:
-        raise ValueError(
-            f"Liger fused_linear_cross_entropy cannot reproduce the head of {type(model).__name__} "
-            f"({transform}): the fused loss contracts the hidden states with lm_head.weight directly, "
-            f"so a vocabulary cut would be dropped. Set fused_linear_cross_entropy: false "
-            f"in liger_kernel_config."
-        )
-    return skip_logits, transform
+    return skip_logits, resolve_head_transform_spec(type(model)).transform(model.config)
 
 
 def _resolve_router_logits_flag(model: nn.Module, explicit: bool | None, router_aux_loss_in_head: bool) -> bool | None:
@@ -159,10 +151,10 @@ def _resolve_router_logits_flag(model: nn.Module, explicit: bool | None, router_
 
 
 def _fused_causal_lm_loss(
-    model: nn.Module, transform, hidden_states: torch.Tensor, labels, shift_labels, kwargs: dict
+    model: nn.Module, transform: HeadTransform, hidden_states: torch.Tensor, labels, shift_labels, kwargs: dict
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
-    """The fused loss and token accuracy over the kept hidden states. A logit scale folds onto them.
-    A softcap is forwarded into Liger's kernel."""
+    """The fused loss and token accuracy over the kept hidden states. A logit scale folds onto them, the head keeps
+    its first ``vocab_size`` rows, and a softcap runs in fp32 inside Liger's kernel."""
     if getattr(model.lm_head, "bias", None) is not None:
         raise ValueError(
             f"Liger fused_linear_cross_entropy computes logits from lm_head.weight alone, but "
@@ -182,7 +174,8 @@ def _fused_causal_lm_loss(
     num_items = loss_kwargs.get("num_items_in_batch")
     if torch.is_tensor(num_items) and num_items.device != fused_hidden_states.device:
         loss_kwargs["num_items_in_batch"] = num_items.to(fused_hidden_states.device)
-    vocab_size, hidden_size = model.lm_head.weight.shape
+    weight, _ = transform.kept_rows(model.lm_head.weight, None)
+    vocab_size, hidden_size = weight.shape
     num_tokens = fused_hidden_states.numel() // hidden_size
     if "chunk_mem_const" not in loss_kwargs:
         loss_kwargs["chunk_mem_const"] = resolve_flce_chunk_mem_const(
@@ -190,7 +183,7 @@ def _fused_causal_lm_loss(
         )
     result = LigerForCausalLMLoss(
         hidden_states=fused_hidden_states,
-        lm_head_weight=model.lm_head.weight,
+        lm_head_weight=weight,
         labels=labels,
         shift_labels=shift_labels,
         # Off the head, as a composite wrapper's `config.hidden_size` is the wrapper's.
@@ -210,13 +203,13 @@ def build_lce_forward(
     min_fp32_logits_bytes: int = 0,
 ) -> Callable:
     """A fused-loss ``forward`` applying the family's head transform. A logit scale folds onto the hidden states
-    (``(s·h) @ Wᵀ == s·(h @ Wᵀ)``), bit-exact in bf16 for power-of-two scales. A softcap runs inside Liger's
-    kernel. A vocabulary cut is refused. ``router_aux_loss_in_head`` refuses ``output_router_logits``, since
-    nothing would add that term to the objective. ``fp32_logits`` casts the logits of a forward that returns
-    them, as the family's own head does. Image or audio inputs call ``multimodal_fallback`` when one was saved.
-    ``min_fp32_logits_bytes`` keeps the stock head until the fp32 logits plane reaches that size: below it, a
-    cuBLAS GEMM is faster than the fused kernel. The backbone takes and returns the cache under the name its
-    forward declares, since remote code keeps the legacy one."""
+    (``(s·h) @ Wᵀ == s·(h @ Wᵀ)``), bit-exact in bf16 for power-of-two scales. A vocabulary cut keeps the head's first
+    rows, and a softcap runs inside Liger's kernel. ``router_aux_loss_in_head`` refuses ``output_router_logits``, since
+    nothing would add that term to the objective. ``fp32_logits`` casts the logits of a forward that returns them
+    before the logit scale and softcap, as the family's own head does. Image or audio inputs call
+    ``multimodal_fallback`` when one was saved. ``min_fp32_logits_bytes`` keeps the stock head until the fp32 logits
+    plane reaches that size: below it, a cuBLAS GEMM is faster than the fused kernel. The backbone takes and returns
+    the cache under the name its forward declares, since remote code keeps the legacy one."""
 
     @takes_legacy_cache_names
     def lce_forward(
@@ -284,9 +277,7 @@ def build_lce_forward(
                 self, transform, kept_hidden_states, labels, shift_labels, kwargs
             )
         else:
-            logits = transform.project(self.lm_head, kept_hidden_states)
-            if fp32_logits:
-                logits = logits.float()
+            logits = transform.project(self.lm_head, kept_hidden_states, fp32_logits=fp32_logits)
             if labels is not None or shift_labels is not None:
                 loss = self.loss_function(
                     logits=logits, labels=labels, shift_labels=shift_labels, vocab_size=logits.shape[-1], **kwargs

@@ -350,7 +350,8 @@ def _declared_head_attributes(spec, head_class_name: str) -> set[str]:
     head_class = type(head_class_name, (), {})
     config = CONFIG_MAPPING[spec.model_types[0]]()
     transform = resolve_head_transform_spec(head_class).transform(config)
-    allowed = {"logit_scale"} if transform.logit_scale is not None else set()
+    declared = {"logit_scale": transform.logit_scale, "logit_softcap": transform.softcap}
+    allowed = {attribute for attribute, value in declared.items() if value is not None}
     # The fused loss forwards a softcap into the kernel, so the stock ``tanh`` between the head and the loss stays.
     text = config.get_text_config() if hasattr(config, "get_text_config") else config
     if hasattr(text, "final_logit_softcapping"):
