@@ -1,0 +1,19 @@
+# python prefix_check.py qwen gptoss mistral nemotron inkling glimmer
+qwen R=4: docs>12288ch 6087, cut 3792, short 3528, MISMATCH 0, tokens skipped 1,469,460 of ~103,213,655 (1.4%), long-doc encode 45.9s -> 34.5s
+qwen R=5: docs>12288ch 6087, cut 2636, short 499, MISMATCH 0, tokens skipped 10,054,688 of ~103,213,655 (9.7%), long-doc encode 45.9s -> 20.3s
+qwen R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 10,132,830 of ~103,213,655 (9.8%), long-doc encode 45.9s -> 8.6s
+gptoss R=4: docs>12288ch 6087, cut 3792, short 3670, MISMATCH 0, tokens skipped 769,488 of ~99,918,860 (0.8%), long-doc encode 39.6s -> 38.7s
+gptoss R=5: docs>12288ch 6087, cut 2636, short 756, MISMATCH 0, tokens skipped 8,528,467 of ~99,918,860 (8.5%), long-doc encode 39.6s -> 14.8s
+gptoss R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 9,618,662 of ~99,918,860 (9.6%), long-doc encode 39.6s -> 8.9s
+mistral R=4: docs>12288ch 6087, cut 3792, short 3534, MISMATCH 0, tokens skipped 1,595,896 of ~103,853,725 (1.5%), long-doc encode 29.4s -> 34.3s
+mistral R=5: docs>12288ch 6087, cut 2636, short 468, MISMATCH 0, tokens skipped 10,089,204 of ~103,853,725 (9.7%), long-doc encode 29.4s -> 11.1s
+mistral R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 10,146,181 of ~103,853,725 (9.8%), long-doc encode 29.4s -> 7.7s
+nemotron R=4: docs>12288ch 6087, cut 3792, short 3534, MISMATCH 0, tokens skipped 1,595,896 of ~103,853,730 (1.5%), long-doc encode 33.0s -> 25.6s
+nemotron R=5: docs>12288ch 6087, cut 2636, short 468, MISMATCH 0, tokens skipped 10,089,204 of ~103,853,730 (9.7%), long-doc encode 33.0s -> 11.1s
+nemotron R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 10,146,181 of ~103,853,730 (9.8%), long-doc encode 33.0s -> 7.1s
+inkling R=4: docs>12288ch 6087, cut 3792, short 3267, MISMATCH 0, tokens skipped 2,678,035 of ~109,657,585 (2.4%), long-doc encode 32.7s -> 34.1s
+inkling R=5: docs>12288ch 6087, cut 2636, short 154, MISMATCH 0, tokens skipped 12,060,964 of ~109,657,585 (11.0%), long-doc encode 32.7s -> 16.6s
+inkling R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 10,509,456 of ~109,657,585 (9.6%), long-doc encode 32.7s -> 9.2s
+glimmer R=4: docs>12288ch 6087, cut 3792, short 3665, MISMATCH 0, tokens skipped 815,427 of ~100,215,860 (0.8%), long-doc encode 32.9s -> 44.7s
+glimmer R=5: docs>12288ch 6087, cut 2636, short 731, MISMATCH 0, tokens skipped 8,574,998 of ~100,215,860 (8.6%), long-doc encode 32.9s -> 16.6s
+glimmer R=6: docs>12288ch 6087, cut 1962, short 0, MISMATCH 0, tokens skipped 9,627,317 of ~100,215,860 (9.6%), long-doc encode 32.9s -> 8.8s
