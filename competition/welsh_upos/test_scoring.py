@@ -84,3 +84,20 @@ def test_duplicate_case_ids_are_rejected(tmp_path):
 
     with pytest.raises(ValueError, match="duplicate"):
         load_cases(path, "dev")
+
+
+def test_sparse_corrections_change_only_named_indices_and_validate_the_rest():
+    case = {
+        "tags": ["ADP", "VERB", "NOUN"],
+        "lookup": ["ADP", "NOUN", "NOUN"],
+        "unseen": [False, False, True],
+        "answer_format": "corrections",
+    }
+    scores, lookup = score_predictions([case], ["2=VERB"])
+    assert scores["token_correct"] == 3 and scores["aligned_sentences"] == 1
+    assert scores["lookup_fallback"]["token_correct"] == 3
+    malformed, _ = score_predictions([case], ["2=VERB 2=NOUN"])
+    assert malformed["token_correct"] == 0 and malformed["aligned_sentences"] == 0
+    assert malformed["lookup_fallback"]["token_correct"] == lookup["token_correct"] == 2
+    nothing, _ = score_predictions([case], ["NONE"])
+    assert nothing["token_correct"] == 2 and nothing["aligned_sentences"] == 1

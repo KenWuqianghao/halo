@@ -1,7 +1,7 @@
 # Welsh part-of-speech tagging with Nemotron 3 Nano 4B
 
 The input gives the segmented words of one Welsh sentence in order. The task returns one
-Universal Dependencies part-of-speech tag per word. The evaluator checks alignment, token
+Universal Dependencies part-of-speech tag per word. The evaluator accepts either a complete tag sequence or sparse corrections to the lookup. It checks alignment, token
 accuracy, sentence accuracy and accuracy on words absent from the selected training data.
 Both model arms receive the training-only lookup's suggested tags. During SFT, each training sentence receives suggestions computed without that sentence. The same lookup supplies the deterministic comparison.
 
@@ -16,7 +16,7 @@ Halo Hopper 1.3.0 image and the checkout mounted at `/workspace`. The runner use
 Modal Volume named `halo-sz-nemotron-newspaper` for the cached public base model and checkpoint.
 
 ```bash
-python3.12 -m competition.welsh_upos.cases --output-dir /tmp/welsh-upos-data
+python3.12 -m competition.welsh_upos.cases --corrections --output-dir /tmp/welsh-upos-data
 export WELSH_UPOS_DATA=/tmp/welsh-upos-data
 export PYTHONPATH="$PWD"
 modal run --detach competition/welsh_upos/modal_run.py \
@@ -33,5 +33,5 @@ python -m competition.welsh_upos.evaluate --data /tmp/welsh-upos/test.jsonl \
 ```
 
 Supply `--adapter /path/to/adapter` for the trained configuration. Add `--arc` for the fixed
-ARC-Challenge diagnostic. The three greedy repeats check repeatability over the same test
+ARC-Challenge diagnostic. The report separates strict scoring and a lookup fallback for malformed model responses. The three greedy repeats check repeatability over the same test
 sentences. The score assumes that the words are already segmented.

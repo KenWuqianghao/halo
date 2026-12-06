@@ -27,6 +27,8 @@ def _validate_case(row: dict, split: str, location: str) -> None:
         or not messages[0]["content"].strip()
     ):
         raise ValueError(f"{location} needs exactly one nonempty user message")
+    if row.get("answer_format", "sequence") not in {"sequence", "corrections"}:
+        raise ValueError(f"{location} has an unsupported answer format")
     tokens = row.get("tokens")
     if not isinstance(tokens, list) or not tokens or not all(isinstance(token, str) and token for token in tokens):
         raise ValueError(f"{location} needs a nonempty token list")
@@ -112,6 +114,34 @@ def _score(rows: Sequence[dict], predictions: Sequence[list[str]]) -> dict:
     }
 
 
+def parse_tags(case: dict, response: str) -> list[str]:
+    """Decode a full sequence or apply well-formed sparse edits to the lookup."""
+    entries = response.split()
+    if case.get("answer_format") != "corrections":
+        return entries
+    prediction = list(case["lookup"])
+    if entries == ["NONE"]:
+        return prediction
+    if not entries:
+        return []
+    indices = {str(index): index - 1 for index in range(1, len(prediction) + 1)}
+    seen = set()
+    for entry in entries:
+        position, separator, tag = entry.partition("=")
+        if not separator or position not in indices or position in seen or tag not in UPOS_TAGS:
+            return []
+        seen.add(position)
+        prediction[indices[position]] = tag
+    return prediction
+
+
 def score_predictions(rows: Sequence[dict], responses: Sequence[str]) -> tuple[dict, dict]:
-    """Return accuracy counts for model responses and the training-only lookup."""
-    return _score(rows, [response.split() for response in responses]), _score(rows, [row["lookup"] for row in rows])
+    """Return scores with strict output and lookup fallback, plus the lookup baseline."""
+    prediction = [parse_tags(row, response) for row, response in zip(rows, responses, strict=True)]
+    scores = _score(rows, prediction)
+    fallback = [
+        tags if len(tags) == len(row["tags"]) and all(tag in UPOS_TAGS for tag in tags) else row["lookup"]
+        for row, tags in zip(rows, prediction, strict=True)
+    ]
+    scores["lookup_fallback"] = _score(rows, fallback)
+    return scores, _score(rows, [row["lookup"] for row in rows])

@@ -56,6 +56,8 @@ def _evaluate(model, tokenizer, rows: list[dict], batch_size: int) -> list[str]:
     tokens_per_tag = max(
         len(tokenizer.encode(prefix + tag, add_special_tokens=False)) for tag in UPOS_TAGS for prefix in ("", " ")
     )
+    if any(row.get("answer_format") == "corrections" for row in rows):
+        tokens_per_tag += 4  # A space, a short index and an equals sign may each occupy tokens.
     order = sorted(range(len(rows)), key=lambda index: len(rows[index]["tokens"]))
     responses = [""] * len(rows)
     for group in batched(order, batch_size):

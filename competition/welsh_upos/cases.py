@@ -55,6 +55,13 @@ _PROMPT = (
     f"Allowed tags: {' '.join(sorted(UPOS_TAGS))}\n\n"
 )
 
+_CORRECTIONS_PROMPT = (
+    "Check each suggested Universal Dependencies UPOS tag against the Welsh sentence. "
+    "Return only changes, as INDEX=TAG pairs separated by spaces. For example, 3=VERB 8=ADP. "
+    "Leave the other suggestions in place and return NONE when no tag needs to change. "
+    f"Allowed tags: {' '.join(sorted(UPOS_TAGS))}\n\n"
+)
+
 
 @dataclass(frozen=True)
 class Sentence:
@@ -146,19 +153,31 @@ def _most_common_tag(counts: Counter[str]) -> str:
     return min(counts, key=lambda tag: (-counts[tag], tag))
 
 
-def _build_row(split: str, sentence: Sentence, lookup: dict[str, str], fallback: str) -> dict:
+def _build_row(split: str, sentence: Sentence, lookup: dict[str, str], fallback: str, corrections: bool) -> dict:
     words = tuple(map(_normalize, sentence.tokens))
     suggestions = [lookup.get(word, fallback) for word in words]
     indexed = "\n".join(
         f"{index}. {json.dumps(token, ensure_ascii=False)} {tag}"
         for index, (token, tag) in enumerate(zip(sentence.tokens, suggestions, strict=True), 1)
     )
-    messages = [{"role": "user", "content": _PROMPT + indexed}]
+    prompt = _CORRECTIONS_PROMPT if corrections else _PROMPT
+    messages = [{"role": "user", "content": prompt + indexed}]
     if split == "train":
-        messages.append({"role": "assistant", "content": " ".join(sentence.tags)})
+        answer = " ".join(sentence.tags)
+        if corrections:
+            answer = (
+                " ".join(
+                    f"{index}={expected}"
+                    for index, (proposed, expected) in enumerate(zip(suggestions, sentence.tags, strict=True), 1)
+                    if proposed != expected
+                )
+                or "NONE"
+            )
+        messages.append({"role": "assistant", "content": answer})
     return {
         "id": f"{split}:{sentence.source_id}",
         "messages": messages,
+        "answer_format": "corrections" if corrections else "sequence",
         "tokens": list(sentence.tokens),
         "tags": list(sentence.tags),
         "lookup": suggestions,
@@ -182,7 +201,7 @@ def _lookup_without_sentence(
     return lookup, fallback
 
 
-def build_cases(sources: dict[str, str]) -> tuple[dict[str, list[dict]], dict]:
+def build_cases(sources: dict[str, str], *, corrections: bool = False) -> tuple[dict[str, list[dict]], dict]:
     """Keep the official test, select disjoint lower-priority sets, and fit a training-only lookup."""
     official = {split: parse_conllu(sources[split]) for split in ("train", "dev", "test")}
     train, train_removed = _filter_overlaps(official["train"], official["test"] + official["dev"])
@@ -203,16 +222,17 @@ def build_cases(sources: dict[str, str]) -> tuple[dict[str, list[dict]], dict]:
     lookup = {token: _most_common_tag(counts) for token, counts in token_counts.items()}
     fallback = _most_common_tag(tag_counts)
     rows = {
-        split: [_build_row(split, sentence, lookup, fallback) for sentence in selected[split]]
+        split: [_build_row(split, sentence, lookup, fallback, corrections) for sentence in selected[split]]
         for split in ("dev", "test")
     }
     rows["train"] = [
-        _build_row("train", sentence, *_lookup_without_sentence(sentence, token_counts, tag_counts))
+        _build_row("train", sentence, *_lookup_without_sentence(sentence, token_counts, tag_counts), corrections)
         for sentence in selected["train"]
     ]
     removed = {"train": train_removed, "dev": dev_removed, "test": {"removed_exact": 0, "removed_near": 0}}
     audit = {
         "source_revision": SOURCE_REVISION,
+        "answer_format": "corrections" if corrections else "sequence",
         "source_license": "CC-BY-SA-4.0",
         "sample_seed": _SAMPLE_SEED,
         "near_min_words": _NEAR_MIN_WORDS,
@@ -259,8 +279,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--sources", type=Path, help="Directory containing pinned train, dev, and test .conllu files.")
+    parser.add_argument(
+        "--corrections", action="store_true", help="Train and evaluate sparse changes to the lookup suggestions."
+    )
     args = parser.parse_args()
-    rows, audit = build_cases(_load_sources(args.sources))
+    rows, audit = build_cases(_load_sources(args.sources), corrections=args.corrections)
     if len(rows["test"]) != _TEST_SENTENCES:
         raise ValueError(f"Expected all {_TEST_SENTENCES} official test sentences.")
     args.output_dir.mkdir(parents=True, exist_ok=True)
