@@ -48,7 +48,7 @@ description: >-
   numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
   pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
   tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
-  inside scratch_dataset_maps skip the cache fingerprint; (10) where the backend normalizer is NFC and a text is already NFC, or the normalizer is a one-character Replace no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (find_python_normalizer in halo/data/pipeline/text_rows.py). The token ids are the same bit for bit: the kit's
+  inside scratch_dataset_maps skip the cache fingerprint; (10) where the backend normalizer is NFC and a text is already NFC, or the normalizer is a one-character Replace no raw-matched added token can tell apart, Python normalizes the text and the backend encodes it with no normalizer (find_python_normalizer in halo/data/pipeline/text_rows.py). On Qwen3's tokenizer steps (3) and (10) both engage. The token ids are the same bit for bit: the kit's
   batch_digests check passes on every repeat.
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
@@ -182,6 +182,7 @@ notes: >-
   model and sample cached. The same commit on qwen3-4b-data-processing-cpu16 on the same host: 3,676.2 to 9,197.1
   input rows/s, gain 2.502 (+150.2%), every check passed; its result.json is the second artifact. The Rayon thread
   share in map workers is not in this code: on 16 pinned CPUs it made this row 12.4% slower.
+  run.minutes counts launches with the model and sample cached; a run from an empty HF cache was not timed on this host.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
