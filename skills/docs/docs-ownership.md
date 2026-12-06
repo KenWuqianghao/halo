@@ -135,7 +135,7 @@ changes.
 | `halo/kernels/fla_launch.py` | `agent-docs/models/qwen3_5.md`, `agent-docs/reference/configuration-reference.md` |
 | `halo/kernels/gated_delta_backward.py` | `agent-docs/models/qwen3_5.md`, `agent-docs/reference/troubleshooting.md` |
 | `halo/models/families/inkling2.py` | `agent-docs/models/inkling2.md` |
-| `halo/models/families/muse_glimmer.py`, `halo/kernels/rms_norm.py` | `agent-docs/models/muse-glimmer.md` |
+| `halo/models/families/muse_glimmer.py`, `halo/kernels/rms_norm.py`, `halo/kernels/rotary.py` | `agent-docs/models/muse-glimmer.md` |
 | `halo/model_loading/parallel/frozen_experts.py`, `halo/distributed/expert_parallel/moe_layer/frozen_banks.py` | `agent-docs/optimization/low-precision-moe-kernels.md` (Frozen expert banks); a family's release layout also its `agent-docs/models/` page |
 | `halo/model_loading/checkpoint_coverage.py` | `agent-docs/reference/checkpoints.md`, `agent-docs/reference/troubleshooting.md`; the full-weight loads under accelerate FSDP also `agent-docs/parallelism/data-parallelism.md` |
 | `halo/model_loading/dtype.py` | `agent-docs/models/README.md`, `agent-docs/reference/configuration-reference.md` |
@@ -176,6 +176,7 @@ changes.
 | `halo/kernels/lowp/` | `agent-docs/optimization/low-precision-moe-kernels.md`, `agent-docs/reference/configuration-reference.md` |
 | `halo/model_loading/parallel/lowp_compute.py` | `agent-docs/optimization/low-precision-moe-kernels.md` |
 | `halo/kernels/histogram.py` | `agent-docs/training-methods/callbacks.md` |
+| `halo/kernels/relu_squared.py` | `agent-docs/models/nemotron-h.md` |
 | `halo/kernels/sum_of_squares.py`, `halo/kernels/tensor_table.py` | `agent-docs/optimization/bf16-optimizer.md` |
 | `halo/kernels/expert_gemm.py`, `halo/kernels/grouped_mm.py` | `agent-docs/optimization/grouped-gemm.md` |
 | `halo/kernels/fused_glu.py` | `agent-docs/models/glm4.md`, `agent-docs/models/gpt-oss.md`, `agent-docs/optimization/liger-kernels.md`, `agent-docs/reference/configuration-reference.md`, `agent-docs/reference/troubleshooting.md`, `agent-docs/optimization/grouped-gemm.md`, `agent-docs/optimization/torch-compile.md`, `agent-docs/parallelism/expert-parallelism.md` |
