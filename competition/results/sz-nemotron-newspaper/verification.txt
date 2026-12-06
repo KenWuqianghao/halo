@@ -1,0 +1,7 @@
+Raw OCR: CER 0.02974939, WER 0.10868653, exact 436/716
+base, 42: CER 0.06160065, WER 0.17540915, exact 350/716, clean changed 95/436
+adapter, 42: CER 0.02833468, WER 0.08099035, exact 479/716, clean changed 24/436
+base, 43: CER 0.06160065, WER 0.17540915, exact 350/716, clean changed 95/436
+adapter, 43: CER 0.02833468, WER 0.08099035, exact 479/716, clean changed 24/436
+base, 44: CER 0.06160065, WER 0.17540915, exact 350/716, clean changed 95/436
+adapter, 44: CER 0.02833468, WER 0.08099035, exact 479/716, clean changed 24/436

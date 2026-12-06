@@ -1,6 +1,10 @@
 # Bilingual newspaper OCR correction
 
-This `ft-nemotron` experiment uses `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` at `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`. It measures the effect of Halo LoRA on character and word error rates for historical Irish-English newspaper OCR. Results are pending. [An Gaodhal dataset](https://huggingface.co/datasets/ancatmara/an-gaodhal-ocr-correction)
+On each of three H100 passes over the 716 official An Gaodhal test lines, Halo LoRA reduced character error from about 6.16% to 2.83%. Raw OCR had 2.97% character error. Exact lines rose from 350/716 for the base and 436/716 for raw OCR to 479/716 for the adapter.
+
+The `ft-nemotron` experiment uses `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` at `dfaf35de3e30f1867dd8dbc38a7fc9fb52d3914f`. I trained the adapter with Halo on 5,991 overlap-filtered training lines. The model can copy an unchanged line. It still edited 24 of 436 already-correct lines. The first 100 ARC-Challenge questions scored 83/100 for the base and 80/100 for the adapter.
+
+The [reproduction guide](newspaper_ocr/README.md) gives the pinned data, training command, and paired runner. The [evidence](results/sz-nemotron-newspaper/tables.md) covers all three passes. An Gaodhal provides short lines from one historic newspaper, with no source page IDs in this release. The intended public-fork branch is `submit/ft-nemotron-newspaper-ocr`. The clean-base reproduction check and public artifacts are pending. [Paired run](https://modal.com/apps/jiayou-zhong/main/ap-zEZlszpg22pyAgXK6Zewfe) · [Dataset attribution](https://aclanthology.org/2024.lt4hala-1.9/)
 
 ## Acknowledgment
 
