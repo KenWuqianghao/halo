@@ -48,11 +48,11 @@ def _rows_first(x: torch.Tensor) -> bool:
     return x.dim() == 4 and not x.is_contiguous() and x.transpose(1, 2).is_contiguous()
 
 
-def _norm(x: torch.Tensor, weight: torch.Tensor | None, eps: float) -> torch.Tensor:
+def _norm(x: torch.Tensor, weight: torch.Tensor | None, eps: float, one_plus: bool = False) -> torch.Tensor:
     """In ``x``'s layout, as upstream's elementwise ops keep it, so the flash call that follows copies nothing."""
     if _rows_first(x):
-        return rms_norm(x.transpose(1, 2), weight, eps).transpose(1, 2)
-    return rms_norm(x, weight, eps)
+        return rms_norm(x.transpose(1, 2), weight, eps, one_plus=one_plus).transpose(1, 2)
+    return rms_norm(x, weight, eps, one_plus=one_plus)
 
 
 def _rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
@@ -64,7 +64,8 @@ def _rms_norm_forward(self, hidden_states: torch.Tensor) -> torch.Tensor:
 def _centered_rms_norm_forward(self, x: torch.Tensor) -> torch.Tensor:
     if not _runs_kernels(x, self.weight):
         return UPSTREAM_CENTERED_RMS_NORM_FORWARD(self, x)
-    return _norm(x, 1.0 + self.weight.float(), self.eps)
+    # The kernel forms upstream's fp32 ``1 + w``, which costs the host two launches a call here.
+    return _norm(x, self.weight, self.eps, one_plus=True)
 
 
 def _glu_combine(mlp: nn.Module) -> GluCombine | None:
@@ -182,7 +183,7 @@ def _decoder_layer_forward(
     post, pre = self.post_attention_layernorm, self.pre_feedforward_layernorm
     if _runs_kernels(hidden_states, residual, post.weight, pre.weight):
         residual, hidden_states = rms_norm_add_rms_norm(
-            hidden_states, residual, 1.0 + post.weight.float(), post.eps, 1.0 + pre.weight.float(), pre.eps
+            hidden_states, residual, post.weight, post.eps, pre.weight, pre.eps, one_plus=True
         )
     else:
         residual = residual + post(hidden_states)
@@ -191,24 +192,29 @@ def _decoder_layer_forward(
 
 
 def warm_muse_glimmer_kernels(model: nn.Module) -> None:
-    """Compile the kernels of a CUDA Muse Glimmer: the hidden-size norms with their fp32 weight and without (the
-    embedding norm), the weightless head norm, the residual junction, the rotary embedding, alone and behind the head
-    norm, and the MLP's GLU, at fp32 and at the load dtype, as the trainer may upcast later."""
+    """Compile the kernels of a CUDA Muse Glimmer: the hidden-size norms with their weight (the final norm's in fp32,
+    a centered norm's ``1 + w`` in its own dtype) and without (the embedding norm), the weightless head norm, the
+    residual junction, the rotary embedding, alone and behind the head norm, and the MLP's GLU, at fp32 and at the
+    load dtype, as the trainer may upcast later."""
     text_config = getattr(model.config, "text_config", model.config)
     if getattr(text_config, "model_type", None) != "muse_glimmer_text":
         return
     parameter = next(model.parameters())
     if parameter.device.type != "cuda":
         return
-    layouts = ((text_config.hidden_size, torch.float32), (text_config.hidden_size, None), (text_config.head_dim, None))
+    hidden_size = text_config.hidden_size
+    dtypes = {torch.float32, parameter.dtype}
+    layouts = [(hidden_size, torch.float32, False), (hidden_size, None, False), (text_config.head_dim, None, False)]
+    layouts += [(hidden_size, weight_dtype, True) for weight_dtype in dtypes]
     combines = {
         _glu_combine(module)
         for module in model.modules()
         if isinstance(module, modeling_muse_glimmer.MuseGlimmerTextMLP)
     }
-    for dtype in {torch.float32, parameter.dtype}:
+    for dtype in dtypes:
         warm_rms_norm_kernels(parameter.device, dtype, layouts)
-        warm_rms_norm_add_rms_norm_kernels(parameter.device, dtype, text_config.hidden_size)
+        for weight_dtype in dtypes:
+            warm_rms_norm_add_rms_norm_kernels(parameter.device, dtype, hidden_size, weight_dtype, one_plus=True)
         warm_rotary_kernels(parameter.device, dtype, text_config.head_dim)
         warm_head_norm_rotary_kernels(parameter.device, dtype, text_config.head_dim)
         for combine in combines - {None}:
