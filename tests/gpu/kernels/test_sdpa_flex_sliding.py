@@ -23,6 +23,7 @@ from halo.models.attention.sdpa_flex_sliding import (
 )
 from halo.models.attention.selection import has_head_dim_beyond_flash
 from tests.common.attention_stubs import causal_attention
+from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.numerics import fro_rel_err
 
@@ -30,7 +31,7 @@ WINDOW = 32
 PACKINGS = ([100, 7, 45], [150])
 
 
-def _config(attn: str, global_head_dim: int = 128, window: int = WINDOW) -> Gemma4TextConfig:
+def _config(attn: str, global_head_dim: int = 128, window: int = WINDOW, head_dim: int = 64) -> Gemma4TextConfig:
     config = Gemma4TextConfig(
         vocab_size=256,
         hidden_size=128,
@@ -38,7 +39,7 @@ def _config(attn: str, global_head_dim: int = 128, window: int = WINDOW) -> Gemm
         num_hidden_layers=4,
         num_attention_heads=4,
         num_key_value_heads=2,
-        head_dim=64,
+        head_dim=head_dim,
         global_head_dim=global_head_dim,
         num_global_key_value_heads=1,
         sliding_window=window,
@@ -127,7 +128,7 @@ def test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only():
     reference = Gemma4ForCausalLM(_config("sdpa", window=window)).cuda().float()
     candidate = Gemma4ForCausalLM(_config(name, window=window)).cuda().float()
     candidate.load_state_dict(reference.state_dict())
-    served = torch.cuda.get_device_properties(0).shared_memory_per_block_optin >= 147456
+    served = compiles_tuned_width()
     for lengths in ([window], [150, 60]):
         calls = []
         with patch.object(sdpa_flex_sliding, "_compiled_flex", _counting(flex_attention, calls)):
@@ -140,6 +141,37 @@ def test_rows_within_the_window_run_flex_where_sdpa_is_mem_efficient_only():
     with patch.object(torch._dynamo.config, "error_on_recompile", True):
         for lengths in ([window], [150, 60]):
             _loss_and_grads(candidate, *_packed_batch(lengths))
+
+
+def test_a_tuned_width_head_keeps_sdpa_where_its_kernel_does_not_compile():
+    """A sliding head of the tuned width (256) on a device whose shared memory per block is under the kernel's tiles
+    (sm_120): the warm-up compiles no kernel for it and a row past the window trains on SDPA. A device that holds the
+    tiles warms the kernel and runs it on both sliding layers."""
+    window = 2 * sdpa_flex_sliding._TILE
+    name = register_flex_sliding_attention()
+    torch.manual_seed(0)
+    reference = Gemma4ForCausalLM(_config("sdpa", global_head_dim=64, window=window, head_dim=256)).cuda().float()
+    candidate = Gemma4ForCausalLM(_config(name, global_head_dim=64, window=window, head_dim=256)).cuda().float()
+    candidate.load_state_dict(reference.state_dict())
+    compiled_flex, widths = sdpa_flex_sliding._compiled_flex, []
+
+    def recording(function):
+        return lambda query, *args, **kwargs: widths.append(query.shape[-1]) or function(query, *args, **kwargs)
+
+    def run(served: bool) -> None:
+        torch._dynamo.reset()
+        widths.clear()
+        with patch.object(sdpa_flex_sliding, "_compiled_flex", recording(compiled_flex)):
+            warm_flex_sliding_kernels(candidate, dtype=torch.float32)
+        assert (256 in widths) is served, f"warmed widths {widths}"
+        widths.clear()
+        with patch.object(sdpa_flex_sliding, "_compiled_flex", recording(flex_attention)):
+            _assert_model_matches(reference, candidate, [3 * window])
+        assert widths == ([256, 256] if served else []), f"FlexAttention widths on the sliding layers: {widths}"
+
+    run(compiles_tuned_width())
+    with patch.object(sdpa_flex_sliding, "_supports_tuned_tiles", lambda device: False):
+        run(False)
 
 
 def test_compiled_flex_kernel_matches_fp64_reference():
@@ -177,7 +209,8 @@ def test_compiled_flex_kernel_matches_fp64_reference():
 
 def test_tuned_tiles_match_sdpa_at_gemma4_shapes():
     """The production sliding shape (16 query / 8 KV heads, head_dim 256, window 1,024, bf16), where SM100+ runs the
-    tuned tiles, matches mem-efficient SDPA to bf16 accuracy."""
+    tuned tiles, matches mem-efficient SDPA to bf16 accuracy. A device that compiles no kernel at that width runs
+    SDPA itself."""
     torch.manual_seed(0)
     seq, window = 2048, 1024
     q = torch.randn(2, 16, seq, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
@@ -185,10 +218,13 @@ def test_tuned_tiles_match_sdpa_at_gemma4_shapes():
     v = torch.randn(2, 8, seq, 256, device="cuda", dtype=torch.bfloat16, requires_grad=True)
     grad = torch.randn_like(q)
     dense = torch.stack([_sliding_mask([seq], window), _sliding_mask([1500, 548], window)])[:, None]
-    out, _ = sdpa_flex_sliding.flex_sliding_attention(
-        causal_attention(16, 8, 256, sliding_window=window), q, k, v, dense, scaling=1.0, sliding_window=window
-    )
-    out.backward(grad.transpose(1, 2))
+    calls = []
+    with patch.object(sdpa_flex_sliding, "_compiled_flex", _counting(sdpa_flex_sliding._compiled_flex, calls)):
+        out, _ = sdpa_flex_sliding.flex_sliding_attention(
+            causal_attention(16, 8, 256, sliding_window=window), q, k, v, dense, scaling=1.0, sliding_window=window
+        )
+        out.backward(grad.transpose(1, 2))
+    assert len(calls) == (1 if compiles_tuned_width() else 0), f"{len(calls)} FlexAttention calls"
     q2, k2, v2 = (t.detach().clone().requires_grad_(True) for t in (q, k, v))
     expected = torch.nn.functional.scaled_dot_product_attention(
         q2, k2.repeat_interleave(2, 1), v2.repeat_interleave(2, 1), attn_mask=dense, scale=1.0
@@ -732,6 +768,11 @@ def run(ctx) -> dict:
         checks, "compiled_flex_kernel_matches_fp64_reference", test_compiled_flex_kernel_matches_fp64_reference
     )
     record_check(checks, "tuned_tiles_match_sdpa_at_gemma4_shapes", test_tuned_tiles_match_sdpa_at_gemma4_shapes)
+    record_check(
+        checks,
+        "a_tuned_width_head_keeps_sdpa_where_its_kernel_does_not_compile",
+        test_a_tuned_width_head_keeps_sdpa_where_its_kernel_does_not_compile,
+    )
     record_check(
         checks, "bf16_model_error_is_within_the_sdpa_noise_floor", test_bf16_model_error_is_within_the_sdpa_noise_floor
     )

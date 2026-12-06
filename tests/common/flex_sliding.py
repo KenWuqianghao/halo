@@ -18,6 +18,12 @@ def no_device_check(*tensors) -> None:
     Dynamo guards on it."""
 
 
+def compiles_tuned_width(device: int = 0) -> bool:
+    """Whether the CUDA ``device`` compiles a FlexAttention kernel at head_dim 256: its shared memory per block holds
+    the tuned forward's tiles (147,456 bytes), which an sm_120 device's 101,376 do not."""
+    return torch.cuda.get_device_properties(device).shared_memory_per_block_optin >= 147456
+
+
 def flex_layers(model: torch.nn.Module, lengths: list[int]) -> int:
     """The attention modules a row of ``lengths`` documents runs on FlexAttention."""
     served = flex_attention_calls(model)

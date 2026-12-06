@@ -78,7 +78,7 @@ _compiled_flex = torch.compile(flex_attention, dynamic=True)
 # The deterministic-algorithms mode the warm-up compiled under, ``None`` in a process that ran none.
 _warmed_deterministic: bool | None = None
 
-_warned_unwarmed_calls: set[tuple] = set()
+_warned_sdpa_calls: set[tuple] = set()
 
 
 def _pad_to_tile(length: int) -> int:
@@ -376,6 +376,12 @@ def _supports_tuned_tiles(device: torch.device) -> bool:
     )
 
 
+def _flex_compiles(head_dim: int, device: torch.device) -> bool:
+    """False for a head of the tuned width on a CUDA device whose shared memory per block is under the tuned tiles:
+    at sm_120's 101,376 bytes Triton compiles neither them nor Inductor's own. No other width is checked."""
+    return head_dim < _TUNED_HEAD_DIM or device.type != "cuda" or _supports_tuned_tiles(device)
+
+
 def _flex_serves(
     module: torch.nn.Module,
     query: torch.Tensor,
@@ -388,7 +394,8 @@ def _flex_serves(
     """Whether FlexAttention takes a masked call: more queries than one tile (a single-tile row gives the block mask
     size-1 dims, which Dynamo specializes on) and than the window, and the heads, widths and scaling of the call the
     warm-up compiles for the module, so no call compiles mid-run. Where SDPA is left with its mem-efficient kernel
-    alone, a call within the window is taken too, on a device whose shared memory holds the kernel's tiles."""
+    alone, a call within the window is taken too, on a device whose shared memory holds the kernel's tiles. A call
+    of the tuned width keeps SDPA on a device that compiles no kernel for it."""
     # The mem-efficient kernel computes every tile of the dense mask and its backward, whether the window binds or not.
     within_window = not torch.backends.cuda.flash_sdp_enabled() and _supports_tuned_tiles(query.device)
     shortest = _TILE if within_window else max(window or 0, _TILE)
@@ -399,6 +406,20 @@ def _flex_serves(
         and query.shape[-2] > shortest
     ):
         return False
+    if not _flex_compiles(query.shape[-1], query.device):
+        warn_once(
+            logger,
+            _warned_sdpa_calls,
+            (type(module).__name__, query.device),
+            "%s: the masked calls of %s run SDPA on %s, whose shared memory per block is under the %d bytes the "
+            "FlexAttention kernel's tiles need at head_dim %d",
+            SDPA_FLEX_SLIDING,
+            type(module).__name__,
+            query.device,
+            _TUNED_TILE_BYTES,
+            _TUNED_HEAD_DIM,
+        )
+        return False
     call = _flex_call(module)
     expected = None if call is None else (call.heads, call.kv_heads, call.head_dim, call.v_head_dim, call.scaling)
     made = (query.shape[1], key.shape[1], query.shape[-1], value.shape[-1], scaling)
@@ -406,7 +427,7 @@ def _flex_serves(
         return True
     warn_once(
         logger,
-        _warned_unwarmed_calls,
+        _warned_sdpa_calls,
         (type(module).__name__, made),
         "%s: a %s call (query / KV heads, query / value widths, scaling) %s is not the call the FlexAttention "
         "warm-up compiles for its module, %s, so it runs SDPA",
@@ -541,7 +562,7 @@ def warm_flex_sliding_kernels(
         device = torch.device(f"cuda:{torch.cuda.current_device()}")
     if has_head_dim_beyond_flash(model.config):
         warm_chunked_attention_kernels(device, dtype)
-    calls = flex_attention_calls(model)
+    calls = {call for call in flex_attention_calls(model) if _flex_compiles(call.head_dim, device)}
     if not calls:  # no graph for a later mode to miss
         return
     for call in sorted(calls, key=str):
