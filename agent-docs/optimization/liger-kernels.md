@@ -33,7 +33,7 @@ and a dash is left unfused, with the reason.
 
 | Model | model_type | RMSNorm | GLU MLP | RoPE | CE | FLCE |
 |---|---|:--:|:--:|:--:|:--:|:--:|
-| Mistral 4 | `mistral4` (a `mistral3` wrapper resolves through its text tower: `mistral4` here, `mistral` upstream) | ✅ | ✅ | — interleaved YARN; the llama-4 log scale follows it | ✅ | ✅ text-only checkpoints; [forced off under the wrapper](#fused-loss-under-a-multimodal-wrapper) |
+| Mistral 4 | `mistral4` (a `mistral3` wrapper resolves through its text tower: `mistral4` here, `mistral` upstream) | ✅ | ✅ | — interleaved YARN; the llama-4 log scale follows it | ✅ | ✅ **default** on the text class and on `Mistral3ForConditionalGeneration`, once the fp32 logits plane reaches 8 GiB |
 | Zaya | `zaya` | ✅ | — EP layer owns the experts | — partial rotary | ✅ | ✅ **default** |
 | DeepSeek-V4 | `deepseek_v4` | — no parity test covers the swap; the loaders cast the fp32-pinned weights to the run dtype, where the eager norm matches the kernel's output dtype | — clamped SwiGLU | — interleaved partial | ✅ | ✅ **default** |
 | Muse Glimmer | `muse_glimmer`, `muse_glimmer_text` | — no GPU row has compared upstream's swap of the `1 + w` norms with the eager forward | — not compared either | — not compared either | ✅ | — no `*ForCausalLM`; the composite's head scales and softcaps |
@@ -131,16 +131,25 @@ Mistral Small 3.x / 4 checkpoint) and `qwen4_exp`. The applier resolved through 
 `*ForCausalLM`, which that model never instantiates. `nemotron_h_omni` does instantiate it, but calls it with no labels
 and scores the loss itself, so the fused path never runs there either.
 
-A fused loss there would report as applied while the logits plane materializes anyway, and trade away the
-CE kernel that does reach the decoder. The dispatch therefore forces `fused_linear_cross_entropy` off
-whenever it resolved through the text config, warning if the config requested it, and keeps `cross_entropy`
-on. A spec that claims the wrapper's own `model_type` and lists its `*ForConditionalGeneration` class resolves without
-the text config, and the fused forward replaces that class's head: Inkling 2 and Inkling-2-Mini.
+`mistral3` is the exception. `Mistral3ForConditionalGeneration.forward` is `lm_head` then the loss, with nothing
+between, so the same fused forward is installed on that class. It runs once the fp32 logits plane reaches 8 GiB.
+Below that, cuBLAS is faster and the stock head stays. `fused_linear_cross_entropy: false` in `liger_kernel_config`
+leaves the stock head at every length.
 
-RMSNorm, the fused GLU, RoPE and CE all reach the decoder as usual. For the fused head, train a text-only
-checkpoint (`model_type` = the text tower's), or load a wrapper checkpoint that admits it text-only
-(`text_only_model: true`, as `qwen4_exp` does): `AutoModelForCausalLM` then builds the text tower's `*ForCausalLM`
-on the text sub-config, which is the config Liger is applied to, so the fused loss engages.
+Inkling 2 and Inkling-2-Mini fuse their wrapper's head too: each spec claims the wrapper's own `model_type` and lists its
+`*ForConditionalGeneration` class, so it resolves without the text config, and the fused forward replaces that
+class's head at every length.
+
+On every other wrapper a fused loss would report as applied while the logits plane materializes anyway, and
+would trade away the CE kernel that does reach the decoder. The dispatch therefore forces
+`fused_linear_cross_entropy` off when it resolved through the text config and the spec names no composite
+head, warning if the config requested it, and keeps `cross_entropy` on.
+
+RMSNorm, the fused GLU and RoPE reach the decoder as usual. For a fused head on a wrapper the spec does not
+list, train a text-only checkpoint (`model_type` = the text tower's), or load a wrapper checkpoint that
+admits it text-only (`text_only_model: true`, as `qwen4_exp` does): `AutoModelForCausalLM` then builds the
+text tower's `*ForCausalLM` on the text sub-config, which is the config Liger is applied to, so the fused
+loss engages.
 
 A prefix LM (PaliGemma, PaliGemma 2) resolves upstream's own `paligemma` applier, whose fused loss replaces
 `PaliGemmaForConditionalGeneration.forward` with one that calls the decoder directly, so the prefix-LM mask
