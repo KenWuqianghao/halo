@@ -15,7 +15,7 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads through one pyarrow read into a memory-mapped Arrow IPC file while the tokenizer loads (`halo/data/sources/loading.py`). Each forked map worker also turns on the Rust tokenizer's own threads, with its share of two threads per usable CPU, while the parent stays serial, so no thread pool crosses a fork (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
+Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads into a memory-mapped Arrow IPC file while the tokenizer loads: a thread decodes it in record batches while the IPC write takes them, and the load then returns the freed decode memory to the OS before the map workers fork (`_write_parquet_to_ipc` in `halo/data/sources/loading.py`). Each forked map worker also turns on the Rust tokenizer's own threads, with its share of two threads per usable CPU, while the parent stays serial, so no thread pool crosses a fork (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
 The proven `ignore_merges` switch (`can_ignore_bpe_merges`) stays off on this row, because Muse Glimmer's `tokenizer.json` already sets `ignore_merges`. This commit has no Python normalizer step, and the tokenizer has no normalizer.
 
@@ -23,19 +23,19 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 
 ## Result
 
-6,037,020.9 text-tokens/s without the change and 12,961,152.9 text-tokens/s with it, a gain of 114.69% (2.1469x). The conditions:
+4,254,977.0 text-tokens/s without the change and 9,032,832.1 text-tokens/s with it, a gain of 112.29% (2.1229x). The conditions:
 
 - reference row `muse-glimmer-30b-tokenization-cpu16`, the tokenizer of meta-models/Muse-Glimmer-30B, the kit of `base_commit` `2edfc96f`
-- CPU only: 16 map workers pinned to CPUs 0-15, in a Modal container
+- CPU only: 16 map workers pinned to CPUs 0-15, on an HF Jobs `rtx-pro-6000` host with one RTX PRO 6000 Blackwell Server Edition and an Intel Xeon Platinum 8559C
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
 - every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
 | Point | Base (text-tokens/s) | Head (text-tokens/s) | Speedup |
 |---|---|---|---|
-| whole sample | 6,037,020.9 | 12,961,152.9 | 2.1469 |
+| whole sample | 4,254,977.0 | 9,032,832.1 | 2.1229 |
 
-No file in the result directory names the GPU: `gpu_name` is null in `result.json`, and there is no `host.txt`. The manifest gives B200 because the hill-climb log (`competition/results/hillclimb-log.tsv`, row MU-F7) records this job as a Modal B200 container with 17 CPUs. In the kit's own clock, the head's process tree used 0.71 CPU seconds per pinned CPU and second, and the base's 0.67, so neither side used more CPU time than its 16 CPUs give.
+`competition/results/muse-glimmer-30b-tokenization-cpu16-rtx-pro-6000/host.txt` holds the job's first log lines: the HF Jobs flavor and job ID, `nvidia-smi -L` naming the RTX PRO 6000, the CPU model, and a check run before the kit that processes pinned to CPUs 0-15 got no more CPU time than 16 CPUs give. In the kit's own clock, the head's process tree used 0.73 CPU seconds per pinned CPU and second, and the base's 0.71, so neither side used more CPU time than its 16 CPUs give.
 
 ## How to reproduce
 
@@ -43,7 +43,7 @@ No file in the result directory names the GPU: `gpu_name` is null in `result.jso
 python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-The row runs on CPUs only. In the measured run, one launch took 20.6 s on our commit and 30.1 s on the base. `run.minutes` comes from a separate run from an empty scratch root and HF cache (log row MU-R1): on commit `0a429667`, this code without the thread share, it took 134 s in a Modal CPU container, the download and the data build included. This commit was not timed from an empty cache.
+The row runs on CPUs only. In the measured run, one launch took 26.9 s on our commit and 39.8 s on the base. `run.minutes` comes from a separate run from an empty scratch root and HF cache (log row MU-R1): on commit `0a429667`, this code without the thread share, it took 134 s in a Modal CPU container, the download and the data build included. This commit was not timed from an empty cache.
 
 ## What it builds on
 
