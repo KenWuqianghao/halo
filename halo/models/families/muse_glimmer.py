@@ -1,7 +1,10 @@
-"""Muse Glimmer's RMS norms and SwiGLU on Halo's Triton kernels: each upstream norm runs about eight eager fp32 kernels
-per call, four centered norms and two head norms per decoder layer, forward, recompute and backward, and the MLP's
-``act(gate) * up`` two more. The kernels compute the same function in one pass each way, the decoder layer's
-post-attention norm, residual add and pre-MLP norm in one; CPU tensors and DTensors keep the upstream forwards."""
+"""Muse Glimmer's RMS norms, SwiGLU and rotary embedding on Halo's Triton kernels: each upstream norm runs about eight
+eager fp32 kernels per call, four centered norms and two head norms per decoder layer, forward, recompute and backward,
+the MLP's ``act(gate) * up`` two more, and the rotary chain five per tensor on a strided view. The kernels compute the
+same function in one pass each way, the decoder layer's post-attention norm, residual add and pre-MLP norm in one; CPU
+tensors and DTensors keep the upstream forwards."""
+
+import inspect
 
 import torch
 from torch import nn
@@ -14,6 +17,7 @@ from halo.kernels.rms_norm import (
     warm_rms_norm_add_rms_norm_kernels,
     warm_rms_norm_kernels,
 )
+from halo.kernels.rotary import rotary_embed, warm_rotary_kernels
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import verify_upstream_parameters
@@ -22,6 +26,7 @@ from halo.models.upstream.upstream_guard import verify_upstream_parameters
 UPSTREAM_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerRMSNorm.forward
 UPSTREAM_CENTERED_RMS_NORM_FORWARD = modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm.forward
 UPSTREAM_MLP_FORWARD = modeling_muse_glimmer.MuseGlimmerTextMLP.forward
+UPSTREAM_APPLY_ROTARY_POS_EMB = modeling_muse_glimmer.apply_rotary_pos_emb
 # Rows the GLU warm-up runs; the kernel binary is keyed on the width alone.
 _GLU_WARM_ROWS = 8
 
@@ -69,6 +74,30 @@ def _mlp_forward(self, x: torch.Tensor) -> torch.Tensor:
     return self.down_proj(combine(self.gate_proj(x), self.up_proj(x)))
 
 
+def _rotates_in_kernel(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> bool:
+    """A ``[B, H, S, D]`` view of ``[B, S, H, D]`` heads with one constant ``[S, D]`` table per row or per batch."""
+    return (
+        _runs_kernels(x, cos, sin)
+        and not (cos.requires_grad or sin.requires_grad)
+        and _rows_first(x)
+        and x.shape[-1] % 2 == 0
+        and cos.dim() == 3
+        and cos.shape == sin.shape
+        and cos.shape[0] in (1, x.shape[0])
+        and cos.shape[1:] == x.shape[2:]
+        and cos.dtype == sin.dtype == x.dtype
+        and x.dtype in (torch.bfloat16, torch.float16, torch.float32)
+    )
+
+
+def _apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):
+    """In the heads' layout, as upstream's elementwise ops keep it."""
+    if unsqueeze_dim != 1 or not (_rotates_in_kernel(q, cos, sin) and _rotates_in_kernel(k, cos, sin)):
+        return UPSTREAM_APPLY_ROTARY_POS_EMB(q, k, cos, sin, unsqueeze_dim)
+    cos, sin = cos.contiguous(), sin.contiguous()
+    return tuple(rotary_embed(x.transpose(1, 2), cos, sin).transpose(1, 2) for x in (q, k))
+
+
 def _decoder_layer_forward(
     self, hidden_states, position_embeddings=None, attention_mask=None, position_ids=None, cache=None, **kwargs
 ):
@@ -95,8 +124,8 @@ def _decoder_layer_forward(
 
 def warm_muse_glimmer_kernels(model: nn.Module) -> None:
     """Compile the kernels of a CUDA Muse Glimmer: the hidden-size norms with their fp32 weight and without (the
-    embedding norm), the weightless head norm, the residual junction and the MLP's GLU, at fp32 and at the load dtype,
-    as the trainer may upcast later."""
+    embedding norm), the weightless head norm, the residual junction, the rotary embedding and the MLP's GLU, at fp32
+    and at the load dtype, as the trainer may upcast later."""
     text_config = getattr(model.config, "text_config", model.config)
     if getattr(text_config, "model_type", None) != "muse_glimmer_text":
         return
@@ -112,6 +141,7 @@ def warm_muse_glimmer_kernels(model: nn.Module) -> None:
     for dtype in {torch.float32, parameter.dtype}:
         warm_rms_norm_kernels(parameter.device, dtype, layouts)
         warm_rms_norm_add_rms_norm_kernels(parameter.device, dtype, text_config.hidden_size)
+        warm_rotary_kernels(parameter.device, dtype, text_config.head_dim)
         for combine in combines - {None}:
             gate, up = (
                 torch.zeros(
@@ -126,6 +156,17 @@ def apply_muse_glimmer_patches() -> None:
     """Idempotent."""
     norm, centered = modeling_muse_glimmer.MuseGlimmerRMSNorm, modeling_muse_glimmer.MuseGlimmerTextCenteredRMSNorm
     mlp, layer = modeling_muse_glimmer.MuseGlimmerTextMLP, modeling_muse_glimmer.MuseGlimmerTextDecoderLayer
+    if modeling_muse_glimmer.apply_rotary_pos_emb is not _apply_rotary_pos_emb:
+        verify_upstream_parameters(
+            UPSTREAM_APPLY_ROTARY_POS_EMB, ("q", "k", "cos", "sin", "unsqueeze_dim"), "_apply_rotary_pos_emb"
+        )
+        attention_forward = inspect.unwrap(modeling_muse_glimmer.MuseGlimmerTextAttention.forward)
+        if "apply_rotary_pos_emb" not in attention_forward.__code__.co_names:
+            raise RuntimeError(
+                "MuseGlimmerTextAttention.forward no longer rotates through the module-level apply_rotary_pos_emb, "
+                "so _apply_rotary_pos_emb cannot reach it: re-derive the replacement on this transformers release."
+            )
+        modeling_muse_glimmer.apply_rotary_pos_emb = _apply_rotary_pos_emb
     if centered.forward is not _centered_rms_norm_forward:
         verify_upstream_parameters(norm.forward, ("self", "hidden_states"), "_rms_norm_forward")
         verify_upstream_parameters(centered.forward, ("self", "x"), "_centered_rms_norm_forward")

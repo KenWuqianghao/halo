@@ -2,10 +2,11 @@
 """Halo's Triton RMSNorm against an fp64 copy of torch's fused norm, no worse than torch's own bf16 kernel, forward and
 backward, with and without a weight and with an fp32 weight; repeatable bitwise; Muse Glimmer's patched norms against
 their upstream forwards in the layouts the model runs, its residual junction and its patched MLP; and, after Glimmer's
-warm-up, no compile for any row count."""
+warm-up, no compile for any row count, its rotary embedding included."""
 
 import torch
 import torch.nn.functional as F
+from transformers.models.muse_glimmer import modeling_muse_glimmer
 from transformers.models.muse_glimmer.configuration_muse_glimmer import MuseGlimmerTextConfig
 from transformers.models.muse_glimmer.modeling_muse_glimmer import (
     MuseGlimmerRMSNorm,
@@ -13,7 +14,7 @@ from transformers.models.muse_glimmer.modeling_muse_glimmer import (
     MuseGlimmerTextMLP,
 )
 
-from halo.kernels import fused_glu
+from halo.kernels import fused_glu, rotary
 from halo.kernels import rms_norm as kernels
 from halo.kernels.rms_norm import rms_norm, rms_norm_add_rms_norm
 from halo.models.families.muse_glimmer import (
@@ -39,6 +40,7 @@ _KERNEL_FUNCTIONS = (
     kernels._norm_add_norm_bwd_kernel,
     fused_glu._glu_fwd_kernel,
     fused_glu._glu_bwd_kernel,
+    rotary._rotary_kernel,
 )
 # Triton specializes an integer argument on divisibility by 16, so 512 and 4096 are in beside the odd counts.
 ROW_COUNTS = (1, 37, 512, 513, 4096, 4100)
@@ -253,7 +255,10 @@ class _TinyGlimmerText(torch.nn.Module):
             EPS,
         )
         hidden = self.final(self.mlp(normed)) + total
-        out = hidden.sum() + self.head_norm(heads.transpose(1, 2)).sum()
+        tables = torch.randn(2, 1, rows, HEAD_DIM, device="cuda", dtype=torch.bfloat16)
+        queries = self.head_norm(heads.transpose(1, 2))
+        queries, _ = modeling_muse_glimmer.apply_rotary_pos_emb(queries, queries, *tables)
+        out = hidden.sum() + queries.sum()
         out.backward()
 
 
@@ -271,7 +276,11 @@ def test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast():
     model.step(37)
     assert _compiled_binaries() == warm, f"{_compiled_binaries() - warm} binaries compiled after the warm-up"
     for fn in _KERNEL_FUNCTIONS:
-        sizes = [p for p, name in zip(fn.params, fn.arg_names, strict=True) if name in ("n_rows", "width")]
+        sizes = [
+            p
+            for p, name in zip(fn.params, fn.arg_names, strict=True)
+            if name in ("n_rows", "width", "heads", "n_positions")
+        ]
         assert sizes and not any(p.is_constexpr for p in sizes), f"{fn.__name__} compiles per size"
 
 

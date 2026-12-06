@@ -1,5 +1,6 @@
 """Liger-backed cross-entropy scoped to ``transformers.loss.loss_utils``, the fused-loss forward every
-toolkit causal-LM spec installs, and the fused head loss a caller scoring hidden states itself runs."""
+toolkit causal-LM spec installs, the fused loss kept to its supervised rows, and the fused head loss a caller scoring
+hidden states itself runs."""
 
 from __future__ import annotations
 
@@ -10,7 +11,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 from liger_kernel.transformers import LigerCrossEntropyLoss
-from liger_kernel.transformers.functional import liger_fused_linear_cross_entropy
+from liger_kernel.transformers.functional import CrossEntropyOutput, liger_fused_linear_cross_entropy
+from liger_kernel.transformers.model import loss_utils as liger_loss_utils
 from liger_kernel.transformers.model.loss_utils import LigerForCausalLMLoss, unpack_cross_entropy_result
 from liger_kernel.transformers.model.output_classes import LigerMoeCausalLMOutputWithPast
 from transformers.loss import loss_utils
@@ -23,6 +25,11 @@ from halo.models.upstream.upstream_guard import resolve_cache_name, takes_legacy
 
 # Captured before any patch so the CPU / unsupported-kwarg fallback below cannot recurse.
 _TORCH_CROSS_ENTROPY = F.cross_entropy
+# Captured before the patch that wraps it, so the wrapper cannot call itself.
+_LIGER_FIXED_FLCE = liger_loss_utils.fixed_fused_linear_cross_entropy
+
+# Share of ignored rows from which dropping them pays: below it the two row copies cost what the head GEMMs save.
+_MIN_IGNORED_ROW_SHARE = 1 / 16
 
 # Upper bound on one FLCE chunk's [rows, vocab] logits. Liger's default chunk_mem_const=1 splits a
 # 262,144-row head into tens of tiny chunks and re-reads the head weight for each one. One budget,
@@ -121,6 +128,46 @@ def _has_multimodal_inputs(kwargs: dict) -> bool:
 def patch_loss_utils_cross_entropy() -> None:
     """Route ``transformers.loss.loss_utils``' cross-entropy through Liger. Idempotent."""
     loss_utils.nn = _LOSS_UTILS_NN
+
+
+def fused_loss_on_supervised_rows(
+    hidden_states: torch.Tensor,
+    lm_head_weight: torch.Tensor,
+    target: torch.Tensor,
+    num_items_in_batch: torch.Tensor | int | None = None,
+    ignore_index: int = LABEL_IGNORE_INDEX,
+    *args,
+    **kwargs,
+) -> torch.Tensor | CrossEntropyOutput:
+    """Liger's ``fixed_fused_linear_cross_entropy`` with the ignored rows dropped ahead of the kernel, which runs all
+    three head GEMMs over a row whose label it then skips. The normalizer and the token accuracy count supervised rows
+    only, so both are unchanged; a dropped row's hidden state gets the exact zero gradient the kernel writes, and its
+    ``predicted_tokens`` entry the kernel's ``-1``. Rows stay whole below :data:`_MIN_IGNORED_ROW_SHARE`."""
+    rows = (target != ignore_index).nonzero().squeeze(-1)
+    kept, total = rows.numel(), target.numel()
+    if kept == 0 or total - kept < total * _MIN_IGNORED_ROW_SHARE:
+        return _LIGER_FIXED_FLCE(
+            hidden_states, lm_head_weight, target, num_items_in_batch, ignore_index, *args, **kwargs
+        )
+    result = _LIGER_FIXED_FLCE(
+        hidden_states.index_select(0, rows),
+        lm_head_weight,
+        target.index_select(0, rows),
+        num_items_in_batch,
+        ignore_index,
+        *args,
+        **kwargs,
+    )
+    if isinstance(result, CrossEntropyOutput) and result.predicted_tokens is not None:
+        predicted = torch.full_like(target, -1, dtype=result.predicted_tokens.dtype)
+        result.predicted_tokens = predicted.index_copy_(0, rows, result.predicted_tokens)
+    return result
+
+
+def patch_fused_loss_supervised_rows() -> None:
+    """Route Liger's fused causal-LM loss through :func:`fused_loss_on_supervised_rows`: ``LigerForCausalLMLoss``
+    reads the function off its module at each call, so every fused forward, Liger's and Halo's, takes it. Idempotent."""
+    liger_loss_utils.fixed_fused_linear_cross_entropy = fused_loss_on_supervised_rows
 
 
 def _resolve_fused_scoring(model: nn.Module, skip_logits: bool | None, has_labels: bool) -> tuple[bool, HeadTransform]:
