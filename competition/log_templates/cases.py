@@ -291,7 +291,10 @@ def build_rows(sources: Path, manifest: Path) -> dict[str, list[dict]]:
             directory = sources / repo.rsplit("/", 1)[1]
             if not directory.is_dir():
                 raise FileNotFoundError(directory)
-            for path in sorted(directory.rglob("*.py")):
+            python_files = sorted(path for path in directory.rglob("*.py") if path.is_file())
+            if not python_files:
+                raise ValueError(f"{directory} contains no Python source.")
+            for path in python_files:
                 relative = path.relative_to(directory)
                 if SKIP_DIRS.intersection(relative.parts) or path.name.startswith("test_"):
                     continue

@@ -2,7 +2,9 @@
 
 from random import Random
 
-from competition.log_templates.cases import extract, mask_patterns, render, score_template
+import pytest
+
+from competition.log_templates.cases import build_rows, extract, mask_patterns, render, score_template
 
 
 def test_extract_keeps_literals_and_conversions():
@@ -39,3 +41,12 @@ def test_scoring_rejects_literal_edits_and_aligns_repeated_values():
 
 def test_masking_baseline_retains_punctuation():
     assert mask_patterns("Read /tmp/report.csv, 921 bytes at 192.0.2.1.") == "Read <*>, <*> bytes at <*>."
+
+
+def test_empty_checkout_stops_data_build(tmp_path):
+    source_root = tmp_path / "sources"
+    (source_root / "repo").mkdir(parents=True)
+    manifest = tmp_path / "sources.tsv"
+    manifest.write_text("test\towner/repo\tMIT\t" + "0" * 40 + "\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="contains no Python source"):
+        build_rows(source_root, manifest)

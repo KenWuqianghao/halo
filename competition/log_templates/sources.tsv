@@ -17,5 +17,4 @@ train	pypa/pip	MIT	0d0a297457c29ebde0dad0341ed66ca36ad7db67
 train	pytest-dev/pytest	MIT	26a3e489cd504a7302540d0fd929fa91c54b0b20
 train	python-poetry/poetry	MIT	3cc663a738522c90dc2b50fcadc74e39ada4b73a
 train	tornadoweb/tornado	Apache-2.0	378bb5b97d3d5e32d31e92df43114c705315dc5b
-train	tox-dev/tox	MIT	dc434c1df192f9b13bf851245dcd16187914dc90
 train	urllib3/urllib3	MIT	90afd7d87cb348c16094cc24493971324be928a0
