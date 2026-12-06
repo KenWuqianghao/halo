@@ -15,7 +15,7 @@ from transformers import AutoTokenizer, set_seed
 from competition.unit_conversion.score import score_answer
 from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.model_loading.finalization import finalize_loaded_model
-from halo.model_loading.model_preparation import auto_load_model
+from halo.model_loading.model_preparation import apply_family_patches, auto_load_model, resolve_build_config
 
 _RECIPE = Path(__file__).with_name("train.yaml")
 _ANSWER_PREFIX = "<|message_model|><|content_text|>"
@@ -81,12 +81,15 @@ def main() -> None:
     set_seed(args.seed)
     device = torch.device("cuda:0")
     tokenizer = AutoTokenizer.from_pretrained(model_id, revision=revision, padding_side="left")
+    config = resolve_build_config(model_id, revision=revision, trust_remote_code=False)
+    attention = apply_family_patches(config, recipe["attn_implementation"])
     model = auto_load_model(
         model_id,
         revision=revision,
+        config=config,
         device_map={"": device},
         dtype=torch.bfloat16,
-        attn_implementation=recipe["attn_implementation"],
+        attn_implementation=attention,
     )
     finalize_loaded_model(model)
     if args.adapter:
