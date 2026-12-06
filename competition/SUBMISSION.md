@@ -43,7 +43,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 python scripts/benchmarks/reference/compare.py measure nemotron-3.5-lightning-tokenization-cpu16
 ```
 
-The row runs on CPUs only. On the host above, one measured launch took 24.9 s on our commit and 36.8 s on the base, with the model and sample cached. `run.minutes` comes from those launches; a run from an empty HF cache was not timed on this host.
+The row runs on CPUs only. On the host above, one measured launch took 24.9 s on our commit and 36.8 s on the base, with the model and sample cached. From a fresh clone of `8b89623f`, with an empty scratch root and HF cache, `run.command` took 56.0 s on our commit, the download and the data build included, on an HF Jobs `cpu-performance` host with an AMD EPYC 7R13 and no GPU (log row RP6, job `6b1562c05f905d980060a2e9`). `run.minutes` is that time, rounded up to whole minutes.
 
 ## What it builds on
 
