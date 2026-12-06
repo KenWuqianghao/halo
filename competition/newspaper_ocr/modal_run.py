@@ -61,28 +61,11 @@ def _write_result(path: Path, value: dict) -> None:
 
 
 def _prepare(include_test: bool = False) -> dict:
-    # PyArrow is supplied by the Halo image when the data preparation runs.
-    from competition.newspaper_ocr.prepare import (  # noqa: PLC0415
-        DATA_ID,
-        DATA_REVISION,
-        SOURCE_SHA256,
-        prepare,
-        sha256,
-    )
-
-    source = _MOUNT / "source"
-    source.mkdir(exist_ok=True)
-    for split, digest in SOURCE_SHA256.items():
-        path = source / f"{split}.parquet"
-        if path.exists() and sha256(path) == digest:
-            continue
-        url = f"https://huggingface.co/datasets/{DATA_ID}/resolve/{DATA_REVISION}/data/{split}-00000-of-00001.parquet"
-        temporary = path.with_suffix(".partial")
-        subprocess.run(["curl", "-fsSL", "--max-time", "60", "--retry", "1", url, "-o", str(temporary)], check=True)
-        if sha256(temporary) != digest:
-            raise RuntimeError(f"Source {split} differs from the pinned release.")
-        temporary.replace(path)
-    return prepare(source, _DATA, include_test)
+    args = ["-m", f"{_MODULE}.prepare", "--source", str(_MOUNT / "source"), "--output", str(_DATA), "--download"]
+    if include_test:
+        args.append("--include-test")
+    _run(*args)
+    return json.loads((_DATA / "audit.json").read_text(encoding="utf-8"))
 
 
 def _run(*args: str) -> None:
