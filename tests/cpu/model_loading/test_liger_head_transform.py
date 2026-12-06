@@ -12,6 +12,7 @@ from transformers.models.cohere2_moe import Cohere2MoeConfig, Cohere2MoeForCausa
 from transformers.models.glm4_moe_lite import Glm4MoeLiteConfig, Glm4MoeLiteForCausalLM
 
 from halo.model_loading.liger import cross_entropy
+from halo.model_loading.liger.cross_entropy import resolve_flce_chunk_mem_const
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
 from halo.model_loading.liger.fused_modules import apply_fused_modules_to_model
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
@@ -34,9 +35,13 @@ FAMILIES = {
 
 
 def _torch_fused_loss(hidden_states, lm_head_weight, labels, hidden_size, shift_labels=None, **kwargs):
-    """``LigerForCausalLMLoss``'s contraction on any device."""
+    """``LigerForCausalLMLoss``'s contraction on any device. A softcap matches the kernel's ``tanh`` form."""
     logits = hidden_states.reshape(-1, hidden_size) @ lm_head_weight.T
     logits = logits.view(*hidden_states.shape[:-1], -1)
+    softcap = kwargs.pop("final_logit_softcapping", None)
+    kwargs.pop("chunk_mem_const", None)
+    if softcap is not None:
+        logits = torch.tanh(logits / softcap) * softcap
     return ForCausalLMLoss(logits, labels, vocab_size=logits.shape[-1], shift_labels=shift_labels, **kwargs)
 
 
@@ -74,11 +79,30 @@ def test_fused_loss_trains_the_configured_logit_scale(family, monkeypatch):
     torch.testing.assert_close(unfused.loss, native.loss)
 
 
-def test_fused_loss_refuses_a_softcapped_head(monkeypatch):
+def test_fused_loss_forwards_a_softcap(monkeypatch):
+    """The kernel receives the family's softcap. The torch stand-in applies the same ``tanh`` form."""
+    seen = {}
     model = _tiny_fused_model("glm4_moe_lite", monkeypatch, final_logit_softcapping=30.0)
+
+    def _spy(*args, **kwargs):
+        seen["softcap"] = kwargs.get("final_logit_softcapping")
+        return _torch_fused_loss(*args, **kwargs)
+
+    monkeypatch.setattr(cross_entropy, "LigerForCausalLMLoss", _spy)
     input_ids, labels = _batch(model)
-    with pytest.raises(ValueError, match="fused_linear_cross_entropy: false"):
-        model(input_ids=input_ids, labels=labels)
+    with torch.no_grad():
+        fused = model(input_ids=input_ids, labels=labels)
+    assert seen["softcap"] == 30.0
+    assert fused.logits is None
+    assert torch.isfinite(fused.loss)
+
+
+def test_flce_chunks_a_262k_head_under_the_byte_budget():
+    """Gemma 4 at 4,096 tokens is one multi-chunk plan. A tiny head stays one chunk. No sequence-length switch."""
+    wide = resolve_flce_chunk_mem_const(4096, 262144, 2816, 2)
+    tiny = resolve_flce_chunk_mem_const(16, 128, 32, 2)
+    assert wide > 1
+    assert tiny >= 1
 
 
 def test_fused_loss_refuses_a_vocabulary_cut(monkeypatch):
