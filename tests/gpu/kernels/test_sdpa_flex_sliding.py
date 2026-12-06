@@ -360,23 +360,27 @@ def test_bidirectional_modules_keep_sdpa():
 
 
 def test_block_masks_live_and_die_with_their_mask():
-    """Sliding layers of a forward share one mask's block masks; a new mask of the same shape (which may reuse freed
-    storage) gets its own; a mask's block masks and padded copies are freed with it, not held until the next
+    """Sliding layers of a forward share one mask's block mask; a new mask of the same shape (which may reuse freed
+    storage) gets its own; a mask's block mask and padded copies are freed with it, not held until the next
     forward."""
+
+    def from_intervals(dense: torch.Tensor):
+        first, last = sdpa_flex_sliding.key_intervals(dense)
+        return sdpa_flex_sliding.interval_block_mask(first, last, 200)
+
     first = _sliding_mask([200])[None, None]
-    a = sdpa_flex_sliding.row_block_masks(first)
-    assert sdpa_flex_sliding.row_block_masks(first) is a
-    a_alive = weakref.ref(a[0])
+    a = sdpa_flex_sliding.batch_block_mask(first)
+    assert sdpa_flex_sliding.batch_block_mask(first) is a
+    a_alive = weakref.ref(a)
     del first, a
-    assert a_alive() is None, "the block masks outlived their mask"
+    assert a_alive() is None, "the block mask outlived its mask"
     # Split at the 128-token tile boundary, so the second tile's key blocks differ from the first mask's.
     second = _sliding_mask([128, 72])[None, None]
-    b = sdpa_flex_sliding.row_block_masks(second)
-    expected = sdpa_flex_sliding.interval_block_mask(*sdpa_flex_sliding.key_intervals(second[0, 0]), 200)
-    stale = sdpa_flex_sliding.interval_block_mask(*sdpa_flex_sliding.key_intervals(_sliding_mask([200])), 200)
+    b = sdpa_flex_sliding.batch_block_mask(second)
+    expected, stale = from_intervals(second[0, 0]), from_intervals(_sliding_mask([200]))
     assert not torch.equal(stale.kv_num_blocks, expected.kv_num_blocks)  # Premise: a stale mask would show.
-    assert torch.equal(b[0].kv_num_blocks, expected.kv_num_blocks)
-    assert torch.equal(b[0].full_kv_num_blocks, expected.full_kv_num_blocks)
+    assert torch.equal(b.kv_num_blocks, expected.kv_num_blocks)
+    assert torch.equal(b.full_kv_num_blocks, expected.full_kv_num_blocks)
 
 
 def test_building_block_masks_holds_no_copy_of_the_mask():
@@ -387,7 +391,7 @@ def test_building_block_masks_holds_no_copy_of_the_mask():
     torch.cuda.synchronize()
     torch.cuda.reset_peak_memory_stats()
     base = torch.cuda.memory_allocated()
-    assert sdpa_flex_sliding.row_block_masks(dense) is not None
+    assert sdpa_flex_sliding.batch_block_mask(dense) is not None
     torch.cuda.synchronize()
     added = torch.cuda.max_memory_allocated() - base
     assert added < 0.25 * seq * seq, f"building block masks took {added / 2**20:.0f} MiB"

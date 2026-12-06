@@ -226,7 +226,7 @@ def fresh_dynamo():
 @pytest.mark.parametrize("build", [_step3p7, _laguna, _mistral], ids=["step3p7", "laguna", "mistral"])
 def test_a_flex_warmed_model_compiles_nothing_on_its_first_rows(build):
     """A packed row's full layers run FlexAttention under the document mask; a single document's keep SDPA.
-    Each row runs FlexAttention on exactly the layers it masks."""
+    Each row runs FlexAttention on exactly the layers it masks, and a batch of several rows runs the same graphs."""
     flex = register_flex_sliding_attention()
     torch.manual_seed(0)
     model = build().to(torch.bfloat16).train()
@@ -243,9 +243,10 @@ def test_a_flex_warmed_model_compiles_nothing_on_its_first_rows(build):
             mock.patch.dict(ALL_ATTENTION_FUNCTIONS._global_mapping, {flex: flex_sliding_on_cpu}),
         ):
             for lengths, train in FLEX_ROWS:
-                calls.clear()
-                train_row(model, lengths, train=train)
-                assert len(calls) == flex_layers(model, lengths), f"{lengths}: {len(calls)} FlexAttention calls"
+                for rows in (1, 3):
+                    calls.clear()
+                    train_row(model, lengths, train=train, rows=rows)
+                    assert len(calls) == flex_layers(model, lengths), f"{lengths}: {len(calls)} FlexAttention calls"
 
 
 def test_the_flex_warmup_skips_softcapped_calls():

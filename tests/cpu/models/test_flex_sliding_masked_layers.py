@@ -233,7 +233,7 @@ def _dense_blocks(counts: torch.Tensor, indices: torch.Tensor, kv_blocks: int) -
 def test_a_packed_full_mask_reduces_to_exactly_its_tiles(lengths, pad):
     mask = _documents(lengths, pad)
     seq = mask.shape[0]
-    (block_mask,) = sdpa_flex_sliding.row_block_masks(mask[None, None].clone())
+    block_mask = sdpa_flex_sliding.batch_block_mask(mask[None, None].clone())
     padded = torch.nn.functional.pad(mask, (0, -seq % TILE, 0, -seq % TILE))
     tiles = padded.view(padded.shape[0] // TILE, TILE, -1, TILE)
     kv_blocks = tiles.shape[2]
@@ -307,7 +307,7 @@ def test_full_layer_flex_matches_per_document_attention():
     v = torch.randn(1, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
     with torch.no_grad(), patch.object(sdpa_flex_sliding, "_compiled_flex", flex_attention):
         out = sdpa_flex_sliding._block_sparse_attention(
-            q, k, v, sdpa_flex_sliding.row_block_masks(mask[None, None]), 0.2
+            q, k, v, sdpa_flex_sliding.batch_block_mask(mask[None, None]), 0.2
         )
     expected, start = [], 0
     for n in lengths:
@@ -371,7 +371,7 @@ def _loss_and_grads(model, batch: dict) -> tuple[torch.Tensor, dict[str, torch.T
 @pytest.mark.parametrize("batch, lengths", [(_packed, [150, 30, 90]), (_padded, [260, 140])], ids=["packed", "padded"])
 @pytest.mark.parametrize("family", FORWARD_FAMILIES)
 def test_the_flex_model_matches_the_sdpa_model(family, batch, lengths):
-    """Every layer of every row takes FlexAttention and reproduces the SDPA model to fp32 round-off.
+    """Every layer takes FlexAttention, one call for the batch, and reproduces the SDPA model to fp32 round-off.
     Its uncompiled math runs a CPU backward; only its input check refuses one."""
     register_flex_sliding_attention()
     torch.manual_seed(0)
@@ -390,11 +390,38 @@ def test_the_flex_model_matches_the_sdpa_model(family, batch, lengths):
     ):
         loss, grads = _loss_and_grads(candidate, inputs)
     ref_loss, ref_grads = _loss_and_grads(reference, inputs)
-    assert len(calls) == text_config.num_hidden_layers * inputs["input_ids"].shape[0]
+    assert len(calls) == text_config.num_hidden_layers
     torch.testing.assert_close(loss, ref_loss, rtol=1e-5, atol=1e-6)
     assert grads.keys() == ref_grads.keys()
     for name, grad in ref_grads.items():
         assert fro_rel_err(grads[name], grad) < 1e-4, name
+
+
+@pytest.mark.parametrize("queries", [497, 300], ids=["every_query", "the_last_queries"])
+def test_a_batch_attends_each_row_under_its_own_mask(queries):
+    """One kernel call serves the batch, read as the compiled kernel reads its block mask: each row keeps its own
+    documents and padding, and none takes another row's bounds, with fewer queries than keys too."""
+    layouts = [([300, 7, 150], 40), ([200, 250], 47), ([497], 0)]
+    masks = torch.stack([_documents(lengths, pad) for lengths, pad in layouts])[:, None, -queries:]
+    batch, seq, heads, kv_heads, dim = len(layouts), masks.shape[-1], 4, 2, 32
+    generator = torch.Generator().manual_seed(0)
+    q = torch.randn(batch, heads, queries, dim, dtype=torch.float64, generator=generator)
+    k = torch.randn(batch, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
+    v = torch.randn(batch, kv_heads, seq, dim, dtype=torch.float64, generator=generator)
+    calls = []
+    with torch.no_grad(), patch.object(sdpa_flex_sliding, "_compiled_flex", _uncompiled_kernel(calls)):
+        out = sdpa_flex_sliding._block_sparse_attention(q, k, v, sdpa_flex_sliding.batch_block_mask(masks), 0.2)
+    assert len(calls) == 1
+    expected = torch.nn.functional.scaled_dot_product_attention(
+        q,
+        k.repeat_interleave(heads // kv_heads, 1),
+        v.repeat_interleave(heads // kv_heads, 1),
+        attn_mask=masks,
+        scale=0.2,
+    ).transpose(1, 2)
+    live = masks.any(-1)[:, 0]  # a padded query attends nothing, which SDPA softmaxes to NaN
+    assert fro_rel_err(out[live], expected[live]) < 1e-12
+    assert torch.equal(out[~live], torch.zeros_like(out[~live]))
 
 
 @pytest.mark.parametrize("head_dim", [8, sdpa_flex_sliding.FLEX_MIN_HEAD_DIM])
