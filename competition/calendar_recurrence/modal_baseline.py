@@ -9,7 +9,6 @@ from pathlib import Path
 
 import modal
 
-_REPO = Path(__file__).resolve().parents[2]
 _WORKSPACE = Path("/workspace")
 _MODULE = "competition.calendar_recurrence"
 _IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
@@ -17,11 +16,12 @@ _IMAGE = "public.ecr.aws/whitecircle/halo:hopper-1.3.0"
 app = modal.App("halo-sz-gemma-calendar")
 image = modal.Image.from_registry(_IMAGE).entrypoint([]).env({"PYTHONDONTWRITEBYTECODE": "1"})
 if modal.is_local():
+    repo = Path(__file__).resolve().parents[2]
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "halo", "competition/calendar_recurrence"], cwd=_REPO, text=True
+        ["git", "ls-files", "-z", "--", "halo", "competition/calendar_recurrence"], cwd=repo, text=True
     )
     paths = set(tracked.split("\0"))
-    image = image.add_local_dir(_REPO, str(_WORKSPACE), ignore=lambda relative: relative.as_posix() not in paths)
+    image = image.add_local_dir(repo, str(_WORKSPACE), ignore=lambda relative: relative.as_posix() not in paths)
 
 
 @app.function(image=image, gpu="H100", cpu=2, memory=24576, timeout=600)
