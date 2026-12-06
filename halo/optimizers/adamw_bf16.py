@@ -53,6 +53,8 @@ _ROW_WD_FACTOR = tl.constexpr(5)
 # is off by that rounding over 1 - beta (1.3e-5 relative at beta2 0.999), which the bias correction does not cancel.
 _ROW_ONE_MINUS_BETA1 = tl.constexpr(6)
 _ROW_ONE_MINUS_BETA2 = tl.constexpr(7)
+# The reciprocal of a gradient divisor deferred with defer_grad_divisor, 1.0 for any other tensor.
+_ROW_GRAD_FACTOR = tl.constexpr(8)
 # Each program binary-searches its launch's first-program row, one probe per halving: 8 probes at this cap.
 _MAX_TENSORS_PER_LAUNCH = 256
 # B200 and B300, where the multi-tensor launch is measured. Elsewhere each launch steps one tensor at TABLE_SIZE 1,
@@ -92,7 +94,8 @@ def _adam_bf16_sr_kernel(
 ):
     """Fused Adam step for a group of bf16 params: reads bf16, computes fp32, stochastically rounds the writes.
     A block's index within its tensor keys the noise exactly as a launch over that tensor alone would. The clip scale
-    applies as CUDA's ``grad.mul_(scale)`` computes it, scale and product rounded to the gradient's dtype. The
+    applies as CUDA's ``grad.mul_(scale)`` computes it, scale and product rounded to the gradient's dtype, times the
+    tensor's power-of-two grad factor, which leaves every rounding where ``grad.div_`` then the clip put it. The
     divisibility flags restore what the table loads hide from the compiler: the per-element code, each element's FMA
     association included, depends on them, so a tensor matches its lone launch bit for bit only under its own flags.
     ``num_tensors`` is unspecialized, so how many tensors a launch steps selects no variant."""
@@ -133,7 +136,8 @@ def _adam_bf16_sr_kernel(
         grad_raw = tl.load(grad_base + grad_off + offsets, mask=mask)
         grad = grad_raw.to(tl.float32)
         if HAS_GRAD_SCALE:
-            scale = tl.load(grad_scale_ptr).to(grad_raw.dtype).to(tl.float32)
+            grad_factor = tl.load(hparam_table + _ROW_GRAD_FACTOR * num_tensors + tensor)
+            scale = tl.load(grad_scale_ptr).to(grad_raw.dtype).to(tl.float32) * grad_factor
             grad = (grad * scale).to(grad_raw.dtype).to(tl.float32)
         ea = tl.load(ea_base + ea_off + offsets, mask=mask).to(tl.float32)
         easq = tl.load(easq_base + easq_off + offsets, mask=mask).to(tl.float32)
@@ -165,7 +169,7 @@ def _adam_bf16_sr_kernel(
 class _FusedUpdate(NamedTuple):
     param: Tensor
     tensors: tuple[Tensor, Tensor, Tensor, Tensor]  # local p, grad, exp_avg, exp_avg_sq
-    hparams: tuple[float, float, float, float, float, float, float, float]  # _ROW_BETA1 .. _ROW_ONE_MINUS_BETA2
+    hparams: tuple[float, float, float, float, float, float, float, float, float]  # _ROW_BETA1 .. _ROW_GRAD_FACTOR
     seed: int
     divisible: tuple[bool, bool, bool, bool, bool]  # _divisibility(tensors)
 
@@ -212,13 +216,13 @@ def _specialization(divisible: Iterable[tuple[bool, ...]]) -> dict[str, bool]:
     return dict(zip(_DIVISIBILITY_FLAGS, distinct.pop(), strict=True))
 
 
-def _fused_update(p: Tensor, name: str, state: dict, group: dict) -> _FusedUpdate:
+def _fused_update(p: Tensor, name: str, state: dict, group: dict, grad_factor: float = 1.0) -> _FusedUpdate:
     tensors = (to_local(p), to_local(p.grad), to_local(state["exp_avg"]), to_local(state["exp_avg_sq"]))
     step = state["step"]
     # The kernel derives both noise streams from the first seed.
     seed = sr_seed_pair(_SR_KEY, step, sr_param_index(name))[0]
     beta1, beta2 = group["betas"]
-    hparams = (*_step_hparams(group, step), 1.0 - beta1, 1.0 - beta2)
+    hparams = (*_step_hparams(group, step), 1.0 - beta1, 1.0 - beta2, grad_factor)
     return _FusedUpdate(p, tensors, hparams, seed, _divisibility(tensors))
 
 
@@ -300,14 +304,19 @@ def _fused_adam_bf16_step(updates: Sequence[_FusedUpdate], grad_scale: Tensor | 
     """Step non-empty ``updates``, at most :func:`_tensors_per_launch` sharing a group key, in one kernel launch."""
     index, hparams, num_programs = _launch_tables(updates)
     device = updates[0].tensors[0].device
+    if grad_scale is None and any(update.hparams[_ROW_GRAD_FACTOR.value] != 1.0 for update in updates):
+        # The kernel applies a tensor's grad factor with the clip scale, so a step without a clip takes a unit one.
+        grad_scale = torch.ones((), dtype=torch.float32, device=device)
     # A pageable copy would synchronize the stream at the step's head.
     index = index.pin_memory().to(device, non_blocking=True)
     hparams = hparams.pin_memory().to(device, non_blocking=True)
     _launch_fused(updates, index, hparams, num_programs, grad_scale, skip, _tensors_per_launch(device))
 
 
-def _scaled_grad(grad: Tensor, grad_scale: Tensor | None) -> Tensor:
-    return grad if grad_scale is None else grad * grad_scale
+def _scaled_grad(grad: Tensor, grad_scale: Tensor | None, grad_factor: float = 1.0) -> Tensor:
+    if grad_scale is not None:
+        return grad * (grad_scale * grad_factor)
+    return grad if grad_factor == 1.0 else grad * grad_factor
 
 
 def _eager_adam_bf16_step(
@@ -324,11 +333,12 @@ def _eager_adam_bf16_step(
     sr_seeds: tuple[int, int],
     grad_scale: Tensor | None = None,
     skip: Tensor | None = None,
+    grad_factor: float = 1.0,
 ):
     """Eager Adam step for one bf16 parameter, seeding its two SR writes with ``sr_seeds``."""
     easq_seed, weight_seed = sr_seeds
     p_data = to_local(p).detach()
-    grad_fp32 = _scaled_grad(to_local(grad), grad_scale).float()
+    grad_fp32 = _scaled_grad(to_local(grad), grad_scale, grad_factor).float()
     exp_avg = to_local(exp_avg)
     exp_avg_sq = to_local(exp_avg_sq)
 
@@ -378,6 +388,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
         require_param_names(self.param_groups, type(self).__name__)
         self._use_triton = use_triton
         self._grad_scale: Tensor | None = None
+        self._grad_factors: dict[int, float] = {}
 
     def defer_grad_scale(self, scale: Tensor) -> None:
         """Multiply every gradient by ``scale`` (a device fp32 scalar) once, inside the next :meth:`step`. Each is
@@ -385,9 +396,23 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
         bit for bit and bf16 rounding absorbs the coefficient's last-bit run-to-run noise as the in-place clip does."""
         self._grad_scale = scale.detach().to(dtype=torch.float32).reshape(())
 
+    def defer_grad_divisor(self, params: Iterable[Tensor], divisor: int) -> None:
+        """Divide the gradient of each of ``params`` by ``divisor`` once, inside the next :meth:`step`, as
+        ``grad.div_(divisor)`` before it would. A power of two only: its reciprocal is exact, so the step's one
+        rounding of the scaled gradient falls where the in-place divide and the clip put theirs."""
+        if divisor < 1 or divisor & (divisor - 1):
+            raise ValueError(f"defer_grad_divisor takes a power of two, whose reciprocal is exact: got {divisor}")
+        for p in params:
+            self._grad_factors[id(p)] = 1.0 / divisor
+
+    def deferred_grad_divisor(self, param: Tensor) -> int:
+        """The divisor :meth:`defer_grad_divisor` left pending on ``param``'s gradient, 1 for none."""
+        return round(1.0 / self._grad_factors.get(id(param), 1.0))
+
     def zero_grad(self, set_to_none: bool = True) -> None:
         # A scale deferred for gradients that are being discarded must not reach the next step's.
         self._grad_scale = None
+        self._grad_factors = {}
         super().zero_grad(set_to_none=set_to_none)
 
     @torch.no_grad()
@@ -398,6 +423,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 loss = closure()
 
         grad_scale, self._grad_scale = self._grad_scale, None
+        grad_factors, self._grad_factors = self._grad_factors, {}
         skip = self._take_step_skip(self.param_groups)
         # A full launch goes out at once, so the GPU starts on it while the host builds the rest.
         pending: dict[tuple, list[_FusedUpdate]] = defaultdict(list)
@@ -418,7 +444,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
 
                 if p.dtype == torch.bfloat16 and self._use_triton and p.is_cuda:
                     fused_params.append(p)
-                    update = _fused_update(p, name, state, group)
+                    update = _fused_update(p, name, state, group, grad_factors.get(id(p), 1.0))
                     if not update.tensors[0].numel():
                         continue
                     launch = pending[update.group_key]
@@ -443,6 +469,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                         sr_seed_pair(_SR_KEY, state["step"], sr_param_index(name)),
                         grad_scale,
                         skip,
+                        grad_factors.get(id(p), 1.0),
                     )
                     continue
 
@@ -451,7 +478,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 p_data = to_local(p).detach()
                 exp_avg = to_local(state["exp_avg"])
                 exp_avg_sq = to_local(state["exp_avg_sq"])
-                grad_fp32 = _scaled_grad(to_local(p.grad), grad_scale).float()
+                grad_fp32 = _scaled_grad(to_local(p.grad), grad_scale, grad_factors.get(id(p), 1.0)).float()
                 ea_decay, easq_decay, p_decay, denom_eps = beta1, beta2, wd_factor, eps
                 if skip is not None:
                     if p_data.dtype not in flagged_operands:

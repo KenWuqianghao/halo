@@ -242,7 +242,17 @@ def fused_kernel_mismatches(device: str, *, seed_shift: int = 0) -> list[str]:
             step_size = LR / (1.0 - BETAS[0] ** step)
             seed = sr_seed_pair(_SR_KEY, step, sr_param_index(f"p{i}"))[0]
             tensors = tuple(role[i] for role in fused)
-            hparams = (BETAS[0], BETAS[1], step_size, bc2_sqrt, EPS, 1.0 - LR * wd, 1.0 - BETAS[0], 1.0 - BETAS[1])
+            hparams = (
+                BETAS[0],
+                BETAS[1],
+                step_size,
+                bc2_sqrt,
+                EPS,
+                1.0 - LR * wd,
+                1.0 - BETAS[0],
+                1.0 - BETAS[1],
+                1.0,
+            )
             update = _FusedUpdate(tensors[0], tensors, hparams, seed + seed_shift, _divisibility(tensors))
             if n and all(update.divisible) != aligned:
                 mismatches.append(f"divisible[{i}] is {update.divisible}, placed {'' if aligned else 'un'}aligned")
@@ -367,7 +377,7 @@ def lookup_mismatches() -> list[str]:
         # Alternate full and short last blocks; the table holds the element count, not the block count.
         numels = [b * SR_BLOCK_SIZE - (i % 2) * 7 if b else 0 for i, b in enumerate(blocks)]
         storage = torch.empty(max(numels), dtype=torch.bfloat16)
-        updates = [_FusedUpdate(storage, (storage[:n],) * 4, (0.0,) * 8, 0, (False,) * 5) for n in numels]
+        updates = [_FusedUpdate(storage, (storage[:n],) * 4, (0.0,) * 9, 0, (False,) * 5) for n in numels]
         index, _, num_programs = _launch_tables(updates)
         block_starts = torch.tensor([sum(blocks[:i]) for i in range(len(blocks))], dtype=torch.int64)
         expected = torch.empty((sum(blocks), 2), dtype=torch.int64)

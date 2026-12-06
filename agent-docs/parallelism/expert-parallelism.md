@@ -297,6 +297,9 @@ Hybrid sync, with one EP group:
   after accumulating earlier still gets it; a bank with no accumulated gradient keeps `grad=None` and the
   optimizer skips it (`EPConfig.runs_post_backward_sweep`, off only without peers or under
   `fsdp_shard_ep1_experts`).
+  With AdamWBF16 and a power-of-two divisor, the sweep hands the divide to the step
+  (`defer_grad_divisor`, [BF16 Optimizer](../optimization/bf16-optimizer.md#clipping-and-skipping-inside-the-step)), and
+  the clip norm scales the expert bucket by the divisor's square.
 
 More than one EP group registers no hooks at all. The cross-replica `all_reduce(SUM)` those
 topologies need cannot ride a post-accumulate hook: it fires only where a gradient accumulated, so a

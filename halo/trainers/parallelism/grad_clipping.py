@@ -54,6 +54,18 @@ def local_grad_norm_sq(shards: list[torch.Tensor], *, device) -> torch.Tensor:
     return sum_of_squares(shards).to(device)
 
 
+def stepped_optimizer(trainer):
+    """The trainer's optimizer inside accelerate's ``AcceleratedOptimizer``, None before one is built."""
+    optimizer = getattr(trainer, "optimizer", None)
+    return getattr(optimizer, "optimizer", optimizer)
+
+
+def grad_divisor_deferring_optimizer(trainer):
+    """The optimizer that takes a gradient divide into its next step (``defer_grad_divisor``, AdamWBF16), else None."""
+    optimizer = stepped_optimizer(trainer)
+    return optimizer if hasattr(optimizer, "defer_grad_divisor") else None
+
+
 def clip_coefficient(max_norm: float | torch.Tensor, total_norm: torch.Tensor) -> torch.Tensor:
     """``min(1, max_norm / total_norm)``, device-resident. ``nan_to_num`` before the clamp leaves gradients untouched
     on a NaN norm; the epsilon guards an all-zero step, as torch's own clip does."""
@@ -150,8 +162,7 @@ class GradientClippingMixin:
         """Only an optimizer exposing ``defer_grad_scale`` (AdamWBF16) whose parameters with gradients are exactly the
         clipped ones qualifies; any other set would leave a clipped parameter unclipped or scale one the clip did not
         select."""
-        optimizer = getattr(self, "optimizer", None)
-        optimizer = getattr(optimizer, "optimizer", optimizer)  # accelerate's AcceleratedOptimizer wrapper
+        optimizer = stepped_optimizer(self)
         if optimizer is None or not hasattr(optimizer, "defer_grad_scale"):
             return None
         clipped = {id(p) for p in params if p.grad is not None}
@@ -190,7 +201,8 @@ class GradientClippingMixin:
         # The EP config holds the expert groups; a dense TP run has none and no expert bucket.
         ep_cfg = self._ep_config
         if ep_cfg is not None:
-            expert_norm_sq = norm_sq["expert"]
+            # A power-of-two divide the sweep left to the optimizer scales each square exactly by its square.
+            expert_norm_sq = norm_sq["expert"] / self._deferred_expert_grad_divisor(params) ** 2
             if ep_cfg.expert_tp_size > 1 and ep_cfg.expert_tp_group is not None:
                 dist.all_reduce(expert_norm_sq, op=dist.ReduceOp.SUM, group=ep_cfg.expert_tp_group)
             if ep_cfg.dispatch_ep_group is not None:
@@ -200,6 +212,20 @@ class GradientClippingMixin:
         if self._pp_chain_group is not None:
             dist.all_reduce(total_norm_sq, op=dist.ReduceOp.SUM, group=self._pp_chain_group)
         return total_norm_sq.sqrt()
+
+    def _deferred_expert_grad_divisor(self, params: list[nn.Parameter]) -> int:
+        """The divide the deferred sweep left pending on the expert grads (``defer_grad_divisor``), 1 for none."""
+        optimizer = grad_divisor_deferring_optimizer(self)
+        if optimizer is None:
+            return 1
+        expert_ids = self._get_sharded_expert_param_ids()
+        divisors = {optimizer.deferred_grad_divisor(p) for p in params if id(p) in expert_ids and p.grad is not None}
+        if len(divisors) > 1:
+            raise RuntimeError(
+                f"expert gradients carry different pending divisors {sorted(divisors)}: the clip norm scales the "
+                f"expert bucket by one divisor, so defer_grad_divisor must cover every expert gradient alike."
+            )
+        return divisors.pop() if divisors else 1
 
     def _bucket_grad_shards(self, params: list[nn.Parameter]) -> dict[str, list[torch.Tensor]]:
         """Every bucket is declared so an empty one still joins its reduce: ``expert`` (EP/ETP-distributed shards),
