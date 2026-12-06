@@ -4,7 +4,15 @@ from random import Random
 
 import pytest
 
-from competition.log_templates.cases import build_rows, extract, mask_patterns, render, score_template
+from competition.log_templates.cases import (
+    PROMPT,
+    build_rows,
+    extract,
+    mask_patterns,
+    render,
+    score_template,
+    validate_eval_rows,
+)
 
 
 def test_extract_keeps_literals_and_conversions():
@@ -50,3 +58,12 @@ def test_empty_checkout_stops_data_build(tmp_path):
     manifest.write_text("test\towner/repo\tMIT\t" + "0" * 40 + "\n", encoding="utf-8")
     with pytest.raises(ValueError, match="contains no Python source"):
         build_rows(source_root, manifest)
+
+
+def test_eval_rejects_prompts_with_answers():
+    message = "example message"
+    user = {"role": "user", "content": PROMPT + message}
+    validate_eval_rows([{"prompt": [user], "message": message}])
+    row = {"prompt": [user, {"role": "assistant", "content": "answer"}], "message": message}
+    with pytest.raises(ValueError, match="exactly one user message"):
+        validate_eval_rows([row])

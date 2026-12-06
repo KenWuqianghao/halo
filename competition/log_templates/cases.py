@@ -193,6 +193,13 @@ def render(fmt: Format, rng: Random, partition: str) -> tuple[str, list[tuple[in
     return message, spans
 
 
+def validate_eval_rows(rows: list[dict]) -> None:
+    """Require a single user turn with no target message in the prompt."""
+    for index, row in enumerate(rows):
+        if row.get("prompt") != [{"role": "user", "content": PROMPT + row["message"]}]:
+            raise ValueError(f"Evaluation row {index} must contain exactly one user message.")
+
+
 def score_template(message: str, output: str, spans) -> tuple[int, int]:
     """Return correctly masked spans and total predicted spans."""
     literals = output.split(PLACEHOLDER)

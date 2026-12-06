@@ -30,7 +30,8 @@ modal run --detach competition/log_templates/modal_run.py \
 
 The runner expects a Modal Volume named `halo-sz-inkling-units`. It uses the public Halo Hopper 1.3.0
 image with the checkout mounted at `/workspace`. The development run saves the adapter in the volume.
-The held-out run compares the base and that same adapter for each of three greedy evaluation seeds.
+The held-out run checks all three dataset digests and scores the base model and that adapter for three
+greedy evaluation seeds. Those repetitions measure repeatability over the same cases.
 
 Run the evaluator inside the Halo image, from the checkout root.
 
@@ -44,7 +45,8 @@ dataset ID with `--data-revision` and a Hub adapter ID with `--adapter-revision`
 
 ## Limits
 
-The data pairs public source templates with synthetic runtime values. Some rendered messages
+The data pairs public source templates with synthetic runtime values. The renderer approximates some
+original format directives, including field width and precision. Some rendered messages
 could come from several source calls and the caller's original formatting syntax is unavailable.
 The score measures agreement with the dataset's canonical spans. Live logs, log grouping,
 multiline events, and unknown formatting conventions need separate evaluation.

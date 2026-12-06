@@ -12,7 +12,7 @@ from datasets import load_dataset
 from peft import PeftModel
 from transformers import AutoTokenizer, set_seed
 
-from competition.log_templates.cases import mask_patterns, score_template
+from competition.log_templates.cases import mask_patterns, score_template, validate_eval_rows
 from halo.model_loading.dtype import configure_float32_matmul_precision
 from halo.model_loading.finalization import finalize_loaded_model
 from halo.model_loading.model_preparation import apply_family_patches, auto_load_model, resolve_build_config
@@ -71,9 +71,10 @@ def main() -> None:
         with Path(args.data).open(encoding="utf-8") as source:
             rows = [json.loads(line) for line in source]
     else:
-        rows = load_dataset(args.data, split=args.split, revision=args.data_revision)
+        rows = list(load_dataset(args.data, split=args.split, revision=args.data_revision))
     if not rows:
         parser.error("Evaluation needs at least one case.")
+    validate_eval_rows(rows)
 
     recipe = yaml.safe_load(_RECIPE.read_text(encoding="utf-8"))
     model_id, revision = recipe["model_name_or_path"], recipe["model_revision"]
