@@ -40,6 +40,7 @@ from halo.models.attention.selection import (
     is_flash_attn_implementation,
     verify_live_sinks_carried,
 )
+from halo.models.families.gemma4 import apply_gemma4_patches
 from halo.models.families.inkling2 import apply_inkling2_patches
 from halo.models.families.muse_glimmer import apply_muse_glimmer_patches
 from halo.models.families.muse_spark import apply_muse_spark_patches
@@ -198,6 +199,9 @@ def apply_family_patches(model_config, attn_implementation: str | None) -> str |
     # Else its residual gates, which transformers keeps in fp32, mix the residual stream in bf16 after the run dtype cast.
     if model_type_matches(model_config, "muse_spark"):
         apply_muse_spark_patches()
+    # Else the rotary embedding of each query and key runs an eager chain of some fifteen kernels, forward and backward.
+    if model_type_matches(model_config, "gemma4"):
+        apply_gemma4_patches()
     # Else each RMS norm runs some eight eager fp32 kernels a call, a fifth of a step's GPU time on one H200.
     if model_type_matches(model_config, "muse_glimmer"):
         apply_muse_glimmer_patches()
