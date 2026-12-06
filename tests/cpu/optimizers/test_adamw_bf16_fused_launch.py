@@ -72,6 +72,13 @@ os.environ["TRITON_INTERPRET"] = "1"
 from tests.common.adamw_bf16_reference import first_step_eager_mismatches
 print({_FIRST_STEP_MARKER!r} + "|".join(first_step_eager_mismatches()))
 """
+_FP32_STEP_MARKER = "ADAMW_FP32_STEP_MISMATCHES:"
+_FP32_STEP_PROBE = f"""
+import os
+os.environ["TRITON_INTERPRET"] = "1"
+from tests.common.adamw_bf16_reference import fp32_step_mismatches
+print({_FP32_STEP_MARKER!r} + "|".join(fp32_step_mismatches("cpu", rtol=1e-6)))
+"""
 _TARGETS = tuple(GPUTarget("cuda", arch, 32) for arch in (90, 100, 103))
 # Hopper and the two Blackwell capabilities that group, plus two Blackwell ones that do not.
 _CAPABILITIES = ((9, 0), (10, 0), (10, 3), (11, 0), (12, 0))
@@ -334,6 +341,7 @@ def test_fused_update_carries_its_param_step_scalars_and_seed():
                 1.0 - lr * wd,
                 1.0 - beta1,
                 1.0 - beta2,
+                1.0 / math.sqrt(1.0 - beta2**step),
             ), name
             assert update.seed == sr_seed_pair(_SR_KEY, step, sr_param_index(name))[0], name
             checked += 1
@@ -426,6 +434,67 @@ def test_step_launches_full_chunks_from_each_steps_tensors(monkeypatch, capabili
             assert [update.tensors[1].data_ptr() for update in updates] == [
                 update.param.grad.data_ptr() for update in updates
             ]
+
+
+def test_fp32_params_take_a_fused_launch_of_their_own(monkeypatch, capability):
+    capability((10, 0))
+    launches = []
+    monkeypatch.setattr(adamw_bf16, "_launch_fused", lambda updates, *_: launches.append(updates[:]))
+    monkeypatch.setattr(torch.Tensor, "pin_memory", lambda self: self)
+    dtypes = (torch.bfloat16, torch.float32, torch.float32, torch.bfloat16, torch.float64)
+    params = [_CudaParameter(torch.ones(32, dtype=dtype)) for dtype in dtypes]
+    optimizer = AdamWBF16([(f"w{i}", p) for i, p in enumerate(params)], lr=1e-2)
+    for p in params:
+        p.grad = torch.ones_like(p)
+    versions = [p._version for p in params]
+    optimizer.step()
+    index = {id(p): i for i, p in enumerate(params)}
+    launched = sorted([index[id(update.param)] for update in updates] for updates in launches)
+    assert launched == [[0, 3], [1, 2]], "one launch per dtype: bf16 and fp32 apart, none for another dtype"
+    assert torch.equal(params[1], torch.ones(32)), "a launched fp32 param is the kernel's to write"
+    assert not torch.equal(params[4], torch.ones(32, dtype=torch.float64)), "another dtype keeps the eager step"
+    assert [p._version > v for p, v in zip(params, versions, strict=True)] == [True] * 5
+
+
+@pytest.mark.parametrize("target", _TARGETS, ids=lambda t: f"sm{t.arch}")
+def test_compiled_fp32_step_rounds_each_op_as_the_eager_step(target):
+    """Per element: the three FMAs CUDA contracts in ``add_(alpha)``, ``addcmul_`` and ``addcdiv_``, a round-to-nearest
+    sqrt and divide, and an ``eps`` add that no contraction took; four loads and three stores."""
+    specialization = _specialization([(True,) * 5])
+    signature = {
+        **dict.fromkeys(("p_base", "grad_base", "ea_base", "easq_base", "hparam_table", "grad_scale_ptr"), "*fp32"),
+        "index_table": "*i64",
+        "num_tensors": "i32",
+        "skip_ptr": "*i1",
+        **dict.fromkeys(
+            ("HAS_GRAD_SCALE", "HAS_SKIP", *specialization, "TABLE_SIZE", "BLOCKS_PER_PROGRAM", "BLOCK_SIZE"),
+            "constexpr",
+        ),
+    }
+    captured = {}
+    update = _update(torch.zeros(1024), 1)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(
+            adamw_bf16,
+            "_adam_bf16_sr_kernel",
+            collections.defaultdict(lambda: lambda *args, **options: captured.update(options)),
+        )
+        _launch_fused([update], *_launch_tables([update]), None, None, 1)
+    ptx = _compiled_asm(
+        _adam_bf16_sr_kernel,
+        target,
+        signature,
+        {name: captured[name] for name in signature if signature[name] == "constexpr"},
+        ("p_base", "grad_base", "ea_base", "easq_base", "index_table", "hparam_table", "grad_scale_ptr"),
+        maxnreg=captured["maxnreg"],
+        enable_fp_fusion=captured["enable_fp_fusion"],
+    )["ptx"]
+    ops = collections.Counter(_FLOAT_OP.findall(ptx))
+    elements = ops["sqrt.rn.f32"]
+    assert elements and (ops["fma.rn.f32"], ops["div.rn.f32"], ops["add.rn.f32"]) == (3 * elements, elements, elements)
+    assert not [op for op in ops if op.startswith(("rcp", "div.", "sqrt.")) and ".rn." not in op], ops
+    accesses = collections.Counter(op for op in _GLOBAL_ACCESS.findall(ptx) if op not in _TABLE_LOADS)
+    assert accesses == {"ld.global.v4.b32": 4, "st.global.v4.b32": 3}, accesses
 
 
 @pytest.mark.parametrize("deferred", [False, True], ids=["plain", "clip_and_guard"])
@@ -577,6 +646,11 @@ def test_fused_first_step_lands_where_float64_adamw_does_interpreted():
 def test_fused_first_step_matches_the_eager_step_interpreted():
     """At beta2 0.99999, against the eager step, which takes 1 - beta from the float64 betas."""
     assert probe_findings(_FUSED_VS_EAGER_PROBE, _FIRST_STEP_MARKER) == []
+
+
+def test_fused_fp32_step_matches_the_eager_fp32_step_interpreted():
+    """To a relative 1e-6: the interpreter's FMA rounds twice, and ``tests/gpu`` holds CUDA to every bit."""
+    assert probe_findings(_FP32_STEP_PROBE, _FP32_STEP_MARKER) == []
 
 
 if __name__ == "__main__":
