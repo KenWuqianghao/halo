@@ -493,6 +493,12 @@ per shape plus the full record of a readable subset, so a failure reads as a dif
 - **`registry_order`.** The check renders in a fresh interpreter, so the order is the one the code and
   the generator's imports produce, and classes are recorded by name, so a move that keeps each name and
   its order leaves the file unchanged.
+  The test checks `tests/cpu/conventions/registry_order_golden.json`, which
+  `python -m tests.cpu.conventions.registry_order_golden --regen` writes from the same render. A reference-benchmark
+  rerun holds `tests/common/` to the base commit's bytes
+  ([What a rerun has to isolate](../optimization/reference-benchmarks.md#what-a-rerun-has-to-isolate)), so
+  `tests/common/goldens/registry_order.json` stays the base commit's record: its own generator and the move kit's
+  `goldens` check report it stale.
 
 ### Move kit
 
