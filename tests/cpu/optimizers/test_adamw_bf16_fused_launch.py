@@ -41,7 +41,7 @@ from halo.optimizers.stochastic_rounding import SR_BLOCK_SIZE, sr_param_index, s
 from tests.common.adamw_bf16_reference import _per_parameter_kernel
 from tests.common.repo import probe_findings
 
-_HPARAMS = (0.9, 0.999, 1.0 / 3.0, 0.1, 1e-8, 1.0 - 1e-3, 1.0 - 0.9, 1.0 - 0.999, 1.0)
+_HPARAMS = (0.9, 0.999, 1.0 / 3.0, 0.1, 1e-8, 1.0 - 1e-3, 1.0 - 0.9, 1.0 - 0.999)
 _MARKER = "FUSED_ADAMW_MISMATCHES:"
 _PROBE = f"""
 import os
@@ -222,12 +222,8 @@ def test_tables_address_every_tensor_and_count_its_programs():
 
 def test_tables_keep_per_tensor_scalars_and_seeds():
     """Params at different steps (a resumed run) share a launch."""
-    first = _update(
-        torch.zeros(4, dtype=torch.bfloat16), 5, hparams=(0.9, 0.999, 0.5, 0.25, 1e-8, 1.0, 0.1, 0.001, 1.0)
-    )
-    second = _update(
-        torch.zeros(4, dtype=torch.bfloat16), 6, hparams=(0.8, 0.99, 0.125, 0.75, 1e-6, 0.9, 0.2, 0.01, 0.5)
-    )
+    first = _update(torch.zeros(4, dtype=torch.bfloat16), 5, hparams=(0.9, 0.999, 0.5, 0.25, 1e-8, 1.0, 0.1, 0.001))
+    second = _update(torch.zeros(4, dtype=torch.bfloat16), 6, hparams=(0.8, 0.99, 0.125, 0.75, 1e-6, 0.9, 0.2, 0.01))
 
     index, hparams, _ = _launch_tables([first, second])
 
@@ -338,7 +334,6 @@ def test_fused_update_carries_its_param_step_scalars_and_seed():
                 1.0 - lr * wd,
                 1.0 - beta1,
                 1.0 - beta2,
-                1.0,
             ), name
             assert update.seed == sr_seed_pair(_SR_KEY, step, sr_param_index(name))[0], name
             checked += 1

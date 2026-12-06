@@ -53,8 +53,6 @@ _ROW_WD_FACTOR = tl.constexpr(5)
 # is off by that rounding over 1 - beta (1.3e-5 relative at beta2 0.999), which the bias correction does not cancel.
 _ROW_ONE_MINUS_BETA1 = tl.constexpr(6)
 _ROW_ONE_MINUS_BETA2 = tl.constexpr(7)
-# The reciprocal of a gradient divisor deferred with defer_grad_divisor, 1.0 for any other tensor.
-_ROW_GRAD_FACTOR = tl.constexpr(8)
 # Each program binary-searches its launch's first-program row, one probe per halving: 8 probes at this cap.
 _MAX_TENSORS_PER_LAUNCH = 256
 # H200, B200 and B300. One launch steps up to 256 tensors. Elsewhere each launch steps one tensor at
@@ -95,8 +93,7 @@ def _adam_bf16_sr_kernel(
 ):
     """Fused Adam step for a group of bf16 params: reads bf16, computes fp32, stochastically rounds the writes.
     A block's index within its tensor keys the noise exactly as a launch over that tensor alone would. The clip scale
-    applies as CUDA's ``grad.mul_(scale)`` computes it, scale and product rounded to the gradient's dtype, times the
-    tensor's power-of-two grad factor, which leaves every rounding where ``grad.div_`` then the clip put it. The
+    applies as CUDA's ``grad.mul_(scale)`` computes it, scale and product rounded to the gradient's dtype. The
     divisibility flags restore what the table loads hide from the compiler: the per-element code, each element's FMA
     association included, depends on them, so a tensor matches its lone launch bit for bit only under its own flags.
     ``num_tensors`` is unspecialized, so how many tensors a launch steps selects no variant."""
@@ -137,8 +134,7 @@ def _adam_bf16_sr_kernel(
         grad_raw = tl.load(grad_base + grad_off + offsets, mask=mask)
         grad = grad_raw.to(tl.float32)
         if HAS_GRAD_SCALE:
-            grad_factor = tl.load(hparam_table + _ROW_GRAD_FACTOR * num_tensors + tensor)
-            scale = tl.load(grad_scale_ptr).to(grad_raw.dtype).to(tl.float32) * grad_factor
+            scale = tl.load(grad_scale_ptr).to(grad_raw.dtype).to(tl.float32)
             grad = (grad * scale).to(grad_raw.dtype).to(tl.float32)
         ea = tl.load(ea_base + ea_off + offsets, mask=mask).to(tl.float32)
         easq = tl.load(easq_base + easq_off + offsets, mask=mask).to(tl.float32)
@@ -170,7 +166,7 @@ def _adam_bf16_sr_kernel(
 class _FusedUpdate(NamedTuple):
     param: Tensor
     tensors: tuple[Tensor, Tensor, Tensor, Tensor]  # local p, grad, exp_avg, exp_avg_sq
-    hparams: tuple[float, float, float, float, float, float, float, float, float]  # _ROW_BETA1 .. _ROW_GRAD_FACTOR
+    hparams: tuple[float, float, float, float, float, float, float, float]  # _ROW_BETA1 .. _ROW_ONE_MINUS_BETA2
     seed: int
     divisible: tuple[bool, bool, bool, bool, bool]  # _divisibility(tensors)
 
@@ -217,13 +213,13 @@ def _specialization(divisible: Iterable[tuple[bool, ...]]) -> dict[str, bool]:
     return dict(zip(_DIVISIBILITY_FLAGS, distinct.pop(), strict=True))
 
 
-def _fused_update(p: Tensor, name: str, state: dict, group: dict, grad_factor: float = 1.0) -> _FusedUpdate:
+def _fused_update(p: Tensor, name: str, state: dict, group: dict) -> _FusedUpdate:
     tensors = (to_local(p), to_local(p.grad), to_local(state["exp_avg"]), to_local(state["exp_avg_sq"]))
     step = state["step"]
     # The kernel derives both noise streams from the first seed.
     seed = sr_seed_pair(_SR_KEY, step, sr_param_index(name))[0]
     beta1, beta2 = group["betas"]
-    hparams = (*_step_hparams(group, step), 1.0 - beta1, 1.0 - beta2, grad_factor)
+    hparams = (*_step_hparams(group, step), 1.0 - beta1, 1.0 - beta2)
     return _FusedUpdate(p, tensors, hparams, seed, _divisibility(tensors))
 
 
@@ -305,19 +301,25 @@ def _fused_adam_bf16_step(updates: Sequence[_FusedUpdate], grad_scale: Tensor | 
     """Step non-empty ``updates``, at most :func:`_tensors_per_launch` sharing a group key, in one kernel launch."""
     index, hparams, num_programs = _launch_tables(updates)
     device = updates[0].tensors[0].device
-    if grad_scale is None and any(update.hparams[_ROW_GRAD_FACTOR.value] != 1.0 for update in updates):
-        # The kernel applies a tensor's grad factor with the clip scale, so a step without a clip takes a unit one.
-        grad_scale = torch.ones((), dtype=torch.float32, device=device)
     # A pageable copy would synchronize the stream at the step's head.
     index = index.pin_memory().to(device, non_blocking=True)
     hparams = hparams.pin_memory().to(device, non_blocking=True)
     _launch_fused(updates, index, hparams, num_programs, grad_scale, skip, _tensors_per_launch(device))
 
 
+def _launch_grad_scale(grad_scale: Tensor | None, grad_factor: float, device: torch.device) -> Tensor | None:
+    """The scale of a launch whose tensors share ``grad_factor``: the clip scale times it, None for neither. The kernel
+    rounds the scale to the gradient's dtype, which commutes with a power-of-two factor."""
+    if grad_factor == 1.0:
+        return grad_scale
+    if grad_scale is None:
+        return torch.full((), grad_factor, dtype=torch.float32, device=device)
+    return grad_scale * grad_factor
+
+
 def _scaled_grad(grad: Tensor, grad_scale: Tensor | None, grad_factor: float = 1.0) -> Tensor:
-    if grad_scale is not None:
-        return grad * (grad_scale * grad_factor)
-    return grad if grad_factor == 1.0 else grad * grad_factor
+    scale = _launch_grad_scale(grad_scale, grad_factor, grad.device)
+    return grad if scale is None else grad * scale
 
 
 def _eager_adam_bf16_step(
@@ -427,8 +429,10 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
         grad_scale, self._grad_scale = self._grad_scale, None
         grad_factors, self._grad_factors = self._grad_factors, {}
         skip = self._take_step_skip(self.param_groups)
-        # A full launch goes out at once, so the GPU starts on it while the host builds the rest.
+        # A full launch goes out at once, so the GPU starts on it while the host builds the rest. A launch shares one
+        # deferred grad factor, which its scale carries.
         pending: dict[tuple, list[_FusedUpdate]] = defaultdict(list)
+        launch_scales: dict[float, Tensor | None] = {}
         fused_params = []
         for group in self.param_groups:
             # They carry the group's hyperparameters, so they live per group (and dtype).
@@ -446,13 +450,16 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
 
                 if p.dtype == torch.bfloat16 and self._use_triton and p.is_cuda:
                     fused_params.append(p)
-                    update = _fused_update(p, name, state, group, grad_factors.get(id(p), 1.0))
+                    update = _fused_update(p, name, state, group)
                     if not update.tensors[0].numel():
                         continue
-                    launch = pending[update.group_key]
+                    grad_factor = grad_factors.get(id(p), 1.0)
+                    if grad_factor not in launch_scales:
+                        launch_scales[grad_factor] = _launch_grad_scale(grad_scale, grad_factor, p.device)
+                    launch = pending[(update.group_key, grad_factor)]
                     launch.append(update)
                     if len(launch) == _tensors_per_launch(update.tensors[0].device):
-                        _fused_adam_bf16_step(launch, grad_scale, skip)
+                        _fused_adam_bf16_step(launch, launch_scales[grad_factor], skip)
                         launch.clear()
                     continue
                 beta1, beta2, step_size, bc2_sqrt, eps, wd_factor = _step_hparams(group, state["step"])
@@ -497,9 +504,9 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 denom = (exp_avg_sq.sqrt() / bc2_sqrt).add_(denom_eps)
                 p_data.addcdiv_(exp_avg, denom, value=-step_size)
 
-        for launch in pending.values():
+        for (_, grad_factor), launch in pending.items():
             if launch:
-                _fused_adam_bf16_step(launch, grad_scale, skip)
+                _fused_adam_bf16_step(launch, launch_scales[grad_factor], skip)
         if fused_params:
             torch.autograd.graph.increment_version(fused_params)
         return loss
