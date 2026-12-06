@@ -15,34 +15,27 @@ update this file in the same commit as the manifest, and state no number here th
 
 ## What changed and why
 
-The raw-text bake (`tokenize_dataset` in text mode) tokenized one document per Python call, filtered rejected rows one Python dict at a time, and sent the tokenizer to each map worker as a pickle. The changes:
+Halo's raw-text bake (`tokenize_dataset` in text mode) encoded one document per Python call and sent every map worker a pickled tokenizer. It also gave the workers equal row counts of unequal text, and dropped rejected rows in a second pass. Now the bake encodes each Arrow batch in one `encode_batch_fast` call on the Rust backend and writes `input_ids` as int32 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). Forked map workers inherit the map callable, each worker gets runs of rows with equal character counts, and rejected documents never enter the output, so no filter pass runs (`coordinated_balanced_arrow_map` in `halo/data/pipeline/coordinated_map.py`). The local Parquet sample loads through one pyarrow read into a memory-mapped Arrow IPC file while the tokenizer loads (`halo/data/sources/loading.py`). Each forked map worker also turns on the Rust tokenizer's own threads, with its share of two threads per usable CPU, while the parent stays serial, so no thread pool crosses a fork (`_MapWorkerCall` in `halo/data/pipeline/coordinated_map.py`). The same change moves `bfd` packing and the rejected-row filter of the other modes to numpy over Arrow columns, and maps inside `scratch_dataset_maps` skip the cache fingerprint.
 
-1. Text mode maps each batch of documents as a `pyarrow.Table` and writes `input_ids` as int32 and `attention_mask` as int8 (`build_text_batch_processor` in `halo/data/pipeline/text_rows.py`). For a tokenizer on the stock `TokenizersBackend` encode path, a batch is one `encode_batch_fast` call on the Rust backend.
-2. The map leaves out the rows that the rejected-row filter would drop, so text mode needs no filter pass. The remaining filter finds kept rows over Arrow columns with numpy (`find_valid_rows` in `halo/data/pipeline/rejected_rows.py`).
-3. Forked map workers inherit the map callable and do not unpickle the tokenizer (`_WorkerMapCallable` in `halo/data/pipeline/coordinated_map.py`).
-4. The raw-text map gives each worker an equal share of characters, in runs of at most 1,000 rows (`balance_row_runs`).
-5. Maps inside `scratch_dataset_maps` skip the cache fingerprint of the captured tokenizer.
-6. A local parquet file loads through a cached Arrow IPC stream (`halo/data/sources/loading.py`), and the bake loads the tokenizer and the dataset in two threads.
-7. BFD packing runs on Arrow columns (`halo/data/pipeline/bfd_pack.py`).
-8. Each forked map worker turns the Rust tokenizer threads on, with a Rayon pool of its share of two threads per usable CPU (`_MapWorkerCall` and `_rayon_threads_per_worker` in `coordinated_map.py`). The parent keeps the threads off.
+The proven `ignore_merges` switch (`can_ignore_bpe_merges`) stays off on this row, because Muse Glimmer's `tokenizer.json` already sets `ignore_merges`. This commit has no Python normalizer step, and the tokenizer has no normalizer.
 
-A pool of 16 threads in each worker made this row 1.247x slower than threads off. The share of two threads per CPU made it 1.116x faster than threads off. Both Muse `tokenizer.json` files already set `ignore_merges`, so Halo's `ignore_merges` fast path does not engage. The token ids are the same bit for bit: the kit's `batch_digests` check passes on every repeat.
+The token ids do not change. `encode_batch_fast` runs the same Rust model as the per-document call, and a tokenizer that overrides `_encode_plus` keeps the per-document call. The kit checks the output: its `batch_digests` check hashes the `input_ids` of every output row in order, with each row's length, on both commits. It passed on every repeat.
 
 ## Result
 
-6,037,020.9 text-tokens/s without the change and 12,961,152.9 text-tokens/s with it, a gain of 114.69%. The conditions:
+6,037,020.9 text-tokens/s without the change and 12,961,152.9 text-tokens/s with it, a gain of 114.69% (2.1469x). The conditions:
 
-- reference row `muse-glimmer-30b-tokenization-cpu16`, with the tokenizer of meta-models/Muse-Glimmer-30B
-- CPU only: 16 map workers on CPUs 0-15, in a B200 container on Modal
+- reference row `muse-glimmer-30b-tokenization-cpu16`, the tokenizer of meta-models/Muse-Glimmer-30B, the kit of `base_commit` `2edfc96f`
+- CPU only: 16 map workers pinned to CPUs 0-15, in a Modal container
 - data: the first 100,000 rows of FineWeb-Edu `sample-10BT`
 - 3 interleaved repeats per side; no seed, because the stage is deterministic
-- checks passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
+- every check passed on every repeat: `inputs`, `batch_digests`, `cold_launches`, `whole_launch`
 
-Measured points:
+| Point | Base (text-tokens/s) | Head (text-tokens/s) | Speedup |
+|---|---|---|---|
+| whole sample | 6,037,020.9 | 12,961,152.9 | 2.1469 |
 
-- whole sample: 6,037,020.9 -> 12,961,152.9 text-tokens/s
-
-The same code with the tokenizer threads off (commit `0a429667`) gave +86.94% in another B200 container.
+No file in the result directory names the GPU: `gpu_name` is null in `result.json`, and there is no `host.txt`. The manifest gives B200 because the hill-climb log (`competition/results/hillclimb-log.tsv`, row MU-F7) records this job as a Modal B200 container with 17 CPUs. In the kit's own clock, the head's process tree used 0.71 CPU seconds per pinned CPU and second, and the base's 0.67, so neither side used more CPU time than its 16 CPUs give.
 
 ## How to reproduce
 
@@ -50,15 +43,15 @@ The same code with the tokenizer threads off (commit `0a429667`) gave +86.94% in
 python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-It uses CPUs only, measured on a B200 node. One launch of commit `0a429667` from an empty scratch root and HF cache took 134 s in a Modal CPU container, the download and the data build included.
+The row runs on CPUs only. In the measured run, one launch took 20.6 s on our commit and 30.1 s on the base. `run.minutes` comes from a separate run from an empty scratch root and HF cache (log row MU-R1): on commit `0a429667`, this code without the thread share, it took 134 s in a Modal CPU container, the download and the data build included. This commit was not timed from an empty cache.
 
 ## What it builds on
 
-Nothing. The code is new work on top of Halo's `competition` branch at `base_commit`.
+Nothing. All of the change is our own work on Halo's `competition` branch at `base_commit`, so `builds_on` is empty.
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides `_encode_plus` stays on the per-document path. Measured on the tokenizer of meta-models/Muse-Glimmer-30B only, on Modal containers. The tokenizer load is unchanged, because all of it is inside transformers.
+Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. We measured one tokenizer, that of meta-models/Muse-Glimmer-30B, on the kit's FineWeb-Edu sample, on one host type.
 
 ## Acknowledgment
 
