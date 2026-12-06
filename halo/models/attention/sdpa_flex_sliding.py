@@ -559,6 +559,8 @@ def warm_flex_sliding_kernels(
     if effective_attn_implementation(model.config) != SDPA_FLEX_SLIDING:
         return
     if device is None:
+        if not torch.cuda.is_available():  # a host with no GPU compiles no CUDA kernel
+            return
         device = torch.device(f"cuda:{torch.cuda.current_device()}")
     if has_head_dim_beyond_flash(model.config):
         warm_chunked_attention_kernels(device, dtype)
