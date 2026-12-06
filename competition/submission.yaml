@@ -181,7 +181,8 @@ notes: >-
   to CPUs 0-15. Each measured launch took 25.5 s (head) and 41.1 s (base) from launch to exit, with the
   model and sample cached. The same commit on qwen3-4b-data-processing-cpu16 on the same host: 3,676.2 to 9,197.1
   input rows/s, gain 2.502 (+150.2%), every check passed; its result.json is the second artifact. The Rayon thread
-  share in map workers is not in this code: on 16 pinned CPUs it made this row 12.4% slower.
+  share in map workers is not in this code: in a separate A/B outside this result (HF Jobs CPU host,
+  job 6b149e7ddccc34da9455a25a) it made this row 12.4% slower.
   run.minutes counts launches with the model and sample cached; a run from an empty HF cache was not timed on this host.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-

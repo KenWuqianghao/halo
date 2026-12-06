@@ -53,7 +53,7 @@ Nothing. All of the change is our own work on Halo's `competition` branch at `ba
 
 ## Limits
 
-Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. Turning on the Rust tokenizer's threads in each map worker, as the code of the other tracks does, made this row 12.4% slower, so this code leaves them off. We measured one tokenizer, that of Qwen/Qwen3-4B-Instruct-2507, on the kit's FineWeb-Edu sample, on one host type.
+Only the raw-text mode gets faster; chat mode keeps its per-row path. A tokenizer that overrides `_encode_plus` gets only the Arrow, worker and load gains. This code leaves the Rust tokenizer's threads off in the map workers, where the code of the other tracks turns them on. We measured one tokenizer, that of Qwen/Qwen3-4B-Instruct-2507, on the kit's FineWeb-Edu sample, on one host type.
 
 ## Acknowledgment
 
