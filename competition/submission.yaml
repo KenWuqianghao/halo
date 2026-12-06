@@ -23,7 +23,7 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: "opt-hf"
+track: "ft-hf"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
@@ -31,25 +31,10 @@ track: "opt-hf"
 partner_tracks: []
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: "Raw-text tokenization in balanced Arrow batch maps, one Rust call per batch"
+title: "GoEmotions tagging with Qwen3 0.6B"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: >-
-  Halo's raw-text bake (tokenize_dataset in text mode) tokenized one document per Python call, pickled the tokenizer
-  into every map task, gave workers equal row counts of unequal text, and then filtered rejected rows one Python dict
-  at a time. Now: (1) text mode tokenizes each batch as a pyarrow.Table and writes input_ids as int32 and
-  attention_mask as int8 (build_text_batch_processor in halo/data/pipeline/text_rows.py); (2) on the stock
-  TokenizersBackend path a batch is one encode_batch_fast call on the Rust backend, and a tokenizer that overrides
-  _encode_plus keeps the per-document call; (3) where an exhaustive check of the vocabulary proves the ids cannot
-  change (can_ignore_bpe_merges), that call runs with the BPE model's ignore_merges on; (4) forked map workers
-  inherit the map callable instead of unpickling the tokenizer (_WorkerMapCallable in coordinated_map.py); (5) the
-  map splits the rows into runs of equal characters per worker and leaves rejected documents out, so no filter pass
-  runs (coordinated_balanced_arrow_map); (6) the rejected-row filter of the other modes reads Arrow columns with
-  numpy (find_valid_rows in halo/data/pipeline/rejected_rows.py); (7) a local Parquet input loads through one
-  pyarrow read into a memory-mapped Arrow IPC file (halo/data/sources/loading.py), and the bake loads it beside the
-  tokenizer; (8) the bfd pack of the bake runs on Arrow columns with numpy (halo/data/pipeline/bfd_pack.py); (9) maps
-  inside scratch_dataset_maps skip the cache fingerprint. The token ids are the same bit for bit: the kit's
-  batch_digests check passes on every repeat.
+description: ""
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -69,11 +54,11 @@ base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: "python scripts/benchmarks/reference/compare.py measure qwen3-4b-tokenization-cpu16"  # ONE command that reproduces your result
-  config: "scripts/benchmarks/reference/configs/preparation-fineweb-edu.yaml"  # path of the configuration it uses, if any
+  command: ""       # ONE command that reproduces your result
+  config: ""        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: "B200"  # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: 1        # how long the command takes on that hardware
+  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: null     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -83,20 +68,18 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: "text-tokens per second over the whole pinned text sample, on 16 pinned CPUs"  # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: "text-tokens/s"
-  baseline: 3945313.0  # headline number WITHOUT your change (base commit, or the base model)
-  value: 9252067.1     # the same WITH it
-  repeats: 3        # how many times you measured each side. At least 3.
+  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: ""
+  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
+  value: null       # the same WITH it
+  repeats: null     # how many times you measured each side. At least 3.
   seed: null
-  conditions: "reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats per side, base 2edfc96f20515d17341b90bbee25ac3186076df2, gain 2.3451 (+134.51%): the geometric mean of the speedups of the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat: inputs, batch_digests, cold_launches, whole_launch. Seconds from launch to exit, the median base/head and the head's warm-up launch: whole sample 44.0/28.5, 29.8. Seconds the head's median saves in the clock and from launch to exit: whole sample 15.1/15.5. The head's warm-up launch in the clock over its measured median: whole sample 1.04. CPU seconds in the clock per pinned CPU and second, the median base/head: whole sample 0.71/0.76 by process tree, -/- by cgroup."  # anything else that fixes the measurement: batch size, context length, sampling settings
+  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points:
-    - {label: "whole sample", baseline: 3945313.0, value: 9252067.1}
-  # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -106,11 +89,11 @@ optimization:
   # A reference row gives it (README, "Measuring an optimization").
   # You are compared with submissions of the same category. Mistral Small 4 and Nemotron have no online RL in Halo
   # yet: for them async-rl means offline RL (offline GRPO) and weight-sync means weight loading only.
-  category: "tokenization"
+  category: ""
   # We recommend FineWeb to test on. Name the dataset and subset you measured on, and if it is not FineWeb,
   # explain why in `dataset_reason`.
-  dataset: "HuggingFaceFW/fineweb-edu"
-  subset: "sample-10BT: the first 100,000 rows of sample/10BT/000_00000.parquet at revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
+  dataset: ""
+  subset: ""
   dataset_reason: ""
   post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
                     # optimization, with a link to your writeup. Recommended for your final submission.
@@ -172,24 +155,11 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
-artifacts: ["competition/results/qwen3-4b-tokenization-cpu16-b200", "competition/results/qwen3-4b-data-processing-cpu16-b200"]  # paths with logs, traces or profiles
-agents: [{name: "Claude Code", model: "claude-opus-5-5"}]  # coding agents used: - {name: "Claude Code", model: "..."}
-# notes: free form: anything else the judges should know
-notes: >-
-  Measured on Modal in a B200 container with 17 CPUs, with the kit of base_commit 2edfc96f; the row uses CPUs only.
-  The same commit on qwen3-4b-data-processing-cpu16 in the same container: 3,596.1 to 8,890.5 input rows/s, gain
-  2.4723 (+147.23%), every check passed; its result.json is the second artifact. The rates of both sides depend on the
-  host: an earlier container of the same type measured an earlier commit at 5,416,789.8 to 13,025,855.8 text-tokens/s
-  (+140.47%). Tokenizer threads inside the map workers were tried and removed: on 16 pinned CPUs they were 17% to 27%
-  slower. Each measured launch took 28.5 s (head) and 44.0 s (base) from launch to exit, with the model and sample
-  cached.
-# limitations: free form: where it does not help, what it costs, what you did not test
-limitations: >-
-  Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
-  vocabulary check proves it (Qwen3's tokenizer passes; Gemma 4's has conflicts and is refused). A tokenizer that
-  overrides _encode_plus takes the per-document path and gets only the Arrow, worker and filter gains. Measured on the
-  kit's FineWeb-Edu sample only.
+artifacts: []       # paths with logs, traces or profiles
+agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: ""           # free form: anything else the judges should know
+limitations: ""     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {model: "Qwen/Qwen3-4B-Instruct-2507", reference_row: "qwen3-4b-tokenization-cpu16"}  # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {"model": "Qwen/Qwen3-0.6B"}
