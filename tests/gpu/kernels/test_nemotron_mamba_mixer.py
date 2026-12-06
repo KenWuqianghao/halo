@@ -223,6 +223,24 @@ def test_the_scan_inputs_equal_eager(device: torch.device, dt_limit: tuple[float
     assert all(error <= _SCAN_INPUT_GRAD_REL for error in errors.values()), errors
 
 
+def test_a_nan_time_step_stays_nan(device: torch.device) -> None:
+    """A NaN time step must reach the output as eager's does, so the step guard sees it."""
+    heads, head_dim, groups, state = 8, 64, 2, 128
+    generator = torch.Generator(device=device).manual_seed(_SEED)
+
+    def leaf(*shape, dtype=torch.bfloat16):
+        return torch.randn(*shape, generator=generator, device=device, dtype=torch.float32).to(dtype)
+
+    x, dt = leaf(1, 256, heads, head_dim), leaf(1, 256, heads)
+    dt[0, 100, 3] = float("nan")
+    args = (x, dt, -torch.exp(leaf(heads, dtype=torch.float32)), leaf(1, 256, groups, state))
+    args += (leaf(1, 256, groups, state), leaf(heads), leaf(heads, dtype=torch.float32))
+    eager = _eager_input_scan(*args, (0.0, float("inf")))
+    ours = mamba_chunk_scan_fla(*args, None, True, (0.0, float("inf")), False)[0]
+    assert eager.isnan().any(), "the eager chain no longer propagates a NaN time step"
+    assert torch.equal(ours.isnan(), eager.isnan())
+
+
 def _checkpointed(block, use_reentrant: bool | None):
     """The layer's own checkpoint path, as a trainer enables it."""
     block.gradient_checkpointing = use_reentrant is not None
@@ -313,6 +331,7 @@ def run(ctx):
             f"the_scan_inputs_equal_eager[{dt_limit}]",
             functools.partial(test_the_scan_inputs_equal_eager, device, dt_limit),
         )
+    record_check(checks, "a_nan_time_step_stays_nan", functools.partial(test_a_nan_time_step_stays_nan, device))
     for use_reentrant in (True, False):
         for name, lengths in (("whole_row", None), ("documents", _DOCUMENTS["even"])):
             record_check(
