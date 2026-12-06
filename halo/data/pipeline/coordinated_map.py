@@ -74,6 +74,8 @@ _TRL_PACKERS = {
     "bfd_split": functools.partial(pack_bfd, on_seq_length_overflow="split"),
     "wrapped": _pack_wrapped_with_document_lengths,
 }
+# The strategies whose pack keeps only the first ``seq_length`` ids of a longer document.
+_TRUNCATING_PACK_STRATEGIES = frozenset({"bfd"})
 
 # Fewer batches per worker costs more in process startup and shard concatenation than parallel pack saves.
 _MIN_BATCHES_PER_PACK_WORKER = 12
@@ -676,6 +678,12 @@ def _pack_batches(batch_starts: pa.Table, rows: Dataset, seq_length: int, strate
             for start in starts
         ]
     )
+
+
+def find_packed_row_budget(strategy: str, seq_length: int) -> int | None:
+    """The ids of each document row a ``strategy`` pack keeps: the first ``seq_length``, or None where it keeps them
+    all."""
+    return seq_length if strategy in _TRUNCATING_PACK_STRATEGIES else None
 
 
 def coordinated_pack(

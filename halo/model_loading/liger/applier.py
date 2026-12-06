@@ -15,7 +15,12 @@ from liger_kernel.transformers.auto_model import MODEL_TYPE_TO_APPLY_LIGER_FN
 
 from halo.model_loading.liger.cross_entropy import patch_loss_utils_cross_entropy
 from halo.model_loading.liger.family_specs import LigerFamilySpec
-from halo.model_loading.liger.fused_modules import GLU_FLAGS, apply_fused_modules, apply_fused_modules_to_model
+from halo.model_loading.liger.fused_modules import (
+    GLU_FLAGS,
+    apply_composite_fused_loss,
+    apply_fused_modules,
+    apply_fused_modules_to_model,
+)
 from halo.model_loading.liger.upstream_outputs import ensure_folded_output_classes
 from halo.model_loading.remote_code import register_remote_class_hook
 from halo.runtime.ranks import is_global_main_process
@@ -54,7 +59,11 @@ class LigerApplier:
         self.upstream = _upstream_applier(spec) if spec.delegates_to_upstream else None
         # Never handed to upstream as given: its CE branch rebinds `torch.nn.functional.cross_entropy`
         # for the whole process (the scoped patch serves CE instead), and the roles the spec took over.
+        # A spec that installs its own fused forward must also keep FLCE: upstream's reapply at train()
+        # would replace that forward with one that ignores the chunk budget.
         self.withheld = ("cross_entropy", *spec.upstream_off)
+        if spec.causal_lm:
+            self.withheld = (*self.withheld, "fused_linear_cross_entropy")
         # Resolved once, so the signature the dispatch reads and a call's defaults share one source.
         self.defaults = dict(self._declared_parameters())
         self.__signature__ = inspect.Signature(
@@ -120,6 +129,7 @@ class LigerApplier:
 
         if spec.modeling_module:
             patched += apply_fused_modules(importlib.import_module(spec.modeling_module), spec, flags)
+        patched += apply_composite_fused_loss(spec, flags)
         if spec.remote_classes:
             # The modeling module does not exist until transformers loads the remote file.
             patch_remote_modules(spec.remote_classes, lambda module: apply_fused_modules(module, spec, flags))

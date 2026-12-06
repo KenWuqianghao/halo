@@ -217,10 +217,12 @@ def tokenize_dataset(
     split_name: str = "train",
     *,
     eos_token_ids: frozenset[int] | None = None,
+    kept_ids: int | None = None,
 ) -> Dataset:
     """Input_ids and attention_mask, plus labels under ``train_on_completions_only``; resolves unset terminators.
     Refuses ``reasoning_effort_field`` under a template that renders no level, as run setup does, since a run training
-    the baked rows renders none of them."""
+    the baked rows renders none of them. In text mode, ``kept_ids`` (:func:`find_packed_row_budget`) cuts each row to
+    the ids the pack that follows keeps."""
     reject_unrendered_reasoning_effort(tokenizer, config.reasoning_effort_field)
     tokenizer = resolve_tokenizer_backend(tokenizer, config.tokenizer_backend)
     if config.mode != "text" and eos_token_ids is None:
@@ -249,6 +251,7 @@ def tokenize_dataset(
             text_field=config.text_field,
             append_eos=config.append_eos,
             truncate=not config.pack_sequences,
+            kept_ids=kept_ids,
         )
         tokenized = coordinated_balanced_arrow_map(
             dataset,
