@@ -358,10 +358,15 @@
    "causal_lm": [
     "Mistral4ForCausalLM"
    ],
+   "composite_module": "transformers.models.mistral3.modeling_mistral3",
+   "composite_causal_lm": [
+    "Mistral3ForConditionalGeneration"
+   ],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
-   "flce_default": false,
+   "flce_default": true,
+   "flce_min_fp32_logits_bytes": 8589934592,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -382,10 +387,13 @@
    "causal_lm": [
     "ZayaForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -404,10 +412,13 @@
    "causal_lm": [
     "DeepseekV4ForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": true,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -430,10 +441,13 @@
    "causal_lm": [
     "Glm4MoeLiteForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -456,10 +470,13 @@
    "causal_lm": [
     "LagunaForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": true,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [
     "LagunaRMSNorm",
     "LagunaMLP",
@@ -486,10 +503,13 @@
    ],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -510,10 +530,13 @@
    "causal_lm": [
     "NemotronHForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": true,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -533,10 +556,13 @@
    ],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": []
@@ -558,10 +584,13 @@
     "Qwen3_5MoeMLP"
    ],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": [
@@ -584,10 +613,13 @@
     "Qwen3NextMLP"
    ],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": [
@@ -608,10 +640,13 @@
    "causal_lm": [
     "Qwen4ExpForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": true,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -630,10 +665,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": [
@@ -654,10 +692,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": [
@@ -680,10 +721,13 @@
     "Gemma4TextMLP"
    ],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": true,
    "upstream_off": [
@@ -704,10 +748,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -727,10 +774,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -753,10 +803,13 @@
     "Inkling2ForCausalLM",
     "Inkling2ForConditionalGeneration"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": true,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -779,10 +832,13 @@
     "Inkling2LoopForCausalLM",
     "Inkling2LoopForConditionalGeneration"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": true,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": true,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -803,10 +859,13 @@
    "causal_lm": [
     "Lfm2ForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": true,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -827,10 +886,13 @@
    "causal_lm": [
     "Lfm2MoeForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": true,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -851,10 +913,13 @@
    "causal_lm": [
     "Cohere2ForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -877,10 +942,13 @@
    "causal_lm": [
     "Cohere2MoeForCausalLM"
    ],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -900,10 +968,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -923,10 +994,13 @@
    "gated_rms_norm": [],
    "glu_mlp": [],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [],
    "delegates_to_upstream": false,
    "upstream_off": []
@@ -948,10 +1022,13 @@
     "BailingMoeV2MLP"
    ],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [
     "BailingMoeV2RMSNorm",
     "BailingMoeV2MLP"
@@ -975,10 +1052,13 @@
     "BailingMoeV3MLP"
    ],
    "causal_lm": [],
+   "composite_module": "",
+   "composite_causal_lm": [],
    "fp32_logits": false,
    "router_aux_loss_in_head": false,
    "rope": false,
    "flce_default": false,
+   "flce_min_fp32_logits_bytes": 0,
    "remote_classes": [
     "BailingMoeV3RMSNorm",
     "BailingMoeV3MLP"
