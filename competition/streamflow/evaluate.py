@@ -286,6 +286,7 @@ def _parse_args() -> argparse.Namespace:
 def main() -> None:
     args = _parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logger.setLevel(logging.INFO)
 
     dataset, data_identity = _load_evaluation_data(
         args.data, split=args.split, revision=args.data_revision, offset=args.offset, limit=args.limit
@@ -323,7 +324,9 @@ def main() -> None:
     model_names = ("base", "adapter") if args.adapter else ("base",)
     scores = {name: [] for name in model_names}
     cases = []
-    with torch.inference_mode():
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = args.output.with_suffix(".cases.jsonl")
+    with torch.inference_mode(), partial_path.open("w", buffering=1, encoding="utf-8") as partial:
         for index, row in enumerate(dataset, start=1):
             case_id, task = row["id"], row["task"]
             target = _parse_json(row["target_json"])
@@ -337,7 +340,8 @@ def main() -> None:
             )
             inputs = run_vlm_processor(processor, [prompt], [[row["image"]]]).to(device, dtype=torch.bfloat16)
             prompt_width = inputs["input_ids"].size(1)
-            trials = [{"seed": seed, "generation_seed": _case_seed(case_id, seed)} for seed in args.seeds]
+            pair_id = row.get("pair_id")
+            trials = [{"seed": seed, "generation_seed": _case_seed(pair_id or case_id, seed)} for seed in args.seeds]
             for name in model_names:
                 adapter_state = model.disable_adapter() if args.adapter and name == "base" else nullcontext()
                 with adapter_state:
@@ -358,7 +362,11 @@ def main() -> None:
                             **asdict(result),
                         }
                         scores[name].append((task, result))
-            cases.append({"id": case_id, "task": task, "target": target, "trials": trials})
+            case = {"id": case_id, "task": task, "target": target, "trials": trials}
+            if pair_id:
+                case["pair_id"] = pair_id
+            cases.append(case)
+            partial.write(json.dumps(case, allow_nan=False) + "\n")
             logger.info("Scored case %s (%d/%d)", case_id, index, len(dataset))
 
     report = {
@@ -376,7 +384,6 @@ def main() -> None:
         "paired": _paired_delta(cases) if args.adapter else None,
         "cases": cases,
     }
-    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     logger.info("Wrote evaluation report to %s", args.output)
 
