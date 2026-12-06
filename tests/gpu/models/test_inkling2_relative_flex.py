@@ -3,6 +3,7 @@
 batch whose rows outrun the sliding window and the relative extent and one of which is left-padded, at 48 and at 300
 tokens; a packed row of three documents scores each document as that document alone, in its logits and its gradients;
 the tiny Inkling-2-Mini, whose looped layers run three times, does both at 48 tokens;
+the patched relative bias emits contiguous logits equal to upstream's transposed product;
 one Inkling-2-Small attention call at 8,192 tokens runs forward and backward faster and in less memory than eager; and
 at 2,048 tokens its bf16 gradients are no further from the fp64 eager attention's than the bf16 eager attention's."""
 
@@ -229,6 +230,54 @@ def check_bf16_against_fp64() -> None:
     )
 
 
+def check_compact_logits_are_contiguous_and_upstreams() -> None:
+    """The patched relative bias at Inkling-2-Mini's dims (24 heads, 16 relative dims, extent 1024) in bf16, 4,096
+    tokens: the logits leave the projection contiguous and equal upstream's transposed product, as do the gradients of
+    the hidden states and of the profile bank. Logs the forward-and-backward time of both forms."""
+    heads, hidden_size, length = 24, 2304, 4096
+    config = inkling2_modeling.Inkling2TextConfig(hidden_size=hidden_size, d_rel=16, rel_extent=1024)
+    torch.manual_seed(5)
+    bias = inkling2_modeling.Inkling2RelativePositionBias(config, heads, config.rel_extent, log_scaling=True)
+    torch.nn.init.normal_(bias.proj, std=0.5)
+    bias = bias.to(DEV, torch.bfloat16)
+    bias.emits_compact_logits = True
+    generator = torch.Generator(device=DEV).manual_seed(6)
+    hidden = torch.randn(1, length, hidden_size, device=DEV, generator=generator).to(torch.bfloat16)
+    probe = torch.randn(1, heads, length, config.rel_extent, device=DEV, generator=generator).to(torch.bfloat16)
+    position_ids = torch.arange(length, device=DEV).unsqueeze(0)
+    distance = torch.zeros((), dtype=torch.long, device=DEV).expand(length, length)
+
+    def patched(states_in: torch.Tensor) -> torch.Tensor:
+        return bias(states_in, distance, position_ids)
+
+    def upstream(states_in: torch.Tensor) -> torch.Tensor:
+        states = bias.linear(states_in).view(1, length, heads, -1)
+        return (bias.norm(states, position_ids) @ bias.proj).transpose(1, 2)
+
+    def run(form) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        states_in = hidden.clone().requires_grad_()
+        bias.proj.grad = None
+        logits = form(states_in)
+        logits.backward(probe)
+        return logits.detach(), states_in.grad, bias.proj.grad.clone()
+
+    got, want = run(patched), run(upstream)
+    assert got[0].is_contiguous() and got[0].shape == (1, heads, length, config.rel_extent)
+    differing = [(a != b).float().mean().item() for a, b in zip(got, want, strict=True)]
+    times = {
+        name: _time_and_peak(lambda form=form: run(form))[0]
+        for name, form in (("upstream", upstream), ("patched", patched))
+    }
+    log(
+        f"  share of differing elements (logits, hidden gradient, bank gradient): {differing}; fwd+bwd "
+        f"upstream {times['upstream']:.2f} ms, patched {times['patched']:.2f} ms"
+    )
+    assert torch.equal(got[0], want[0]), "the logits differ from upstream's transposed product"
+    for name, a, b in zip(("hidden", "profile bank"), got[1:], want[1:], strict=True):
+        gap = ((a.float() - b.float()).abs().max() / b.float().abs().max()).item()
+        assert gap < 2**-6, f"the {name} gradient differs from upstream's by {gap:.2e}"
+
+
 @gpu_test_main(exact_world_size=1, prefix="inkling2_relative_flex", partial_state=False)
 def run(ctx) -> dict:
     apply_inkling2_patches()
@@ -240,6 +289,9 @@ def run(ctx) -> dict:
     record_check(checks, "mini_matches_eager", lambda: check_matches_eager(family="inkling2_loop_text"))
     record_check(
         checks, "mini_packed_documents_stay_apart", lambda: check_packed_documents_stay_apart("inkling2_loop_text")
+    )
+    record_check(
+        checks, "compact_logits_are_contiguous_and_upstreams", check_compact_logits_are_contiguous_and_upstreams
     )
     record_check(checks, "speed_and_memory", check_speed_and_memory)
     record_check(checks, "bf16_against_fp64", check_bf16_against_fp64)

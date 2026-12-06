@@ -15,6 +15,7 @@ from halo.models.attention import sdpa_flex_sliding
 from halo.models.attention.backend_setup import patch_sdpa_for_wide_heads
 from halo.models.attention.sdpa_flex_sliding import register_flex_sliding_attention, warm_flex_sliding_kernels
 from tests.common.attention_stubs import causal_attention
+from tests.common.flex_sliding import compiles_tuned_width
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.models import TINY_GEMMA4_WIDE_HEAD_CONFIG, TINY_STEP3P7_CONFIG, TINY_STEP3P7_VISION_CONFIG
 from tests.common.numerics import fro_rel_err
@@ -296,7 +297,10 @@ def test_a_warmed_gemma4_past_the_budget_runs_without_compiling():
                 model(**batch, use_cache=False)
     assert len(calls) == 3 * 2 * GEMMA4_GLOBAL_LAYERS, "premise: every global layer ran the per-document kernel"
     graphs = counters["stats"]["unique_graphs"]
-    assert graphs == 2 * len(sdpa_flex_sliding.flex_attention_calls(model)), f"{graphs} compiled graphs"
+    flex_calls = sdpa_flex_sliding.flex_attention_calls(model)
+    assert {call.head_dim for call in flex_calls} == {256}, "premise: FlexAttention serves the 256-wide heads alone"
+    # A device that compiles no 256-wide kernel warms none: its sliding layers run SDPA.
+    assert graphs == (2 * len(flex_calls) if compiles_tuned_width() else 0), f"{graphs} compiled graphs"
 
 
 def _rms_normed(*shape, generator) -> torch.Tensor:
@@ -411,11 +415,11 @@ def run(ctx) -> dict:
         "step3p7_single_document_full_layers_keep_sdpa",
         lambda: test_step3p7_matches_sdpa(_packed([300]), flex_calls=LAYERS // 2),
     )
-    # Each row runs alone, so every layer calls FlexAttention once per row.
+    # One call serves the batch, so every layer calls FlexAttention once for the two rows.
     record_check(
         checks,
         "step3p7_padded_matches_sdpa",
-        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=2 * LAYERS),
+        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=LAYERS),
     )
     record_check(checks, "real_shapes_match_fp64_no_worse_than_sdpa", test_real_shapes_match_fp64_no_worse_than_sdpa)
     record_check(checks, "documents_are_isolated_bitwise", test_documents_are_isolated_bitwise)

@@ -8,6 +8,7 @@ import torch.nn as nn
 from halo.kernels.inkling2_residuals import (
     _residual_block_h,
     fused_attention_residual,
+    fused_gate_norm_concat,
     fused_message_gate_blend,
 )
 
@@ -24,6 +25,11 @@ def test_fused_attention_residual_returns_none_on_cpu_or_weighted_norm():
     queries = torch.randn(3, 16)
     norm = nn.Module()
     assert fused_attention_residual(blocks, partial, queries, norm) is None
+
+
+def test_fused_gate_norm_concat_returns_none_on_cpu():
+    hidden, message = torch.randn(2, 5, 16), torch.randn(2, 5, 16)
+    assert fused_gate_norm_concat(hidden, message, 1e-6, torch.float32) is None
 
 
 def test_fused_message_gate_blend_matches_eager_on_cpu():
