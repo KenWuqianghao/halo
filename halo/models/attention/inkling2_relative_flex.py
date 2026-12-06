@@ -1,7 +1,8 @@
 """The ``inkling2_relative_flex`` attention: Inkling 2's attention layers on compiled FlexAttention, the relative
 logits read per score at their compact ``[batch, heads, q_len, rel_extent]`` size, the sinks applied from the softmax
 normalizer, and causality, the sliding window, padding and packed documents in one block mask per batch and forward. A
-KV-cache decode step runs the eager attention."""
+full layer's keys past the relative extent run on causal flash when the row is one document. A KV-cache decode step
+runs the eager attention."""
 
 from __future__ import annotations
 
@@ -16,6 +17,13 @@ from torch.nn.attention.flex_attention import AuxRequest, BlockMask, create_bloc
 from transformers.masking_utils import ALL_MASK_ATTENTION_FUNCTIONS, eager_mask, flash_attention_mask
 from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 
+from halo.models.attention.inkling2_far_flash import (
+    dense_far_geometry,
+    merge_disjoint_attention,
+    merge_far_flash,
+    warm_far_flash,
+)
+
 logger = logging.getLogger(__name__)
 
 INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
@@ -23,6 +31,7 @@ INKLING2_RELATIVE_FLEX = "inkling2_relative_flex"
 # Set on the forward's ``position_ids``, so every layer and the checkpoint recompute share the masks and they are freed
 # with the forward.
 _BLOCK_MASKS_ATTR = "_inkling2_relative_flex_block_masks"
+_ONE_DOCUMENT_ATTR = "_inkling2_relative_flex_one_document"
 
 # Inkling-2-Mini's are transformers' copies of Inkling 2's, classes of their own.
 _ATTENTION_CLASSES = (
@@ -156,20 +165,23 @@ def _attend(
     return out, aux.lse
 
 
-def _merge_disjoint_attention(
-    near: torch.Tensor, near_lse: torch.Tensor, far: torch.Tensor, far_lse: torch.Tensor
-) -> tuple[torch.Tensor, torch.Tensor]:
-    """The fp32 output and the lse of one softmax over two disjoint key sets, from each set's output and lse. A query
-    that reaches no key in either keeps lse -inf and a zero output."""
-    # The result does not depend on the shift, so it carries no gradient.
-    top = torch.maximum(near_lse, far_lse).detach()
-    top = torch.where(torch.isfinite(top), top, 0.0)
-    near_weight, far_weight = torch.exp(near_lse - top), torch.exp(far_lse - top)
-    total = near_weight + far_weight
-    reached = total > 0
-    total = torch.where(reached, total, 1.0)
-    out = near.float() * (near_weight / total).unsqueeze(-1) + far.float() * (far_weight / total).unsqueeze(-1)
-    return out, torch.where(reached, top + torch.log(total), -torch.inf)
+def _one_document(position_ids: torch.Tensor, batch: int, length: int) -> bool:
+    """True when no row restarts inside ``length``. Cached on ``position_ids`` so a step syncs once, not per layer."""
+    cache = getattr(position_ids, _ONE_DOCUMENT_ATTR, None)
+    if cache is None:
+        cache = {}
+        setattr(position_ids, _ONE_DOCUMENT_ATTR, cache)
+    key = (batch, length)
+    if key in cache:
+        return cache[key]
+    rows = position_ids
+    one = rows.ndim == 2 and rows.shape[-1] >= length and rows.shape[0] in (1, batch)
+    if one and length > 1:
+        if rows.shape[0] == 1 and batch > 1:
+            rows = rows.expand(batch, -1)
+        one = not bool((rows[:, 1:length] == 0).any().item())
+    cache[key] = one
+    return one
 
 
 def inkling2_relative_flex_mask(batch_size: int, q_length: int, kv_length: int, **kwargs) -> torch.Tensor | None:
@@ -241,6 +253,17 @@ def inkling2_relative_flex_attention(
     # Past the relative extent a score has no bias, so a layer that reaches further attends there without the
     # score_mod, whose captured-bias gradient costs an atomic per score, and the two parts merge by their normalizers.
     split = length > extent and (sliding_window is None or sliding_window > extent)
+    # A window still limits the far keys, and a packed row or a padding mask is not one causal block.
+    use_far_flash = split and dense_far_geometry(
+        sliding_window=sliding_window,
+        attention_mask=attention_mask,
+        one_document=_one_document(position_ids, batch, length),
+        head_dim=query.shape[-1],
+        q_heads=query.shape[1],
+        kv_heads=key.shape[1],
+        dtype=query.dtype,
+        cuda=query.is_cuda,
+    )
     near_window = extent if split else sliding_window
     padding = max(_MIN_ROW_LENGTH - length, 0)
     if padding:
@@ -259,10 +282,23 @@ def inkling2_relative_flex_attention(
     with torch.set_grad_enabled(records_grad), torch.autocast(query.device.type, enabled=False):
         near_mask = _batch_block_masks(position_ids, attention_mask, near_window, batch, length)
         out, lse = _attend(query, key, value, near_mask, scaling, position_bias)
+        if use_far_flash:
+            merged = merge_far_flash(
+                out[:, :, :length],
+                lse[:, :, :length],
+                query[:, :, :length],
+                key[:, :, :length],
+                value[:, :, :length],
+                sinks,
+                scaling,
+                extent,
+            )
+            if merged is not None:
+                return merged, None
         if split:
             far_mask = _batch_block_masks(position_ids, attention_mask, sliding_window, batch, length, lag=extent)
             far_out, far_lse = _attend(query, key, value, far_mask, scaling, None)
-            out, lse = _merge_disjoint_attention(out, lse, far_out, far_lse)
+            out, lse = merge_disjoint_attention(out, lse, far_out, far_lse)
     out, lse = out[:, :, :length], lse[:, :, :length]
     # A query with no key in reach has lse -inf, so a zero share: it attends to the sink alone, as on the eager path.
     sink_share = torch.sigmoid(lse - sinks.squeeze(-1).float())
@@ -329,6 +365,18 @@ def warm_inkling2_relative_flex_kernels(
             )
             if records_grad:
                 out.sum().backward()
+            if batch == 1:
+                warm_far_flash(
+                    heads=call.heads,
+                    kv_heads=call.kv_heads,
+                    head_dim=call.head_dim,
+                    extent=call.extent,
+                    seq=seq,
+                    scale=call.scaling,
+                    dtype=dtype,
+                    device=device,
+                    records_grad=records_grad,
+                )
     logger.info(
         f"Compiled the {INKLING2_RELATIVE_FLEX} FlexAttention kernels of {len(calls)} call(s) (training and "
         "forward-only, one row and several)"
