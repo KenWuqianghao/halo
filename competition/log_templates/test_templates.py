@@ -1,0 +1,41 @@
+"""Check source extraction and canonical log templates."""
+
+from random import Random
+
+from competition.log_templates.cases import extract, mask_patterns, render, score_template
+
+
+def test_extract_keeps_literals_and_conversions():
+    source = """
+import logging as log
+logger = log.getLogger(__name__)
+logger.warning("cache 2.0: %s (%d bytes), 100%%", path, size)
+logger.debug(f"Loaded {device!r} with {elapsed:.2f} seconds")
+logger.info("fixed protocol 2.0")
+logger.error("unbound %s")
+other.info("ignore the non-logger: %s", name)
+logger.info(f"Adjacent {left}{right}")
+"""
+    cases = list(extract(source))
+    assert [case.template for case in cases] == [
+        "cache 2.0: <*> (<*> bytes), 100%",
+        "Loaded <*> with <*> seconds",
+        "fixed protocol 2.0",
+    ]
+    message, spans = render(cases[0], Random(10), "train")
+    assert message.startswith("cache 2.0: ")
+    assert message.endswith(" bytes), 100%")
+    assert len(spans) == 2
+    assert message[slice(*spans[1])].isdigit()
+
+
+def test_scoring_rejects_literal_edits_and_aligns_repeated_values():
+    message = "abc copied to abc"
+    assert score_template(message, "<*> copied to <*>", [(0, 3), (14, 17)]) == (2, 2)
+    assert score_template(message, "<*> renamed to <*>", [(0, 3), (14, 17)]) == (0, 2)
+    assert score_template(message, "<*>", [(0, 3), (14, 17)]) == (0, 1)
+    assert score_template("fixed", "fixed", []) == (0, 0)
+
+
+def test_masking_baseline_retains_punctuation():
+    assert mask_patterns("Read /tmp/report.csv, 921 bytes at 192.0.2.1.") == "Read <*>, <*> bytes at <*>."
