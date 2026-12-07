@@ -1567,6 +1567,9 @@ MANIFEST: dict[str, TestSpec] = {
     "parallelism/tp/test_replay_mask_tp_broadcast.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "tp"), timeout=300
     ),
+    "parallelism/tp/test_tp_family_kernels.py": TestSpec(
+        nproc=2, markers=("gpu", "core", "2gpu", "tp", "muse", "qwen3"), timeout=600
+    ),
     # nproc=2 is pure TP. At nproc=4 (TP+DP) FSDP2 hides the plain-slice/replica distinction the TP grad-norm
     # classification depends on.
     "parallelism/tp/test_tp_family_vs_reference.py": TestSpec(
