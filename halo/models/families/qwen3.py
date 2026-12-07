@@ -106,7 +106,7 @@ def _attention_forward(self, hidden_states, position_embeddings, attention_mask,
 
 def _kernel_head_layouts(model: nn.Module) -> set[tuple[int, int, int]]:
     """``(head width, query heads, key heads)`` of each patched attention as this rank runs it: a TP shard projects
-    its share of the heads, which the kernel compiles for."""
+    its share of the heads, which the kernel compiles for, so the TP plan is applied before this reads them."""
     calls = {attention_call(module) for module in model.modules() if type(module).forward is _attention_forward}
     return {
         (call.head_dim, call.heads, call.kv_heads)

@@ -129,6 +129,17 @@ def _kernel_layouts_run(model, input_ids) -> set[tuple[int, int, int]]:
     return seen
 
 
+def _warmed_layouts(model) -> set[tuple[int, int, int]]:
+    """What ``warm_qwen3_kernels`` compiles, its parameter read as a CUDA one."""
+    cuda = types.SimpleNamespace(device=torch.device("cuda"))
+    with (
+        mock.patch.object(model, "parameters", lambda: iter([cuda])),
+        mock.patch.object(qwen3, "warm_rms_norm_rotary_kernels") as warm,
+    ):
+        qwen3.warm_qwen3_kernels(model)
+    return {call.args[1:] for call in warm.call_args_list}
+
+
 def _tp_warm_keys_worker(rank, checkpoint):
     """COLLECTIVE. At tp_size 2 each rank projects half the heads, and the warm-up keys the kernel on that half."""
     model_preparation.apply_family_patches(Qwen3Config.from_pretrained(checkpoint), None)
@@ -144,7 +155,7 @@ def _tp_warm_keys_worker(rank, checkpoint):
     config = model.config
     expected = {(config.head_dim, config.num_attention_heads // 2, config.num_key_value_heads // 2)}
     input_ids = torch.randint(0, config.vocab_size, (1, 16), generator=torch.Generator().manual_seed(0))
-    assert qwen3._kernel_head_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
+    assert _warmed_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
 
 
 def test_the_warm_up_keys_the_kernel_on_the_heads_each_rank_runs(tmp_path):
@@ -152,7 +163,7 @@ def test_the_warm_up_keys_the_kernel_on_the_heads_each_rank_runs(tmp_path):
     input_ids = torch.randint(0, 64, (1, 12))
     config = model.config
     expected = {(config.head_dim, config.num_attention_heads, config.num_key_value_heads)}
-    assert qwen3._kernel_head_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
+    assert _warmed_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
     build_tiny_family_checkpoint(TINY_DENSE_FAMILY, str(tmp_path))
     run_gloo_ranks(_tp_warm_keys_worker, 2, str(tmp_path), pg_timeout=timedelta(seconds=60))
 

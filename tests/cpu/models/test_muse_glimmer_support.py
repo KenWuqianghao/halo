@@ -297,9 +297,8 @@ def test_every_list_a_pipeline_backbone_reads_by_position_is_gated():
 # --- Tensor parallelism ----------------------------------------------------------------------------------------------
 
 
-def _tp_worker(rank, checkpoint):
-    """COLLECTIVE. The composite loaded under the toolkit's TP plan at tp_size 2 against itself unsharded: logits and
-    every decoder gradient. The plan shards the attention gate beside Q/K/V and keeps the normed embedding whole."""
+def _tp2_and_reference(checkpoint):
+    """COLLECTIVE. The composite loaded under the toolkit's TP plan at tp_size 2, and unsharded, in fp32."""
     mesh = build_dp_tp_mesh(2, 1, device_type="cpu")
     config = AutoConfig.from_pretrained(checkpoint)
     with toolkit_tp_plan(AutoModelForImageTextToText, config), tp_loading._toolkit_tp_mesh(mesh, tp_submesh(mesh)):
@@ -313,6 +312,23 @@ def _tp_worker(rank, checkpoint):
     finish_hf_tp_load(model, mesh, 2)
     reference = AutoModelForImageTextToText.from_pretrained(checkpoint, dtype=torch.float32)
     finalize_loaded_model(reference, weights_dir=checkpoint)
+    return model, reference
+
+
+def _assert_decoder_grads_match(model, reference) -> None:
+    """COLLECTIVE. Every language-model gradient of ``model``, TP shards gathered, against ``reference``'s."""
+    grads = dict(reference.named_parameters())
+    for name, parameter in model.named_parameters():
+        if ".language_model." not in name:
+            continue
+        grad = parameter.grad.full_tensor() if isinstance(parameter.grad, DTensor) else parameter.grad
+        torch.testing.assert_close(grad, grads[name].grad, atol=3e-6, rtol=3e-5, msg=name)
+
+
+def _tp_worker(rank, checkpoint):
+    """COLLECTIVE. The composite loaded under the toolkit's TP plan at tp_size 2 against itself unsharded: logits and
+    every decoder gradient. The plan shards the attention gate beside Q/K/V and keeps the normed embedding whole."""
+    model, reference = _tp2_and_reference(checkpoint)
     attention = model.model.language_model.layers[0].self_attn
     assert all(isinstance(getattr(attention, name).weight, DTensor) for name in ("q_proj", "gate_proj", "o_proj"))
     embedding = model.get_input_embeddings().weight
@@ -325,12 +341,7 @@ def _tp_worker(rank, checkpoint):
         logits = model(input_ids=ids, use_cache=False).logits
         expected = reference(input_ids=ids, use_cache=False).logits
     torch.testing.assert_close(logits, expected, atol=2e-6, rtol=2e-5)
-    grads = dict(reference.named_parameters())
-    for name, parameter in model.named_parameters():
-        if ".language_model." not in name:
-            continue
-        grad = parameter.grad.full_tensor() if isinstance(parameter.grad, DTensor) else parameter.grad
-        torch.testing.assert_close(grad, grads[name].grad, atol=3e-6, rtol=3e-5, msg=name)
+    _assert_decoder_grads_match(model, reference)
 
 
 def test_tp2_on_the_toolkit_plan_reproduces_the_unsharded_composite(tmp_path):
@@ -356,19 +367,7 @@ def _tp_head_kernel_worker(rank, checkpoint):
     """COLLECTIVE. At tp_size 2 every attention hands its query and key heads, one key head a rank, to the head kernel
     (a CPU stand-in here), and the logits and decoder gradients still match the unsharded composite."""
     muse_glimmer.apply_muse_glimmer_patches()
-    mesh = build_dp_tp_mesh(2, 1, device_type="cpu")
-    config = AutoConfig.from_pretrained(checkpoint)
-    with toolkit_tp_plan(AutoModelForImageTextToText, config), tp_loading._toolkit_tp_mesh(mesh, tp_submesh(mesh)):
-        model = AutoModelForImageTextToText.from_pretrained(
-            checkpoint,
-            config=config,
-            distributed_config=DistributedConfig(tp_plan="auto", tp_size=2),
-            dtype=torch.float32,
-        )
-    finalize_loaded_model(model, weights_dir=checkpoint)
-    finish_hf_tp_load(model, mesh, 2)
-    reference = AutoModelForImageTextToText.from_pretrained(checkpoint, dtype=torch.float32)
-    finalize_loaded_model(reference, weights_dir=checkpoint)
+    model, reference = _tp2_and_reference(checkpoint)
     gate = muse_glimmer._runs_head_kernel
 
     def gate_on_cpu(*args):
@@ -395,12 +394,7 @@ def _tp_head_kernel_worker(rank, checkpoint):
     expected = reference(input_ids=ids, labels=ids, use_cache=False)
     expected.loss.backward()
     torch.testing.assert_close(output.logits.detach(), expected.logits.detach(), atol=2e-6, rtol=2e-5)
-    grads = dict(reference.named_parameters())
-    for name, parameter in model.named_parameters():
-        if ".language_model." not in name:
-            continue
-        grad = parameter.grad.full_tensor() if isinstance(parameter.grad, DTensor) else parameter.grad
-        torch.testing.assert_close(grad, grads[name].grad, atol=3e-6, rtol=3e-5, msg=name)
+    _assert_decoder_grads_match(model, reference)
 
 
 def test_tp2_runs_the_head_kernel_on_each_ranks_heads(tmp_path):
