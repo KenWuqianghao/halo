@@ -787,6 +787,9 @@ MANIFEST: dict[str, TestSpec] = {
     "parallelism/combined/test_ep_tp_replicated_grad_sync.py": TestSpec(
         nproc=2, markers=("gpu", "full", "2gpu", "ep", "tp", "moe", "gptoss"), timeout=900
     ),
+    "parallelism/combined/test_ep_tp_fused_loss.py": TestSpec(
+        nproc=2, markers=("gpu", "full", "2gpu", "ep", "tp", "moe", "gptoss"), timeout=600
+    ),
     "parallelism/cp/test_cp_correctness.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "cp", "qwen3"), timeout=600
     ),

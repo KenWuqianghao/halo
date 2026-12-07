@@ -282,8 +282,8 @@ resolved applier's signature does not accept is dropped with a warning naming it
 | `rms_norm` | On | Fused RMS normalization. Also covers a family's gated (GDN) norm where its spec declares one, so one knob turns both norm kernels |
 | `swiglu` | On | Auto-off where the applier's own default is `False` (GptOss, whose upstream applier has no SwiGLU patch block; Qwen3-VL), and where an upstream applier's expert-FFN swap is replaced by an EP layer, which runs Halo's own fused GLU combine instead. A Halo spec patches the dense and shared-expert MLPs, which survive EP ([EP behavior](#ep--cp--tp--pp-behavior)). Forced off, even when requested, wherever upstream's swap would reach [routed experts Halo does not wrap](#routed-experts) |
 | `geglu` | On | Gemma 4. Served by Halo's spec on the always-on dense `Gemma4TextMLP`, which survives the EP layer, so it is not forced off under EP |
-| `cross_entropy` | On | Keeps logits for metrics. Always Halo's scoped patch. Force-off under TP, CP and PP, and defaulted off when the config explicitly requests `fused_linear_cross_entropy` (the two are mutually exclusive; setting both explicitly raises) |
-| `fused_linear_cross_entropy` | Off (On for Zaya, DeepSeek-V4, GLM-4.7-Flash, GptOss, Inkling 2, Inkling-2-Mini and text-only Nemotron-H) | Fuses lm_head + CE, no logits materialization. Mutually exclusive with `cross_entropy`. Force-off under TP and PP, [under a multimodal wrapper](#fused-loss-under-a-multimodal-wrapper) and on a prefix LM (PaliGemma, same section); under CP the [Ulysses wrapper](../parallelism/context-parallelism.md#fused-head-loss) runs it instead of the model's head |
+| `cross_entropy` | On | Keeps logits for metrics. Always Halo's scoped patch. Force-off under dense TP, CP and PP, and defaulted off when the config explicitly requests `fused_linear_cross_entropy` (the two are mutually exclusive; setting both explicitly raises) |
+| `fused_linear_cross_entropy` | Off (On for Zaya, DeepSeek-V4, GLM-4.7-Flash, GptOss, Inkling 2, Inkling-2-Mini and text-only Nemotron-H) | Fuses lm_head + CE, no logits materialization. Mutually exclusive with `cross_entropy`. Force-off under dense TP and PP, [under a multimodal wrapper](#fused-loss-under-a-multimodal-wrapper) and on a prefix LM (PaliGemma, same section); under CP the [Ulysses wrapper](../parallelism/context-parallelism.md#fused-head-loss) runs it instead of the model's head |
 
 Precedence is generic defaults < per-model defaults < user keys, and user keys win except over the TP/CP
 force-offs ([below](#ep--cp--tp--pp-behavior)), the wrapper and prefix-LM force-offs, the
@@ -381,13 +381,14 @@ The gate is soft: an explicit `swiglu`/`geglu` in `liger_kernel_config` survives
 under the EP layer. RoPE, RMSNorm and CE/FLCE stay active under EP, since FLCE touches only `lm_head` and the
 loss, which EP does not wrap.
 
-TP, CP and PP force `cross_entropy` and `fused_linear_cross_entropy` off on the model, at one decision site,
+TP over the vocabulary, CP and PP force `cross_entropy` and `fused_linear_cross_entropy` off on the model, at one decision site,
 `liger_parallelism_overrides`, logged as a warning when either was explicitly enabled. Under CP a resolved
 `fused_linear_cross_entropy` is not refused but handed to the Ulysses wrapper, so it is taken out of the patch
 request before the fold and draws no warning.
 
-Under TP, the `lm_head` weight is sharded over the vocabulary dimension, so a fused CE computing from it would
-softmax a partial vocabulary slice and produce a wrong loss.
+Under HF-native TP on a dense model, the `lm_head` weight is sharded over the vocabulary dimension, so a fused CE
+computing from it would softmax a partial vocabulary slice and produce a wrong loss. Attention-only TP, which every MoE
+takes, EP+TP included, leaves `lm_head` whole on every rank, so both kernels stay on there (`resolve_head_tp_size`).
 
 CP and PP compute the loss outside the model's forward and never pass labels into it: the
 Ulysses wrapper calls the model with `labels=None` and computes a boundary-aware loss itself, and

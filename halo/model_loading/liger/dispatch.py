@@ -162,18 +162,19 @@ def liger_prefix_lm_overrides(model_config) -> dict[str, str]:
 def liger_parallelism_overrides(
     *,
     has_ep_wrapped_experts: bool = False,
-    tp_size: int = 1,
+    head_tp_size: int = 1,
     cp_size: int = 1,
     pp_size: int = 1,
 ) -> dict[str, str]:
-    """Liger kernels a parallelism axis makes incorrect or inert, mapped to the reason."""
+    """Liger kernels a parallelism axis makes incorrect or inert, mapped to the reason. ``head_tp_size`` counts the
+    TP ranks that split ``lm_head``'s vocabulary (:func:`resolve_head_tp_size`), not ``tp_size``."""
     overrides: dict[str, str] = {}
     if has_ep_wrapped_experts:
         # EP layers replace `.experts` with a DeepEP-aware path; Liger swaps a single FFN module.
         reason = "EP layers replace the expert FFN Liger would swap"
         overrides["swiglu"] = overrides["geglu"] = reason
-    if tp_size > 1:
-        reason = f"TP (tp_size={tp_size}) shards lm_head, making the fused softmax a partial-vocab slice"
+    if head_tp_size > 1:
+        reason = f"TP shards lm_head over {head_tp_size} ranks, making the fused softmax a partial-vocab slice"
         overrides["cross_entropy"] = overrides["fused_linear_cross_entropy"] = reason
     external_loss = {"CP": cp_size, "PP": pp_size}
     engaged = [f"{name} (size {size})" for name, size in external_loss.items() if size > 1]
@@ -203,7 +204,7 @@ def sanitize_liger_config(
     *,
     needs_ep_layers: bool,
     model_config,
-    tp_size: int = 1,
+    head_tp_size: int = 1,
     cp_size: int = 1,
     pp_size: int = 1,
 ) -> dict:
@@ -217,7 +218,7 @@ def sanitize_liger_config(
     patch_fused_loss_supervised_rows()
     forced_off = liger_parallelism_overrides(
         has_ep_wrapped_experts=liger_ep_disables_fused_glu(needs_ep_layers, model_config),
-        tp_size=tp_size,
+        head_tp_size=head_tp_size,
         cp_size=cp_size,
         pp_size=pp_size,
     )
@@ -433,7 +434,7 @@ def apply_liger_kernel(
     model_config: AutoConfig,
     liger_kernel_config: dict | None = None,
     needs_ep_layers: bool = False,
-    tp_size: int = 1,
+    head_tp_size: int = 1,
     cp_size: int = 1,
     pp_size: int = 1,
 ) -> dict | None:
@@ -457,7 +458,7 @@ def apply_liger_kernel(
         patch_config,
         needs_ep_layers=needs_ep_layers,
         model_config=model_config,
-        tp_size=tp_size,
+        head_tp_size=head_tp_size,
         cp_size=cp_size,
         pp_size=pp_size,
     )
