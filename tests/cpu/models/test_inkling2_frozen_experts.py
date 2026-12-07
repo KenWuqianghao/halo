@@ -8,7 +8,6 @@ from types import SimpleNamespace
 import pytest
 import torch
 import torch.nn as nn
-from torch.utils.checkpoint import checkpoint
 from transformers import Qwen3MoeConfig
 from transformers.models.inkling2.configuration_inkling2 import Inkling2Config, Inkling2TextConfig
 from transformers.models.inkling2.modeling_inkling2 import Inkling2SparseMoeBlock
@@ -18,12 +17,10 @@ from halo.configs.parallelism_arguments import reject_frozen_experts_without_pef
 from halo.distributed.expert_parallel.families.inkling2 import EPInkling2MoELayer
 from halo.distributed.expert_parallel.families.roster import ep_layer_classes, frozen_bank_families
 from halo.entrypoints import script
-from halo.kernels.lowp.frozen_bank import FrozenExpertBank
 from halo.kernels.lowp.spec import LowpSpec
 from halo.model_loading.parallel import whole_model
 from halo.model_loading.parallel.load_rules import reject_unsupported_model
 from halo.models.attention.gpt_oss_sinks import SinksPolicy
-from halo.models.gradient_checkpointing import scoped_checkpoint_func
 from halo.models.moe.expert_lora_spec import ExpertLoraSpec
 from halo.models.moe.family_specs import (
     INKLING2,
@@ -146,48 +143,6 @@ def test_lora_over_a_frozen_bank_trains_as_over_the_bf16_base(quant_format):
             expected, actual = getattr(bf16_layer, name).grad, getattr(frozen_layer, name).grad
             assert expected.abs().max() > 0, name
             torch.testing.assert_close(actual, expected, rtol=3e-2, atol=3e-2)
-
-
-def _bank_projection_grads(layer, use_reentrant: bool | None, scoped: bool, monkeypatch):
-    """Input gradient of the gate/up bank projection run plain (``use_reentrant`` None) or under a checkpoint, and
-    the number of dequants it made."""
-    calls = []
-    dequantize = FrozenExpertBank.dequantize_linear
-
-    def counting(bank, *args, **kwargs):
-        calls.append(bank.quant_format)
-        return dequantize(bank, *args, **kwargs)
-
-    monkeypatch.setattr(FrozenExpertBank, "dequantize_linear", counting)
-    generator = torch.Generator().manual_seed(5)
-    x = torch.randn((9, H), generator=generator).to(torch.bfloat16).requires_grad_(True)
-    offs = torch.tensor([2, 2, 4, 5, 5, 7, 8, 9], dtype=torch.int32)
-
-    def project(tokens):
-        return layer._expert_base_proj(tokens, "gate_up_proj", offs, torch.bfloat16)
-
-    if use_reentrant is None:
-        out = project(x)
-    else:
-        run = scoped_checkpoint_func(checkpoint) if scoped else checkpoint
-        out = run(project, x, use_reentrant=use_reentrant)
-    out.float().pow(2).sum().backward()
-    monkeypatch.setattr(FrozenExpertBank, "dequantize_linear", dequantize)
-    return x.grad, len(calls)
-
-
-@pytest.mark.parametrize("quant_format", FORMATS)
-def test_a_reentrant_recompute_hands_its_dequantized_bank_to_the_backward(quant_format, monkeypatch):
-    """Under a scoped reentrant checkpoint a bank dequantizes twice (forward, recompute), not three times, and every
-    checkpoint mode gives the plain run's input gradient bit for bit."""
-    _reference, frozen = _dequantized_and_frozen(quant_format, torch.bfloat16)
-    layer = EPInkling2MoELayer(frozen, single_process_ep_config(E))
-    expected, plain_calls = _bank_projection_grads(layer, None, scoped=False, monkeypatch=monkeypatch)
-    assert plain_calls == 2 and expected.abs().max() > 0
-    for use_reentrant, scoped, dequants in ((True, True, 2), (True, False, 3), (False, True, 3)):
-        grad, calls = _bank_projection_grads(layer, use_reentrant, scoped=scoped, monkeypatch=monkeypatch)
-        assert calls == dequants, (use_reentrant, scoped, calls)
-        assert torch.equal(grad.view(torch.int16), expected.view(torch.int16)), (use_reentrant, scoped)
 
 
 class _OneLayerModel(nn.Module):

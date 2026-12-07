@@ -188,28 +188,5 @@ def test_a_reentrant_layers_cache_dies_with_its_recompute():
     assert _alive(caches) == [], "a replay cache outlived the backward while the loss is still held"
 
 
-@pytest.mark.parametrize(
-    ("installed", "call_kwargs", "reentrant"),
-    (
-        (functools.partial(checkpoint, use_reentrant=True), {}, True),
-        (functools.partial(checkpoint, use_reentrant=False), {}, False),
-        (checkpoint, {"use_reentrant": False}, False),
-        (checkpoint, {"use_reentrant": True}, True),
-    ),
-)
-def test_a_scope_knows_whether_its_checkpoint_is_reentrant(installed, call_kwargs, reentrant):
-    """Read off the call's kwargs, else the partial transformers installs: only a reentrant recompute runs its own
-    graph's backward next, which a layer may keep a value for."""
-    seen = []
-
-    def layer(x):
-        seen.append(active_recompute_scope().reentrant)
-        return x * x
-
-    x = torch.ones(3, requires_grad=True)
-    scoped_checkpoint_func(installed)(layer, x, **call_kwargs).sum().backward()
-    assert seen == [reentrant, reentrant]
-
-
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))

@@ -234,7 +234,7 @@ def check_spark_speed(metrics: dict[str, float]) -> None:
 
 def check_inkling_ep4_speed(metrics: dict[str, float]) -> None:
     """One EP4 rank's gate/up and down banks of an NVFP4 layer (0-39) and an MXFP8 layer (40-47), as each expert GEMM
-    dequantizes them in the forward."""
+    dequantizes them three times a step under reentrant checkpointing."""
     generator = torch.Generator(device=DEV).manual_seed(6)
     experts = INKLING_EP4_LOCAL_EXPERTS
     for quant_format, read_bytes in (("nvfp4", 0.5), ("mxfp8", 1.0)):

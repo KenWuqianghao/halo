@@ -12,7 +12,6 @@ import torch.nn as nn
 
 from halo.distributed.expert_parallel.moe_layer.expert_lora import ExpertLoraTarget
 from halo.kernels.lowp.frozen_bank import FrozenExpertBank, build_frozen_banks, frozen_bank_grouped_mm
-from halo.models.gradient_checkpointing import active_recompute_scope
 from halo.models.moe.family_specs import MoEFamilySpec
 
 # This layer's buffers per frozen projection: packed data, block scales, NVFP4's global scale.
@@ -80,11 +79,7 @@ class EPFrozenBankMixin:
     ) -> torch.Tensor:
         if not self.has_frozen_banks:
             return super()._expert_base_proj(x, weight_attr, offs, out_dtype)
-        # A reentrant recompute's bf16 bank serves the backward that follows it; a non-reentrant one's graph is dropped.
-        scope = active_recompute_scope()
-        keep_weight = scope is not None and scope.reentrant and scope.is_recompute
-        bank = self.build_frozen_bank(weight_attr)
-        return frozen_bank_grouped_mm(x.to(out_dtype), bank, offs=offs, keep_weight=keep_weight)
+        return frozen_bank_grouped_mm(x.to(out_dtype), self.build_frozen_bank(weight_attr), offs=offs)
 
     def _expert_base_proj_single(self, idx: int, x: torch.Tensor, weight_attr: str) -> torch.Tensor:
         if not self.has_frozen_banks:

@@ -121,7 +121,7 @@ The native path requires the `deep_gemm` wheel, built into the **Blackwell** ima
 
 ## Frozen expert banks
 
-`frozen_quantized_experts: true` keeps each rank's slice of a release's packed NVFP4 or MXFP8 experts in the shipped layout as a frozen base under LoRA. Each expert GEMM dequantizes its bank to bf16, forward and backward (`FrozenExpertBank`, `halo/kernels/lowp/frozen_bank.py`), and the banks take no gradient. No bf16 copy persists between GEMMs, with one exception: in a reentrant checkpoint's recompute the GEMM keeps its bf16 bank for the backward that follows, so a checkpointed layer dequantizes each bank twice a step instead of three times, and holds the gate/up bank through the down projection's backward. This is the release's own precision, not QAT. The releases it reads: [Inkling 2](../models/inkling2.md#frozen-quantized-experts), Inkling-2-Mini's included, and [Muse Spark's NVFP4 release](../models/muse-spark.md#nvfp4-release).
+`frozen_quantized_experts: true` keeps each rank's slice of a release's packed NVFP4 or MXFP8 experts in the shipped layout as a frozen base under LoRA. Each expert GEMM dequantizes its bank to bf16, forward and backward (`FrozenExpertBank`, `halo/kernels/lowp/frozen_bank.py`). No bf16 copy persists between GEMMs, and the banks take no gradient. This is the release's own precision, not QAT. The releases it reads: [Inkling 2](../models/inkling2.md#frozen-quantized-experts), Inkling-2-Mini's included, and [Muse Spark's NVFP4 release](../models/muse-spark.md#nvfp4-release).
 
 **Requirements**, enforced at config time:
 

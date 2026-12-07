@@ -339,32 +339,5 @@ def test_grouped_mm_matches_the_dequantized_weight_forward_and_input_grad(make_b
     assert not bank.data.requires_grad and bank.data.grad is None
 
 
-def test_a_kept_weight_serves_the_backward_and_is_released_there(monkeypatch):
-    """``keep_weight`` dequantizes once for forward and backward, gives the same input gradient bit for bit, and drops
-    the bf16 weight in the backward while the graph still lives."""
-    bank = _random_nvfp4_bank(4, 16, 64)
-    x, offs = _grouped_inputs(bank, (3, 0, 5, 2))
-    dequantize = FrozenExpertBank.dequantize_linear
-    weights = []
-
-    def counting(self, *args, **kwargs):
-        weights.append(dequantize(self, *args, **kwargs))
-        return weights[-1]
-
-    monkeypatch.setattr(FrozenExpertBank, "dequantize_linear", counting)
-    grads = {}
-    for keep_weight in (False, True):
-        weights.clear()
-        tokens = x.clone().requires_grad_(True)
-        out = frozen_bank_grouped_mm(tokens, bank, offs=offs, keep_weight=keep_weight)
-        assert (out.grad_fn.weight is not None) == keep_weight
-        out.float().pow(2).sum().backward(retain_graph=True)
-        assert len(weights) == (1 if keep_weight else 2)
-        assert out.grad_fn.weight is None
-        grads[keep_weight] = tokens.grad
-    assert grads[False].abs().max() > 0
-    assert torch.equal(grads[True].view(torch.int16), grads[False].view(torch.int16))
-
-
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-v"]))
