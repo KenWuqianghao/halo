@@ -134,8 +134,9 @@ changes.
 | `halo/kernels/hub_kernel_dispatch.py` | `agent-docs/models/README.md`, `agent-docs/models/qwen3_5.md` |
 | `halo/kernels/fla_launch.py` | `agent-docs/models/qwen3_5.md`, `agent-docs/reference/configuration-reference.md` |
 | `halo/kernels/gated_delta_backward.py` | `agent-docs/models/qwen3_5.md`, `agent-docs/reference/troubleshooting.md` |
+| `halo/models/gated_delta_recompute.py` | `agent-docs/models/qwen3_5.md` |
 | `halo/models/families/inkling2.py` | `agent-docs/models/inkling2.md` |
-| `halo/models/families/gemma4.py` | `agent-docs/models/gemma4.md` |
+| `halo/models/families/gemma4.py`, `halo/kernels/expert_scale.py` | `agent-docs/models/gemma4.md` |
 | `halo/models/families/muse_glimmer.py`, `halo/kernels/rms_norm.py`, `halo/kernels/rotary.py` | `agent-docs/models/muse-glimmer.md` |
 | `halo/models/families/qwen3.py`, `halo/kernels/rms_norm_rotary.py` | `agent-docs/models/qwen3.md` |
 | `halo/model_loading/parallel/frozen_experts.py`, `halo/distributed/expert_parallel/moe_layer/frozen_banks.py` | `agent-docs/optimization/low-precision-moe-kernels.md` (Frozen expert banks); a family's release layout also its `agent-docs/models/` page |

@@ -174,16 +174,19 @@ class GradientSyncMixin:
         # ETP partners slice one expert and share a batch, so the DP divisor drops the ETP factor.
         expert_divisor = ep_cfg.stage_world_size // ep_cfg.expert_tp_size
         fp32 = ep_cfg.fp32_grad_reduce
+        # A power of two goes to the optimizer's step in place of a pass over every expert gradient: its reciprocal
+        # is exact, so dividing before or after the storage-dtype rounding gives the same bits.
+        optimizer = grad_divisor_deferring_optimizer(self)
+        if optimizer is not None and expert_divisor & (expert_divisor - 1) != 0:
+            optimizer = None
 
         if not ep_cfg.sweep_reduces_across_replicas:
             # One EP group, its router averaged by the in-backward hook: the combine already summed every rank's
             # tokens, so the experts take only the divide, with no collective. Per-tensor div_, whose CUDA kernel
             # multiplies by the reciprocal unlike _foreach_div_'s true divide, is the rounding single-group expert
-            # grads train with; a power of two goes to the optimizer's step instead, a pass over every expert
-            # gradient fewer for the same bits.
+            # grads train with.
             expert_params = [param for param in expert_params if param.grad is not None]
-            optimizer = grad_divisor_deferring_optimizer(self)
-            if optimizer is not None and expert_divisor & (expert_divisor - 1) == 0:
+            if optimizer is not None:
                 optimizer.defer_grad_divisor(expert_params, expert_divisor)
                 return
             for param in expert_params:
@@ -191,16 +194,22 @@ class GradientSyncMixin:
             return
 
         if replica_group is not None:
-            expert_grads = [p.grad for p in agree_grad_presence(expert_params, replica_group)]
+            expert_params = agree_grad_presence(expert_params, replica_group)
             reduce_grads_bucketed(
-                expert_grads, op=dist.ReduceOp.SUM, divisor=expert_divisor, group=replica_group, fp32=fp32
+                [p.grad for p in expert_params],
+                op=dist.ReduceOp.SUM,
+                divisor=None if optimizer is not None else expert_divisor,
+                group=replica_group,
+                fp32=fp32,
             )
         else:
             # R==1: the combine already summed every replica, so only the storage-dtype divide remains,
             # and with no collective an expert this rank never touched keeps grad None.
-            expert_grads = [p.grad for p in expert_params if p.grad is not None]
-            if expert_grads:
-                torch._foreach_div_(expert_grads, expert_divisor)
+            expert_params = [p for p in expert_params if p.grad is not None]
+            if optimizer is None and expert_params:
+                torch._foreach_div_([p.grad for p in expert_params], expert_divisor)
+        if optimizer is not None:
+            optimizer.defer_grad_divisor(expert_params, expert_divisor)
         # DP-scope AVG, not data_parallel_size: the per-rank loss is mean-normalized.
         world_grads = [p.grad for p in agree_grad_presence(world_params, ep_cfg.dp_scope_group)]
         reduce_grads_bucketed(world_grads, op=dist.ReduceOp.AVG, group=ep_cfg.dp_scope_group, fp32=fp32)

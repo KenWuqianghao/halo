@@ -10,7 +10,12 @@ from transformers.models.mistral4.modeling_mistral4 import get_llama_4_attn_scal
 
 from halo.distributed.context_parallel.gated_delta import Qwen3_5UlyssesGatedDelta as Qwen3_5UlyssesGatedDelta
 from halo.distributed.context_parallel.sequence_layer import UlyssesSequenceLayerBase
-from halo.distributed.context_parallel.ulysses_attention import MLAUlyssesAttention, UlyssesAttention
+from halo.distributed.context_parallel.ulysses_attention import (
+    ROTARY_KERNEL_DTYPES,
+    MLAUlyssesAttention,
+    UlyssesAttention,
+)
+from halo.kernels.rotary import head_norm_rotary_embed, is_rotary_kernel_input
 from halo.models.attention.gpt_oss_sinks import neutralized_sink_floor
 from halo.subclass_registry import build_class_claim_map
 
@@ -203,9 +208,44 @@ class MuseGlimmerUlyssesAttention(UlyssesAttention):
     def _project_qkv(
         self, hidden_states: torch.Tensor, batch_size: int, local_seq_len: int
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        attn = self.original_attention
         query, key, value = super()._project_qkv(hidden_states, batch_size, local_seq_len)
-        return attn.qk_norm(query) * attn.qk_scale_factor, attn.qk_norm(key), value, attn.gate_proj(hidden_states)
+        return query, key, value, self.original_attention.gate_proj(hidden_states)
+
+    def _position_qk(
+        self,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        position_embeddings: tuple[torch.Tensor, torch.Tensor] | None,
+        position_ids: torch.LongTensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """The head norm, the query scale and the rotary in one kernel per tensor, as the attention runs them without
+        CP, where the kernel takes the tensors; the three as separate ops elsewhere, with the same bits."""
+        attn = self.original_attention
+        norm = attn.qk_norm
+        if self._runs_head_kernel(query, key, position_embeddings):
+            tables = (
+                (None, None) if position_embeddings is None else tuple(t.contiguous() for t in position_embeddings)
+            )
+            return (
+                head_norm_rotary_embed(query, norm.eps, attn.qk_scale_factor, *tables),
+                head_norm_rotary_embed(key, norm.eps, 1.0, *tables),
+            )
+        query, key = norm(query) * attn.qk_scale_factor, norm(key)
+        return super()._position_qk(query, key, position_embeddings, position_ids)
+
+    def _runs_head_kernel(
+        self, query: torch.Tensor, key: torch.Tensor, position_embeddings: tuple[torch.Tensor, torch.Tensor] | None
+    ) -> bool:
+        """The weightless head norm outside autocast on plain CUDA heads of a dtype the load warms, with tables
+        :func:`is_rotary_kernel_input` takes for both."""
+        heads = (query, key)
+        if self.original_attention.qk_norm.with_scale or torch.is_autocast_enabled(query.device.type):
+            return False
+        if not all(x.dtype in ROTARY_KERNEL_DTYPES for x in heads):
+            return False
+        if position_embeddings is None:
+            return all(type(x) is torch.Tensor and x.is_cuda and x.dim() == 4 for x in heads)
+        return all(is_rotary_kernel_input(x, *position_embeddings) for x in heads)
 
     def _post_attention(self, attn_output: torch.Tensor, gate: torch.Tensor) -> torch.Tensor:
         return attn_output * torch.sigmoid(gate)

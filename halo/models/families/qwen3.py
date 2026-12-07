@@ -11,6 +11,7 @@ from transformers.modeling_utils import ALL_ATTENTION_FUNCTIONS
 from transformers.models.qwen3 import modeling_qwen3
 
 from halo.kernels.rms_norm_rotary import rms_norm_rotary, warm_rms_norm_rotary_kernels
+from halo.models.attention.layout import attention_call
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import verify_upstream_parameters
@@ -103,17 +104,25 @@ def _attention_forward(self, hidden_states, position_embeddings, attention_mask,
     return self.o_proj(attn_output.reshape(*input_shape, -1).contiguous()), attn_weights
 
 
+def _kernel_head_layouts(model: nn.Module) -> set[tuple[int, int, int]]:
+    """``(head width, query heads, key heads)`` of each patched attention as this rank runs it: a TP shard projects
+    its share of the heads, which the kernel compiles for, so the TP plan is applied before this reads them."""
+    calls = {attention_call(module) for module in model.modules() if type(module).forward is _attention_forward}
+    return {
+        (call.head_dim, call.heads, call.kv_heads)
+        for call in calls
+        if call is not None and call.head_dim % 2 == 0 and call.head_dim <= _MAX_HEAD_DIM
+    }
+
+
 def warm_qwen3_kernels(model: nn.Module) -> None:
-    """Compile the q/k kernel of a CUDA dense Qwen3 at its head width and head counts."""
-    for config in (model.config, getattr(model.config, "text_config", None)):
-        if getattr(config, "model_type", None) != "qwen3":
-            continue
-        parameter = next(model.parameters())
-        head_dim = getattr(config, "head_dim", config.hidden_size // config.num_attention_heads)
-        if parameter.device.type == "cuda" and head_dim % 2 == 0 and head_dim <= _MAX_HEAD_DIM:
-            warm_rms_norm_rotary_kernels(
-                parameter.device, head_dim, config.num_attention_heads, config.num_key_value_heads
-            )
+    """Compile the q/k kernel of a CUDA dense Qwen3 at each head width and head counts its attentions run."""
+    layouts = _kernel_head_layouts(model)
+    device = next(model.parameters()).device if layouts else None
+    if device is None or device.type != "cuda":
+        return
+    for width, q_heads, k_heads in layouts:
+        warm_rms_norm_rotary_kernels(device, width, q_heads, k_heads)
 
 
 def apply_qwen3_patches() -> None:

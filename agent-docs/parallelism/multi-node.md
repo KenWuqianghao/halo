@@ -98,7 +98,8 @@ The sweep lands every grad at the `/world_size` DP average over the whole job (o
 under PP, whose ranks then stand for `world_size`):
 
 - expert shards: `all_reduce(SUM)` over the `expert_replica_group`, then
-  `/(world_size / expert_tp_size)`.
+  `/(world_size / expert_tp_size)`. With AdamWBF16 and a power-of-two divisor the divide goes to the
+  step, as on a single group ([Expert Parallelism](expert-parallelism.md#gradient-synchronization)).
 
     The ETP factor drops out because expert-TP partners hold slices of one expert and consume the
     same batch, so they are not DP replicas; at `expert_tp_size == 1` the divisor is just

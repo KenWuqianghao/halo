@@ -580,7 +580,11 @@ MANIFEST: dict[str, TestSpec] = {
     "kernels/test_sdpa_flex_sliding.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=900),
     "kernels/test_rms_norm_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=600),
     "kernels/test_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=300),
+    "kernels/test_expert_scale.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "gemma4"), timeout=300),
     "kernels/test_rms_norm_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600),
+    "kernels/test_ulysses_rotary_kernels.py": TestSpec(
+        nproc=1, markers=("gpu", "core", "1gpu", "cp", "qwen3", "muse"), timeout=600
+    ),
     "kernels/test_reward_scorer_flex_sliding.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "gemma4"), timeout=900
     ),
@@ -633,6 +637,7 @@ MANIFEST: dict[str, TestSpec] = {
         nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600
     ),
     "kernels/test_gdn_bwd_hopper.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=300),
+    "kernels/test_gated_delta_recompute.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600),
     "kernels/test_fla_simple_gla.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "bailing"), timeout=600),
     "kernels/test_fake_quant_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_deepgemm_cast_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
@@ -1428,6 +1433,9 @@ MANIFEST: dict[str, TestSpec] = {
     "parallelism/test_fsdp_tied_embeddings.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "qwen3"), timeout=600
     ),
+    "parallelism/test_fsdp2_text_run_media.py": TestSpec(
+        nproc=2, markers=("gpu", "core", "2gpu", "vlm", "muse"), timeout=600
+    ),
     "parallelism/test_fsdp2_reentrant_recompute.py": TestSpec(
         nproc=2,
         markers=(
@@ -1561,6 +1569,9 @@ MANIFEST: dict[str, TestSpec] = {
     ),
     "parallelism/tp/test_replay_mask_tp_broadcast.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "tp"), timeout=300
+    ),
+    "parallelism/tp/test_tp_family_kernels.py": TestSpec(
+        nproc=2, markers=("gpu", "core", "2gpu", "tp", "muse", "qwen3"), timeout=600
     ),
     # nproc=2 is pure TP. At nproc=4 (TP+DP) FSDP2 hides the plain-slice/replica distinction the TP grad-norm
     # classification depends on.
