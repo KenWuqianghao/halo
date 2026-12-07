@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 import pytest
 import torch
+import torch.distributed as dist
 import torch.nn as nn
 
 from halo.distributed.expert_parallel.config import EPConfig
@@ -413,6 +414,56 @@ def test_the_single_group_divide_steps_like_the_in_place_divide(stage_world_size
         deferred = deferring and stage_world_size == 2
         assert torch.equal(expert.grad, summed if deferred else summed / stage_world_size)
         assert host._deferred_expert_grad_divisor([expert, router]) == (2 if deferred else 1)
+        optimizer.step()
+        weights.append(expert.detach().clone())
+    assert torch.equal(*weights)
+
+
+# A peer share bf16 cannot hold, so an fp32 reduce leaves bits that a divide on the wrong side of the rounding loses.
+_PEER_SHARE = 1e-3
+
+
+def _fake_all_reduce(replicas: int):
+    """A SUM over ``replicas`` ranks: this rank's gradient times ``replicas``, plus :data:`_PEER_SHARE`."""
+
+    def all_reduce(tensor, op=dist.ReduceOp.SUM, group=None, async_op=False):
+        if op == dist.ReduceOp.SUM:
+            tensor.mul_(replicas).add_(_PEER_SHARE)
+        return SimpleNamespace(wait=lambda: None) if async_op else None
+
+    return all_reduce
+
+
+@pytest.mark.parametrize("fp32", [False, True])
+@pytest.mark.parametrize("replica_group", [object(), None], ids=["replica-reduce", "one-replica"])
+def test_the_replica_sweep_divide_steps_like_the_in_place_divide(replica_group, fp32):
+    """Several EP groups (ep2 on 8 GPUs): the expert divide after the cross-replica SUM moves into AdamWBF16's step
+    too. The gradient stays at the SUM, the clip norm reads the divided one, and the weights land where the eager
+    divide then the step puts them."""
+    torch.manual_seed(0)
+    start = torch.randn(4099).to(torch.bfloat16)
+    local = torch.randn(4099).to(torch.bfloat16)
+    if replica_group is None:
+        replicas, summed = 1, local
+    else:
+        replicas = 4
+        buffer = local.float() if fp32 else local.clone()
+        summed = buffer.mul_(replicas).add_(_PEER_SHARE).to(torch.bfloat16)
+    weights = []
+    for deferring in (False, True):
+        expert, router = nn.Parameter(start.clone()), nn.Parameter(torch.zeros(3, dtype=torch.bfloat16))
+        optimizer = AdamWBF16([("expert", expert), ("router", router)], lr=1e-2)
+        host = _single_group_sweep_host(expert, router, optimizer if deferring else None, 8)
+        host._ep_config.sweep_reduces_across_replicas = True
+        host._ep_config.expert_replica_group = replica_group
+        host._ep_config.is_deferred_dp = False
+        host._ep_config.dp_scope_group = None
+        host._ep_config.fp32_grad_reduce = fp32
+        expert.grad = local.clone()
+        with patch("halo.distributed.grad_reduce.dist.all_reduce", _fake_all_reduce(replicas)):
+            DistributedTrainerMixin._run_deferred_grad_sweep(host)
+        assert torch.equal(expert.grad, summed if deferring else summed / 8)
+        assert host._deferred_expert_grad_divisor([expert, router]) == (8 if deferring else 1)
         optimizer.step()
         weights.append(expert.detach().clone())
     assert torch.equal(*weights)
