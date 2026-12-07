@@ -143,3 +143,7 @@ def test_every_composite_in_the_roster_is_covered_by_a_tower_name():
     for name in sorted(COMPOSITE_FAMILIES):
         torch.manual_seed(0)
         assert media_module_names(composite_model_and_rows(name)[0]), name
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))
