@@ -3,7 +3,7 @@
 Inkling 2's expert widths, on every e2m1 code, the NaN and smallest e8m0 scales and subnormal fp8 scales, and for
 NVFP4 banks at Muse Spark's widths with a global scale per expert and gate/up half; a bank's expert slices take the
 same kernel with their own scales, on the binaries the warm-up compiles; and it times both paths on a real bank and
-the fused one on Spark's banks at EP8 and EP4."""
+the fused one on Spark's banks at EP8 and EP4 and on Inkling-2-Small's at EP4."""
 
 import torch
 
@@ -27,6 +27,8 @@ ODD_ROWS_SHAPE = (3, 256)
 SPARK_SHAPES = ((8192, 4096, 2), (4096, 4096, 1))
 # Local experts of the release's 256 at EP8 and EP4.
 SPARK_LOCAL_EXPERTS = (32, 64)
+# Inkling-2-Small's 384 experts at EP4, the inkling2-small-sft-lora-ep4 row.
+INKLING_EP4_LOCAL_EXPERTS = 96
 
 
 def _eager(data, scales, global_scale, quant_format) -> torch.Tensor:
@@ -199,6 +201,19 @@ def check_speed() -> None:
     assert times["fused"] < times["eager"], "the fused dequant is slower than eager"
 
 
+def _dequant_ms(bank: FrozenExpertBank) -> float:
+    """Mean time of a whole bank's dequant over 5 calls after one warm call."""
+    bank.dequantize_linear()
+    torch.cuda.synchronize()
+    start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+    start.record()
+    for _ in range(5):
+        bank.dequantize_linear()
+    end.record()
+    end.synchronize()
+    return start.elapsed_time(end) / 5
+
+
 def check_spark_speed(metrics: dict[str, float]) -> None:
     """One layer's banks at EP8 and EP4: gate/up and down, fused, as one expert GEMM's forward dequantizes them."""
     generator = torch.Generator(device=DEV).manual_seed(5)
@@ -206,15 +221,7 @@ def check_spark_speed(metrics: dict[str, float]) -> None:
         layer_ms = 0.0
         for n, k, groups in SPARK_SHAPES:
             bank = FrozenExpertBank("nvfp4", *_bank("nvfp4", experts, n, k, generator, groups=groups))
-            bank.dequantize_linear()
-            torch.cuda.synchronize()
-            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
-            start.record()
-            for _ in range(5):
-                bank.dequantize_linear()
-            end.record()
-            end.synchronize()
-            ms = start.elapsed_time(end) / 5
+            ms = _dequant_ms(bank)
             layer_ms += ms
             metrics[f"spark_{experts}x{n}x{k}_ms"] = ms
             gbytes = experts * n * k * 2.5 / 1e9
@@ -223,6 +230,28 @@ def check_spark_speed(metrics: dict[str, float]) -> None:
             torch.cuda.empty_cache()
         metrics[f"spark_{experts}_experts_layer_ms"] = layer_ms
         log(f"  Spark layer at {experts} local experts: {layer_ms:.2f} ms per dequant of both banks")
+
+
+def check_inkling_ep4_speed(metrics: dict[str, float]) -> None:
+    """One EP4 rank's gate/up and down banks of an NVFP4 layer (0-39) and an MXFP8 layer (40-47), as each expert GEMM
+    dequantizes them three times a step under reentrant checkpointing."""
+    generator = torch.Generator(device=DEV).manual_seed(6)
+    experts = INKLING_EP4_LOCAL_EXPERTS
+    for quant_format, read_bytes in (("nvfp4", 0.5), ("mxfp8", 1.0)):
+        layer_ms = 0.0
+        for n, k in SHAPES:
+            bank = FrozenExpertBank(quant_format, *_bank(quant_format, experts, n, k, generator))
+            ms = _dequant_ms(bank)
+            layer_ms += ms
+            metrics[f"inkling_ep4_{quant_format}_{n}x{k}_ms"] = ms
+            gbytes = experts * n * k * (2 + read_bytes) / 1e9
+            log(
+                f"  Inkling EP4 {quant_format} {experts} experts [{n}, {k}]: {ms:.2f} ms ({gbytes / ms * 1e3:.0f} GB/s)"
+            )
+            del bank
+            torch.cuda.empty_cache()
+        metrics[f"inkling_ep4_{quant_format}_layer_ms"] = layer_ms
+        log(f"  Inkling EP4 {quant_format} layer: {layer_ms:.2f} ms per dequant of both banks")
 
 
 @gpu_test_main(exact_world_size=1, prefix="frozen_bank_fused_dequant", partial_state=False)
@@ -235,6 +264,7 @@ def run(ctx) -> dict:
     record_check(checks, "warm_up_leaves_no_compile", check_warm_up_leaves_no_compile)
     record_check(checks, "speed", check_speed)
     record_check(checks, "spark_speed", lambda: check_spark_speed(metrics))
+    record_check(checks, "inkling_ep4_speed", lambda: check_inkling_ep4_speed(metrics))
     return {"checks": checks, "metrics": metrics}
 
 

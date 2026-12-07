@@ -337,6 +337,13 @@ The node has one backward: a double backward, a `torch.func` transform or forwar
 raises, and a global module hook does not see the base layer, `lora_A` or `lora_B`. Its backward raises, as autograd
 does, when a weight it read was modified in place after the forward.
 
+The native expert adapters on the grouped-GEMM path add their delta in one node of their own (`grouped_lora_add`,
+`halo/kernels/grouped_lora.py`): the two adapter GEMMs, the scale and the add onto the base projection, whose GEMM stays
+the layer's own, so the frozen bank's quantized or bf16 path is unchanged. It returns the unfused chain's output and
+gradients bit for bit. A power-of-two scaling moves off the `[rows, N]` tensors as in the linear's node, onto the
+rank-`r` products of the backward, so the forward, the recompute and the backward each drop one pass over the
+projection's output.
+
 ## Measured cost
 
 Both tables measured on the Blackwell image, Halo 1.1.0 or earlier.
