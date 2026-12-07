@@ -197,6 +197,8 @@ and activation styles, and a Linear subclass with a forward of its own keep tran
 projection called outside its FSDP unit's forward, with FSDP2's `(dp, tp)` shard still registered, raises
 instead of computing part of its output.
 
+Since the outputs are plain tensors of the rank's share of the heads, the family kernels that take plain tensors run under TP: Qwen3's q/k norm and rotary and Muse Glimmer's head norm and rotary, each warmed at load for the local head counts (`tests/gpu/parallelism/tp/test_tp_family_kernels.py`).
+
 The results are bit-identical to DTensor dispatch with one exception: a rowwise bias is added once after
 the SUM, in the matmul's dtype, where DTensor added `bias / tp_size` to each rank's partial, so GPT-OSS's
 biased `o_proj` differs in the last bit (`tests/cpu/parallelism/test_tp_local_linears.py`: every TP family

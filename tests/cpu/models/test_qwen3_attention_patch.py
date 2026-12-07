@@ -1,20 +1,27 @@
 """Dense Qwen3's patched attention off the kernel: without Liger it is upstream's forward, with Liger serving the
 norms and the rotary it keeps their sequence for tensors the kernel does not take, with a cache or without, and it
-reads Liger's norm in each form a run binds it."""
+reads Liger's norm in each form a run binds it. The warm-up keys the kernel on the head counts each rank feeds it, a
+TP shard's share included."""
 
 import functools
 import types
+from datetime import timedelta
 from unittest import mock
 
 import pytest
 import torch
 from liger_kernel.transformers.rms_norm import LigerRMSNorm
-from transformers import Qwen3Config, Qwen3MoeConfig
+from transformers import AutoModelForCausalLM, DistributedConfig, Qwen3Config, Qwen3MoeConfig
 from transformers.models.qwen3 import modeling_qwen3
 
+from halo.distributed.mesh import build_dp_tp_mesh, tp_submesh
+from halo.distributed.tensor_parallel.hf_plan import finish_hf_tp_load, toolkit_tp_plan
 from halo.model_loading import model_preparation
+from halo.model_loading.parallel import tp as tp_loading
 from halo.models.families import qwen3
 from halo.models.families.qwen3 import UPSTREAM_ATTENTION_FORWARD
+from tests.common.gloo import run_gloo_ranks
+from tests.common.tiny_models import TINY_DENSE_FAMILY, build_tiny_family_checkpoint
 
 
 def _tiny_model() -> modeling_qwen3.Qwen3ForCausalLM:
@@ -103,6 +110,51 @@ def test_only_the_dense_qwen3_type_selects_the_patch():
         assert apply.call_count == 0
         model_preparation.apply_family_patches(Qwen3Config(), None)
         assert apply.call_count == 1
+
+
+def _kernel_layouts_run(model, input_ids) -> set[tuple[int, int, int]]:
+    """``(head width, query heads, key heads)`` of every call the forward makes to the kernel, which is stubbed."""
+    seen = set()
+
+    def kernel(q, _q_weight, _q_eps, k, *_args):
+        seen.add((q.shape[-1], q.shape[-2], k.shape[-2]))
+        return q, k
+
+    with (
+        mock.patch.object(qwen3, "_liger_serves_norms_and_rotary", return_value=True),
+        mock.patch.object(qwen3, "_runs_kernel", return_value=True),
+        mock.patch.object(qwen3, "rms_norm_rotary", side_effect=kernel),
+    ):
+        model(input_ids=input_ids, use_cache=False)
+    return seen
+
+
+def _tp_warm_keys_worker(rank, checkpoint):
+    """COLLECTIVE. At tp_size 2 each rank projects half the heads, and the warm-up keys the kernel on that half."""
+    model_preparation.apply_family_patches(Qwen3Config.from_pretrained(checkpoint), None)
+    mesh = build_dp_tp_mesh(2, 1, device_type="cpu")
+    with (
+        toolkit_tp_plan(AutoModelForCausalLM, Qwen3Config.from_pretrained(checkpoint)),
+        tp_loading._toolkit_tp_mesh(mesh, tp_submesh(mesh)),
+    ):
+        model = AutoModelForCausalLM.from_pretrained(
+            checkpoint, distributed_config=DistributedConfig(tp_plan="auto", tp_size=2), dtype=torch.float32
+        )
+    finish_hf_tp_load(model, mesh, 2)
+    config = model.config
+    expected = {(config.head_dim, config.num_attention_heads // 2, config.num_key_value_heads // 2)}
+    input_ids = torch.randint(0, config.vocab_size, (1, 16), generator=torch.Generator().manual_seed(0))
+    assert qwen3._kernel_head_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
+
+
+def test_the_warm_up_keys_the_kernel_on_the_heads_each_rank_runs(tmp_path):
+    model = _tiny_model()
+    input_ids = torch.randint(0, 64, (1, 12))
+    config = model.config
+    expected = {(config.head_dim, config.num_attention_heads, config.num_key_value_heads)}
+    assert qwen3._kernel_head_layouts(model) == _kernel_layouts_run(model, input_ids) == expected
+    build_tiny_family_checkpoint(TINY_DENSE_FAMILY, str(tmp_path))
+    run_gloo_ranks(_tp_warm_keys_worker, 2, str(tmp_path), pg_timeout=timedelta(seconds=60))
 
 
 if __name__ == "__main__":

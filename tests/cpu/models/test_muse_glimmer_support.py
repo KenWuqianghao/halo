@@ -63,6 +63,7 @@ from halo.model_loading.liger.applier import LigerApplier
 from halo.model_loading.model_preparation import resolve_auto_model_class
 from halo.model_loading.parallel import tp as tp_loading
 from halo.model_loading.parallel.peft_setup import build_peft_config
+from halo.models.families import muse_glimmer
 from halo.models.head_transform import HeadTransform, resolve_head_transform
 from halo.models.introspection.modality import is_vlm_model
 from halo.models.introspection.module_tree import backbone_with_layers
@@ -335,6 +336,76 @@ def _tp_worker(rank, checkpoint):
 def test_tp2_on_the_toolkit_plan_reproduces_the_unsharded_composite(tmp_path):
     build_tiny_family_checkpoint(FAMILY, str(tmp_path))
     run_gloo_ranks(_tp_worker, 2, str(tmp_path), pg_timeout=timedelta(seconds=60))
+
+
+def _plain(*tensors: torch.Tensor) -> bool:
+    """``_runs_kernels`` without its CUDA test, so the gate decides on CPU."""
+    return all(type(t) in (torch.Tensor, torch.nn.Parameter) for t in tensors)
+
+
+def _head_norm_rotary_on_cpu(x, eps, scale, cos=None, sin=None):
+    """The contract of ``head_norm_rotary_embed`` in upstream's ops, over ``[B, S, H, D]``."""
+    heads = muse_glimmer.UPSTREAM_RMS_NORM_FORWARD(
+        modeling_muse_glimmer.MuseGlimmerRMSNorm(eps=eps, with_scale=False), x
+    )
+    heads = heads * scale
+    return heads if cos is None else muse_glimmer.UPSTREAM_APPLY_ROTARY_POS_EMB(heads, heads, cos, sin, 2)[0]
+
+
+def _tp_head_kernel_worker(rank, checkpoint):
+    """COLLECTIVE. At tp_size 2 every attention hands its query and key heads, one key head a rank, to the head kernel
+    (a CPU stand-in here), and the logits and decoder gradients still match the unsharded composite."""
+    muse_glimmer.apply_muse_glimmer_patches()
+    mesh = build_dp_tp_mesh(2, 1, device_type="cpu")
+    config = AutoConfig.from_pretrained(checkpoint)
+    with toolkit_tp_plan(AutoModelForImageTextToText, config), tp_loading._toolkit_tp_mesh(mesh, tp_submesh(mesh)):
+        model = AutoModelForImageTextToText.from_pretrained(
+            checkpoint,
+            config=config,
+            distributed_config=DistributedConfig(tp_plan="auto", tp_size=2),
+            dtype=torch.float32,
+        )
+    finalize_loaded_model(model, weights_dir=checkpoint)
+    finish_hf_tp_load(model, mesh, 2)
+    reference = AutoModelForImageTextToText.from_pretrained(checkpoint, dtype=torch.float32)
+    finalize_loaded_model(reference, weights_dir=checkpoint)
+    gate = muse_glimmer._runs_head_kernel
+
+    def gate_on_cpu(*args):
+        with patch.object(muse_glimmer, "_runs_kernels", _plain):
+            return gate(*args)
+
+    heads = []
+
+    def kernel(x, *args):
+        heads.append(x.shape[2])
+        return _head_norm_rotary_on_cpu(x, *args)
+
+    ids = _ids(reference)
+    with (
+        patch.object(muse_glimmer, "_runs_head_kernel", gate_on_cpu),
+        patch.object(muse_glimmer, "head_norm_rotary_embed", kernel),
+    ):
+        model.train()
+        output = model(input_ids=ids, labels=ids, use_cache=False)
+        output.loss.backward()
+    text = model.config.get_text_config()
+    assert heads == [text.num_attention_heads // 2, text.num_key_value_heads // 2] * text.num_hidden_layers, heads
+    reference.train()
+    expected = reference(input_ids=ids, labels=ids, use_cache=False)
+    expected.loss.backward()
+    torch.testing.assert_close(output.logits.detach(), expected.logits.detach(), atol=2e-6, rtol=2e-5)
+    grads = dict(reference.named_parameters())
+    for name, parameter in model.named_parameters():
+        if ".language_model." not in name:
+            continue
+        grad = parameter.grad.full_tensor() if isinstance(parameter.grad, DTensor) else parameter.grad
+        torch.testing.assert_close(grad, grads[name].grad, atol=3e-6, rtol=3e-5, msg=name)
+
+
+def test_tp2_runs_the_head_kernel_on_each_ranks_heads(tmp_path):
+    build_tiny_family_checkpoint(FAMILY, str(tmp_path))
+    run_gloo_ranks(_tp_head_kernel_worker, 2, str(tmp_path), pg_timeout=timedelta(seconds=60))
 
 
 def test_tp_stops_at_the_two_kv_heads_and_the_plan_shards_the_decoder():
