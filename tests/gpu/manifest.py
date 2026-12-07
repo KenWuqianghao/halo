@@ -223,7 +223,7 @@ _SYNC_EXACTNESS_SWEEP_FAMILIES = (
 )
 
 # Row family → its marker, on both engines but for the ones SGLang refuses; each needs a fresh server on the family's
-# checkpoint (tests/common/weight_push_exact.py), so a tier pass on another checkpoint skips them.
+# checkpoint (tests/cpu/grpo/weight_push_exact.py), so a tier pass on another checkpoint skips them.
 # Qwen3.6's text tower is past the tiny roster, on Qwen3.5's layer.
 _PUSH_EXACT_MOE_FAMILY_MARKERS = {
     family: {**_TINY_MOE_FAMILY_MARKERS, "qwen3_6_moe_text": "qwen3"}[family]
@@ -579,6 +579,12 @@ MANIFEST: dict[str, TestSpec] = {
     "kernels/test_fla_l2norm_constant_nb.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=900),
     "kernels/test_sdpa_flex_sliding.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=900),
     "kernels/test_rms_norm_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=600),
+    "kernels/test_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=300),
+    "kernels/test_expert_scale.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "gemma4"), timeout=300),
+    "kernels/test_rms_norm_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600),
+    "kernels/test_ulysses_rotary_kernels.py": TestSpec(
+        nproc=1, markers=("gpu", "core", "1gpu", "cp", "qwen3", "muse"), timeout=600
+    ),
     "kernels/test_reward_scorer_flex_sliding.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "gemma4"), timeout=900
     ),
@@ -600,10 +606,14 @@ MANIFEST: dict[str, TestSpec] = {
         nproc=1, markers=("gpu", "core", "1gpu", "moe", "step3p7", "gemma4"), timeout=900
     ),
     "kernels/test_fused_glu.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_fused_lora_linear.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_grouped_lora.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "lora", "moe"), timeout=600),
     "kernels/test_inkling2_convolutions.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_inkling2_message_gate.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_inkling2_projections.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_moe_permute.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "moe"), timeout=600),
     "kernels/test_sum_of_squares.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
+    "kernels/test_relu_squared.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_hyper_connection_kernels.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "moe", "deepseek_v4", "glm5"), timeout=900
     ),
@@ -628,6 +638,7 @@ MANIFEST: dict[str, TestSpec] = {
         nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600
     ),
     "kernels/test_gdn_bwd_hopper.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=300),
+    "kernels/test_gated_delta_recompute.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600),
     "kernels/test_fla_simple_gla.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "bailing"), timeout=600),
     "kernels/test_fake_quant_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "kernels/test_deepgemm_cast_triton.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
@@ -692,6 +703,7 @@ MANIFEST: dict[str, TestSpec] = {
     "optimizers/test_adamw_bf16.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     # Pure FSDP2, so no parallelism-axis marker.
     "optimizers/test_adamw_bf16_fused.py": TestSpec(nproc=2, markers=("gpu", "core", "2gpu"), timeout=600),
+    "optimizers/test_adamw_fp32_fused.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu"), timeout=600),
     "optimizers/test_bf16_optimizer_ep.py": TestSpec(
         nproc=8, markers=("gpu", "full", "8gpu", "ep", "moe", "gptoss"), timeout=1000
     ),
@@ -1422,6 +1434,9 @@ MANIFEST: dict[str, TestSpec] = {
     "parallelism/test_fsdp_tied_embeddings.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "qwen3"), timeout=600
     ),
+    "parallelism/test_fsdp2_text_run_media.py": TestSpec(
+        nproc=2, markers=("gpu", "core", "2gpu", "vlm", "muse"), timeout=600
+    ),
     "parallelism/test_fsdp2_reentrant_recompute.py": TestSpec(
         nproc=2,
         markers=(
@@ -1555,6 +1570,9 @@ MANIFEST: dict[str, TestSpec] = {
     ),
     "parallelism/tp/test_replay_mask_tp_broadcast.py": TestSpec(
         nproc=2, markers=("gpu", "core", "2gpu", "tp"), timeout=300
+    ),
+    "parallelism/tp/test_tp_family_kernels.py": TestSpec(
+        nproc=2, markers=("gpu", "core", "2gpu", "tp", "muse", "qwen3"), timeout=600
     ),
     # nproc=2 is pure TP. At nproc=4 (TP+DP) FSDP2 hides the plain-slice/replica distinction the TP grad-norm
     # classification depends on.

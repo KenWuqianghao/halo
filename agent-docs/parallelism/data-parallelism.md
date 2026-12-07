@@ -141,6 +141,8 @@ inputs) is untied and does.
 
 On a composite the embedding and root groups also hold what only an image row reaches, so a rank whose batch has no image would enter their reduce-scatter with a shorter list than its peers'. Before reducing, those groups agree across their process groups which parameters any rank holds a gradient for and zero-fill the rest (`_agree_unsharded_grad_presence`); what no rank reached keeps `grad is None`, so a text-only run never writes its tower. That costs one small all-reduce per group and backward, two under HSDP. Mixed image and text rows therefore train under `torchrun` without `freeze_vision_tower`.
 
+A text run, whose data holds an image on no rank, has none of this. `apply_vision_options` marks the composite's towers and projectors unfed (`apply_text_run_media`), and the wrap shards each as a group of its own, outside the embedding's. A group gathers only when its module runs, so the towers are never all-gathered or held gathered, and with them apart every rank reaches the same parameters, so the wrap installs no agreement. A forward through a marked tower raises before its all-gather (`_refuse_unfed_media_forward`). The step is bit-identical to the wrap that keeps the towers in the embedding's group (`tests/cpu/parallelism/test_fsdp2_text_run_media.py`, `tests/gpu/parallelism/test_fsdp2_text_run_media.py`).
+
 Two setups cannot pair those reduces. In them, a rank whose training forward holds no image raises at a data-parallel size above 1, where the step would otherwise hang until the collective timeout (`_refuse_a_batch_holding_no_image`, `halo/entrypoints/data_setup.py`):
 
 - Accelerate-managed FSDP2, which takes no such wrap. Launch with `torchrun`.

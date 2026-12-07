@@ -71,6 +71,7 @@ def test_fake_quant_refuses_sub_block_axis():
 
 
 def test_adapter_gemms_stay_bf16():
+    """The base GEMM is the only one that takes the layer's format: the adapters run in ``grouped_lora_add``."""
     layer = make_layer()
     x, offs = make_inputs()
 
@@ -87,7 +88,7 @@ def test_adapter_gemms_stay_bf16():
     finally:
         compute_mod.expert_gemm = real_expert_gemm
 
-    expected = ["fp8", None, None]
+    expected = ["fp8"]
     assert recorded == expected, f"GEMM precisions {recorded} != {expected} (base lowp, adapters bf16)"
     assert out.shape == (E * T_PER, N) and torch.isfinite(out).all()
 
@@ -98,19 +99,26 @@ def test_adapter_gemms_stay_bf16():
     print("  _expert_proj: base MXFP8, adapters BF16, delta present, r=16 accepted PASS")
 
 
-def test_forced_lowp_adapter_gemm_raises():
-    """Non-vacuity control: the lowp=False routing is what makes r=16 work."""
+def test_lowp_adapter_gemm_raises():
+    """Non-vacuity control: adapter GEMMs in the layer's format would refuse r=16, so the bf16 route is what runs it."""
     layer = make_layer()
     x, offs = make_inputs()
-    plain_grouped_mm = layer._grouped_mm
-    layer._grouped_mm = lambda mat_a, mat_b, **kw: plain_grouped_mm(mat_a, mat_b, **{**kw, "lowp": True})
+    real_add = compute_mod.grouped_lora_add
+
+    def lowp_add(base, dropped, lora_a, lora_b, offs, scaling):
+        low = compute_mod.expert_gemm(dropped, lora_a, offs=offs, lowp=layer._lowp)
+        return base + scaling * compute_mod.expert_gemm(low, lora_b, offs=offs, lowp=layer._lowp)
+
+    compute_mod.grouped_lora_add = lowp_add
     try:
         layer._expert_proj(x, "gate_proj", offs, torch.bfloat16)
     except ValueError as exc:
         assert "block_size" in str(exc), f"unexpected error: {exc}"
     else:
         raise AssertionError("adapter GEMM through mxfp8 at r=16 must raise")
-    print("  forced-lowp adapter GEMM raises the r%32 ValueError (control) PASS")
+    finally:
+        compute_mod.grouped_lora_add = real_add
+    print("  lowp adapter GEMM raises the r%32 ValueError (control) PASS")
 
 
 def test_native_base_trains_bf16_adapters():
@@ -172,7 +180,7 @@ def run(ctx) -> dict:
     checks: dict[str, bool] = {}
     record_check(checks, "fake_quant_refuses_sub_block_axis", test_fake_quant_refuses_sub_block_axis)
     record_check(checks, "adapter_gemms_stay_bf16", test_adapter_gemms_stay_bf16)
-    record_check(checks, "forced_lowp_adapter_gemm_raises", test_forced_lowp_adapter_gemm_raises)
+    record_check(checks, "lowp_adapter_gemm_raises", test_lowp_adapter_gemm_raises)
     if deepgemm.deepgemm_available():  # the Hopper image ships no deep_gemm
         record_check(checks, "native_base_trains_bf16_adapters", test_native_base_trains_bf16_adapters)
         record_check(

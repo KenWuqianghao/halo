@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 """Native EP expert-LoRA: the disable a KL reference pass needs and the fail-loud resume guard.
-The stub layer bypasses the DeepEP ``__init__`` and overrides ``_grouped_mm`` with a plain matmul to run on CPU."""
+The stub layer bypasses the DeepEP ``__init__``, and the CUDA-only ``F.grouped_mm`` runs on its CPU reference."""
 
 from __future__ import annotations
 
@@ -17,12 +17,13 @@ from halo.distributed.expert_parallel.moe_layer.expert_lora import (
     load_expert_lora_adapters,
 )
 from tests.common.ep_stubs import StubEPLayerBase
+from tests.cpu.kernels.test_grouped_mm_backward import _reference_grouped_mm
 
 _E, _K, _N, _R = 2, 4, 4, 2  # experts, in-dim, out-dim, lora rank
 
 
 class _StubEPLayer(StubEPLayerBase):
-    """Sets only what the LoRA projection and resume guard read; ``_grouped_mm`` is a plain batched matmul."""
+    """Sets only what the LoRA projection and resume guard read; the base projection runs unquantized."""
 
     def __init__(self, *, with_lora: bool = True, attrs=("gate_proj",)):
         super().__init__()
@@ -43,23 +44,22 @@ class _StubEPLayer(StubEPLayerBase):
                 setattr(self, f"{attr}_lora_A", a)
                 setattr(self, f"{attr}_lora_B", b)
         self._expert_lora_attrs = frozenset(attrs) if with_lora else frozenset()
-
-    def _grouped_mm(self, mat_a, mat_b, *, offs=None, lowp=True):
-        return torch.bmm(mat_a, mat_b)
+        self._lowp, self._lowp_weight_cacheable = None, True
 
 
 def _tokens():
     torch.manual_seed(0)
-    return torch.randn(_E, 3, _K)  # [E, tokens_per_expert, K]
+    return torch.randn(_E * 3, _K)  # [tokens, K], three per expert
 
 
-def test_disable_removes_lora_delta_not_just_zero_b():
+def test_disable_removes_lora_delta_not_just_zero_b(monkeypatch):
     """Outside the context the projection must differ, proving the toggle over a coincidental B=0."""
+    monkeypatch.setattr(torch.nn.functional, "grouped_mm", _reference_grouped_mm)
     layer = _StubEPLayer()
     x = _tokens()
-    offs = torch.tensor([3, 6])
+    offs = torch.tensor([3, 6], dtype=torch.int32)
 
-    base_only = layer._grouped_mm(x, layer.gate_proj)
+    base_only = layer._grouped_mm(x, layer.gate_proj, offs=offs)
     with_delta = layer._expert_proj(x, "gate_proj", offs, torch.float32)
     assert not torch.allclose(with_delta, base_only), "LoRA delta is zero — A/B not effective; test is vacuous"
 

@@ -1,6 +1,6 @@
-"""Fused Triton kernels for Inkling 2's block/message attention residuals and Inkling-2-Mini's message gates.
-Eliminates per-call ``torch.cat``, fp32 state copies, eager RMSNorm chains, and fp32 GEMMs while keeping ``O(N * K)``
-saved state instead of ``[N, K, H]`` normalized stacks."""
+"""Fused Triton kernels for Inkling 2's block/message attention residuals and Inkling-2-Mini's message gates (the
+normalized ``down_proj`` input and the blend). Eliminates per-call ``torch.cat``, fp32 state copies, eager RMSNorm
+chains, and fp32 GEMMs while keeping ``O(N * K)`` saved state instead of ``[N, K, H]`` normalized stacks."""
 
 from __future__ import annotations
 
@@ -664,6 +664,92 @@ class _FusedMessageGateBlend(torch.autograd.Function):
         return dh, dm, dfg, dmg
 
 
+@triton.jit
+def _gate_norm_concat_fwd_kernel(h_ptr, m_ptr, out_ptr, eps, H: tl.constexpr, BLOCK_H: tl.constexpr):
+    """Grid ``(n_tokens,)``: ``out[t] = [h[t] * rstd(h[t]), m[t] * rstd(m[t])]``, each half rounded once from fp32."""
+    t = tl.program_id(0).to(tl.int64)
+    h_base = h_ptr + t * H
+    m_base = m_ptr + t * H
+    ss_h = 0.0
+    ss_m = 0.0
+    for h0 in range(0, H, BLOCK_H):
+        offs = h0 + tl.arange(0, BLOCK_H)
+        mask = offs < H
+        h = tl.load(h_base + offs, mask=mask, other=0.0).to(tl.float32)
+        m = tl.load(m_base + offs, mask=mask, other=0.0).to(tl.float32)
+        ss_h += tl.sum(h * h, axis=0)
+        ss_m += tl.sum(m * m, axis=0)
+    rstd_h = tl.math.rsqrt(ss_h / H + eps)
+    rstd_m = tl.math.rsqrt(ss_m / H + eps)
+    o_base = out_ptr + t * (2 * H)
+    for h0 in range(0, H, BLOCK_H):
+        offs = h0 + tl.arange(0, BLOCK_H)
+        mask = offs < H
+        h = tl.load(h_base + offs, mask=mask, other=0.0).to(tl.float32)
+        m = tl.load(m_base + offs, mask=mask, other=0.0).to(tl.float32)
+        tl.store(o_base + offs, (h * rstd_h).to(out_ptr.dtype.element_ty), mask=mask)
+        tl.store(o_base + H + offs, (m * rstd_m).to(out_ptr.dtype.element_ty), mask=mask)
+
+
+@triton.jit
+def _gate_norm_concat_bwd_kernel(h_ptr, m_ptr, dout_ptr, dh_ptr, dm_ptr, eps, H: tl.constexpr, BLOCK_H: tl.constexpr):
+    """Grid ``(n_tokens,)``: per half, ``dx = dz * rstd - x * (rstd^3 / H) * sum(dz * x)``, with ``rstd`` recomputed."""
+    t = tl.program_id(0).to(tl.int64)
+    h_base = h_ptr + t * H
+    m_base = m_ptr + t * H
+    g_base = dout_ptr + t * (2 * H)
+    ss_h = 0.0
+    ss_m = 0.0
+    dot_h = 0.0
+    dot_m = 0.0
+    for h0 in range(0, H, BLOCK_H):
+        offs = h0 + tl.arange(0, BLOCK_H)
+        mask = offs < H
+        h = tl.load(h_base + offs, mask=mask, other=0.0).to(tl.float32)
+        m = tl.load(m_base + offs, mask=mask, other=0.0).to(tl.float32)
+        ss_h += tl.sum(h * h, axis=0)
+        ss_m += tl.sum(m * m, axis=0)
+        dot_h += tl.sum(tl.load(g_base + offs, mask=mask, other=0.0).to(tl.float32) * h, axis=0)
+        dot_m += tl.sum(tl.load(g_base + H + offs, mask=mask, other=0.0).to(tl.float32) * m, axis=0)
+    rstd_h = tl.math.rsqrt(ss_h / H + eps)
+    rstd_m = tl.math.rsqrt(ss_m / H + eps)
+    pull_h = dot_h * rstd_h * rstd_h * rstd_h / H
+    pull_m = dot_m * rstd_m * rstd_m * rstd_m / H
+    for h0 in range(0, H, BLOCK_H):
+        offs = h0 + tl.arange(0, BLOCK_H)
+        mask = offs < H
+        h = tl.load(h_base + offs, mask=mask, other=0.0).to(tl.float32)
+        m = tl.load(m_base + offs, mask=mask, other=0.0).to(tl.float32)
+        dz_h = tl.load(g_base + offs, mask=mask, other=0.0).to(tl.float32)
+        dz_m = tl.load(g_base + H + offs, mask=mask, other=0.0).to(tl.float32)
+        tl.store(dh_ptr + t * H + offs, (dz_h * rstd_h - h * pull_h).to(dh_ptr.dtype.element_ty), mask=mask)
+        tl.store(dm_ptr + t * H + offs, (dz_m * rstd_m - m * pull_m).to(dm_ptr.dtype.element_ty), mask=mask)
+
+
+class _FusedGateNormConcat(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, hidden: torch.Tensor, message: torch.Tensor, eps: float, out_dtype: torch.dtype):
+        h, m = hidden.contiguous(), message.contiguous()
+        width = h.shape[-1]
+        out = torch.empty((*h.shape[:-1], 2 * width), device=h.device, dtype=out_dtype)
+        _gate_norm_concat_fwd_kernel[(h.numel() // width,)](
+            h, m, out, eps, H=width, BLOCK_H=_residual_block_h(width), num_warps=4
+        )
+        ctx.save_for_backward(h, m)
+        ctx.eps = eps
+        return out
+
+    @staticmethod
+    def backward(ctx, grad_out: torch.Tensor):
+        h, m = ctx.saved_tensors
+        width = h.shape[-1]
+        dh, dm = torch.empty_like(h), torch.empty_like(m)
+        _gate_norm_concat_bwd_kernel[(h.numel() // width,)](
+            h, m, grad_out.contiguous(), dh, dm, ctx.eps, H=width, BLOCK_H=_residual_block_h(width), num_warps=4
+        )
+        return dh, dm, None, None
+
+
 def fused_attention_residual(
     block_states: torch.Tensor,
     partial_block_states: torch.Tensor,
@@ -693,6 +779,17 @@ def fused_message_gate_blend(
     ) * message.float()
 
 
+def fused_gate_norm_concat(
+    hidden_states: torch.Tensor, message: torch.Tensor, eps: float, out_dtype: torch.dtype
+) -> torch.Tensor | None:
+    """``cat([rms_norm(hidden_states.float()), rms_norm(message.float())], -1).to(out_dtype)`` under the weightless RMS
+    norm, the input of a message gate's ``down_proj``, as one kernel; returns ``None`` off CUDA, on no tokens or when
+    the two shapes differ."""
+    if not hidden_states.is_cuda or hidden_states.shape != message.shape or hidden_states.numel() == 0:
+        return None
+    return _FusedGateNormConcat.apply(hidden_states, message, eps, out_dtype)
+
+
 def warm_inkling2_residual_kernels(
     model: torch.nn.Module, *, dtype: torch.dtype, device: torch.device | None = None
 ) -> None:
@@ -704,7 +801,7 @@ def warm_inkling2_residual_kernels(
     if device is None:
         device = torch.device(f"cuda:{torch.cuda.current_device()}")
     residual_sigs: set[tuple[int, int]] = set()
-    has_message_gate = False
+    gate_widths: set[int] = set()
     for module in model.modules():
         name = type(module).__name__
         if name.endswith("BlockAttentionResidual") and hasattr(module, "query"):
@@ -718,7 +815,7 @@ def warm_inkling2_residual_kernels(
             if q.ndim >= 2 and q.shape[-2] in _SUPPORTED_QUERIES:
                 residual_sigs.add((q.shape[-1], q.shape[-2]))
         elif name.endswith("MessageGate"):
-            has_message_gate = True
+            gate_widths.add(module.down_proj.in_features // 2)
 
     dtypes = sorted({dtype, torch.float32}, key=str)
     for (hidden, m), blocks_dtype, partial_dtype in itertools.product(sorted(residual_sigs), dtypes, dtypes):
@@ -727,7 +824,7 @@ def warm_inkling2_residual_kernels(
         queries = torch.zeros((m, hidden), device=device, dtype=torch.float32, requires_grad=True)
         out = _FusedAttentionResidual.apply(blocks, partial, queries, 1e-6)
         out.sum().backward()
-    if not has_message_gate:
+    if not gate_widths:
         return
     for hidden_dtype, message_dtype, gate_dtype in itertools.product(dtypes, dtypes, dtypes):
         h = torch.zeros((1, 4, 64), device=device, dtype=hidden_dtype, requires_grad=True)
@@ -735,3 +832,8 @@ def warm_inkling2_residual_kernels(
         fg = torch.zeros((1, 4, 64), device=device, dtype=gate_dtype, requires_grad=True)
         mg = torch.zeros_like(fg, requires_grad=True)
         _FusedMessageGateBlend.apply(h, msg, fg, mg).sum().backward()
+        # The norm kernel takes the width as a constant, and ``gate_dtype`` stands for ``down_proj``'s.
+        for width in sorted(gate_widths):
+            h = torch.zeros((1, 4, width), device=device, dtype=hidden_dtype, requires_grad=True)
+            msg = torch.zeros((1, 4, width), device=device, dtype=message_dtype, requires_grad=True)
+            _FusedGateNormConcat.apply(h, msg, 1e-6, gate_dtype).sum().backward()

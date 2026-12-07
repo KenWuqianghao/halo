@@ -18,6 +18,7 @@ class _EPTrainer(GradientClippingMixin):
 
     def __init__(self, optimizer):
         self.optimizer = optimizer
+        self.model = nn.Module()
         self.accelerator = SimpleNamespace(clip_grad_norm_=None)
         self.parallelism_config = SimpleNamespace(is_tp_mode=False)
         self._ep_layers = lambda: [object()]
