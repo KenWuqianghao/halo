@@ -13,7 +13,7 @@ from torch.distributed.tensor import DTensor
 
 from halo.distributed.mesh import MeshDim, dp_group, mesh_dim_names, tp_group
 from halo.hardware import current_device
-from halo.kernels.sum_of_squares import sum_of_squares
+from halo.kernels.sum_of_squares import sum_of_squares, warm_sum_of_squares_kernels
 from halo.trainers.parallelism.ep_layers import require_ep_config
 
 
@@ -52,6 +52,14 @@ def local_grad_norm_sq(shards: list[torch.Tensor], *, device) -> torch.Tensor:
     if not shards:
         return torch.zeros((), device=device, dtype=torch.float32)
     return sum_of_squares(shards).to(device)
+
+
+def warm_grad_norm_kernels(parameters) -> None:
+    """Rank-local. Compile every variant :func:`local_grad_norm_sq` can select for these trainable parameters'
+    gradients, which take their parameters' dtypes. Without CUDA there is nothing to compile."""
+    device = current_device()
+    if device.type == "cuda":
+        warm_sum_of_squares_kernels(device, {p.dtype for p in trainable_clip_params(parameters)})
 
 
 def stepped_optimizer(trainer):
@@ -115,6 +123,7 @@ class GradientClippingMixin:
                 self._sync_tp_replicated_grads(self._non_expert_params(params))
 
         self.accelerator.clip_grad_norm_ = self._global_norm_clip("Expert-parallel", sync, defer_to_optimizer=True)
+        warm_grad_norm_kernels(self.model)
 
     def _install_tp_clip(self) -> None:
         """TP mixes DTensor params with plain replicated ones, which accelerate's ``torch._foreach_norm`` refuses
@@ -122,6 +131,7 @@ class GradientClippingMixin:
         self.accelerator.clip_grad_norm_ = self._global_norm_clip(
             "Tensor-parallel", self._sync_tp_replicated_grads, defer_to_optimizer=False
         )
+        warm_grad_norm_kernels(self.model)
 
     def _install_qlora_clip(self) -> None:
         """Run the QLoRA DP average, a post-backward sweep, ahead of the norm, so every rank clips by the
