@@ -47,6 +47,7 @@ from halo.models.introspection.config_access import (
 )
 from halo.models.introspection.context_window import bounded_row_length
 from halo.models.introspection.unwrapping import find_peft_model, unwrap_framework_wrappers
+from halo.models.lora_linear import apply_fused_lora_linear
 from halo.models.moe.config_fields import resolve_active_router_aux_loss_coef
 from halo.models.moe.router_logits import mark_router_logits_forced_off
 from halo.optimizers.registry import (
@@ -437,6 +438,9 @@ class DistributedTrainerMixin(
         # After the wrap and after TRL's dropout disabling, so they read what the run will actually use.
         reject_expert_lora_peft_conflicts(self._top_level_model(), config.expert_lora)
         self._warn_on_zeroed_lora_dropout()
+        fused_lora_layers = apply_fused_lora_linear(self._top_level_model())
+        if fused_lora_layers and is_global_main_process():
+            logger.info(f"  LoRA: {fused_lora_layers} linear adapters hold the one-node forward")
         self._configure_wrapped_model()
 
         self._verify_save_disk_space()

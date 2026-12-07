@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """A push of the unchanged checkpoint leaves a live server's log-probs where they were, and a push after a real
 optimizer step leaves it computing what the trainer computes, family by family on both engines; the rounds are in
-:mod:`tests.common.weight_push_exact`. Each pass needs a server on the row's checkpoint that
+:mod:`tests.cpu.grpo.weight_push_exact`. Each pass needs a server on the row's checkpoint that
 has taken no other suite's push (a row ends on a restoring push, so the rows of one family share a server), on a GPU the
 two ranks do not own.
 
@@ -48,7 +48,7 @@ A server launched from a local path takes ``--served-model-name`` (or SGLang's `
 """
 
 from tests.common.harness import gpu_test_main
-from tests.common.weight_push_exact import (
+from tests.cpu.grpo.weight_push_exact import (
     WORLD_SIZE,
     parse_row,
     run_push_exactness,

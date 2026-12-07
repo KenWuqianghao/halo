@@ -18,7 +18,7 @@ _PROBE = """
 import os
 os.environ["TRITON_INTERPRET"] = "1"
 from halo.kernels import inkling2_convolutions
-{setup}from tests.common.inkling2_convolution_reference import {check}
+{setup}from tests.cpu.kernels.inkling2_convolution_reference import {check}
 print({marker!r} + "|".join({check}()))
 """
 _TARGETS = tuple(GPUTarget("cuda", arch, 32) for arch in (90, 100, 103))

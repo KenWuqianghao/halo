@@ -11,6 +11,7 @@ from typing import Protocol
 
 import torch
 from accelerate.utils import is_peft_model
+from torch.distributed.tensor import DTensor
 from transformers.core_model_loading import rename_source_key
 
 from halo.checkpoint.hub_layout import export_conversions, reversed_export_transforms, revert_conversions
@@ -41,7 +42,7 @@ from halo.models.moe.family_specs import find_moe_family_spec, moe_family_spelli
 from halo.models.peft_adapters import LoraFolds, adapted_tied_embeddings, lora_fold_targets
 from halo.runtime.collectives import collective_side_stream
 from halo.runtime.consensus import DeferredRankFailure, barrier_on_exit
-from halo.runtime.dtensor import materialize_dtensor
+from halo.runtime.dtensor import materialize_dtensor, to_local
 from halo.runtime.ranks import is_global_main_process
 from halo.weight_sync.chunking import WEIGHT_SYNC_CHUNK_BYTES
 from halo.weight_sync.registry import resolve_weight_sync_client
@@ -401,9 +402,17 @@ def reject_unsyncable_model(
     _reject_balancing_state(model)
 
 
+def _live_storages(model: torch.nn.Module) -> frozenset[int]:
+    """The storage address of every parameter and buffer this rank holds, a DTensor's by its local shard."""
+    return frozenset(
+        to_local(tensor.data).untyped_storage().data_ptr() for tensor in (*model.parameters(), *model.buffers())
+    )
+
+
 class _HubForwarder:
     """The engine skips an unknown name silently, hence the hub keys. A tensor a reverse ``WeightConverter`` claims is
-    held until :meth:`flush`, as a many-to-one revert needs all its sources."""
+    held until :meth:`flush`, as a many-to-one revert needs all its sources. A tensor the push made (a gathered expert
+    bank, a materialized shard, a folded adapter) is sent as it is, and one that aliases a live weight as a copy."""
 
     def __init__(
         self,
@@ -421,6 +430,7 @@ class _HubForwarder:
         self._peft_prefix = peft_prefix
         self._held: dict[str, torch.Tensor] = {}
         self._held_bytes = 0
+        self._live_storages = _live_storages(model)
         self._model = base_transformers_model(model)
         self._conversions = export_conversions(self._model)
         self._renamings, self._converters = reversed_export_transforms(self._conversions)
@@ -470,14 +480,23 @@ class _HubForwarder:
         for hub_name, hub_tensor in revert_conversions(self._model, held, self._conversions).items():
             self._emit(hub_name, hub_tensor)
 
+    def _is_made_for_push(self, tensor: torch.Tensor) -> bool:
+        """Whether ``tensor`` fills a storage no live weight shares. A view of a larger storage counts as live, since
+        a chunk that buffers it would keep the whole storage past its layer."""
+        if isinstance(tensor, DTensor):
+            return False
+        storage = tensor.untyped_storage()
+        return storage.nbytes() == tensor.nbytes and storage.data_ptr() not in self._live_storages
+
     def _emit(self, hub_name: str, tensor: torch.Tensor) -> None:
         """Under block-FP8 rollouts a selected weight goes out as the fp8 values and scales the server stores."""
+        made = self._is_made_for_push(tensor)
         if self._fp8_plan is None:
-            self._client.update_named_param(hub_name, tensor)
+            self._client.update_named_param(hub_name, tensor, owned=made)
             return
         for sent_name, sent in self._fp8_plan.expand(hub_name, tensor):
-            # A tensor the plan made is nobody else's; one it passed through still aliases the live weight.
-            self._client.update_named_param(sent_name, sent, owned=sent is not tensor)
+            # A tensor the plan made is nobody else's; one it passed through is as private as its source.
+            self._client.update_named_param(sent_name, sent, owned=made or sent is not tensor)
 
 
 def _send_ep_expert_weights(

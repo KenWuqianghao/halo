@@ -1,11 +1,13 @@
 #!/usr/bin/env python
 """Halo's Triton RMSNorm against an fp64 copy of torch's fused norm, no worse than torch's own bf16 kernel, forward and
 backward, with and without a weight and with an fp32 weight; repeatable bitwise; Muse Glimmer's patched norms against
-their upstream forwards in the layouts the model runs, its residual junction and its patched MLP; and, after Glimmer's
-warm-up, no compile for any row count."""
+their upstream forwards in the layouts the model runs, its residual junction and its patched MLP; the ``1 + w`` scale
+formed in the kernel against the one summed ahead of it, bit for bit; and, after Glimmer's warm-up, no compile for any
+row count, its rotary embedding included."""
 
 import torch
 import torch.nn.functional as F
+from transformers.models.muse_glimmer import modeling_muse_glimmer
 from transformers.models.muse_glimmer.configuration_muse_glimmer import MuseGlimmerTextConfig
 from transformers.models.muse_glimmer.modeling_muse_glimmer import (
     MuseGlimmerRMSNorm,
@@ -13,7 +15,7 @@ from transformers.models.muse_glimmer.modeling_muse_glimmer import (
     MuseGlimmerTextMLP,
 )
 
-from halo.kernels import fused_glu
+from halo.kernels import fused_glu, rotary
 from halo.kernels import rms_norm as kernels
 from halo.kernels.rms_norm import rms_norm, rms_norm_add_rms_norm
 from halo.models.families.muse_glimmer import (
@@ -39,6 +41,9 @@ _KERNEL_FUNCTIONS = (
     kernels._norm_add_norm_bwd_kernel,
     fused_glu._glu_fwd_kernel,
     fused_glu._glu_bwd_kernel,
+    rotary._rotary_kernel,
+    rotary._head_norm_rotary_fwd_kernel,
+    rotary._head_norm_rotary_bwd_kernel,
 )
 # Triton specializes an integer argument on divisibility by 16, so 512 and 4096 are in beside the odd counts.
 ROW_COUNTS = (1, 37, 512, 513, 4096, 4100)
@@ -100,6 +105,36 @@ def test_runs_repeat_bitwise():
     x, weight, dy = _inputs(4100, 256, torch.bfloat16)
     first, second = _outputs(_kernel, x, weight, dy), _outputs(_kernel, x, weight, dy)
     assert all(torch.equal(a, b) for a, b in zip(first, second, strict=True))
+
+
+def _same_bits(ours: torch.Tensor, theirs: torch.Tensor) -> bool:
+    bits = torch.int32 if theirs.dtype == torch.float32 else torch.int16
+    return ours.dtype == theirs.dtype and torch.equal(ours.contiguous().view(bits), theirs.contiguous().view(bits))
+
+
+def test_one_plus_matches_the_summed_weight_bitwise(weight_dtype):
+    """A centered norm and the junction of two, with trainable weights: every output and gradient, the weights'
+    included, equals the one the kernels return for ``1.0 + weight.float()`` summed on the host."""
+    torch.manual_seed(3)
+    weights = [(torch.randn(HIDDEN, device="cuda") * 0.3).to(weight_dtype).requires_grad_() for _ in range(2)]
+    x, residual = ((torch.randn(2, 301, HIDDEN, device="cuda") * 3).bfloat16().requires_grad_() for _ in range(2))
+    grads = [torch.randn(2, 301, HIDDEN, device="cuda").bfloat16() for _ in range(2)]
+
+    def norm(scale, **mode):
+        return (rms_norm(x, scale(weights[0]), EPS, **mode),)
+
+    def junction(scale, **mode):
+        return rms_norm_add_rms_norm(x, residual, scale(weights[0]), EPS, scale(weights[1]), 1e-5, **mode)
+
+    for name, forward in (("norm", norm), ("junction", junction)):
+        results = []
+        for scale, mode in ((lambda w: w, {"one_plus": True}), (lambda w: 1.0 + w.float(), {})):
+            outputs = forward(scale, **mode)
+            leaves = (x, weights[0]) if name == "norm" else (x, residual, *weights)
+            results.append((*outputs, *torch.autograd.grad(outputs, leaves, grads[: len(outputs)])))
+        for index, (ours, theirs) in enumerate(zip(*results, strict=True)):
+            assert _same_bits(ours, theirs), f"{name} tensor {index} differs for {weight_dtype} weights"
+            assert torch.isfinite(theirs).all() and theirs.abs().sum().item() > 0, f"{name} tensor {index} is empty"
 
 
 def _glimmer_cases():
@@ -245,15 +280,16 @@ class _TinyGlimmerText(torch.nn.Module):
         x = torch.randn(1, rows, HIDDEN, device="cuda", dtype=torch.bfloat16, requires_grad=True)
         heads = torch.randn(1, rows, HEADS, HEAD_DIM, device="cuda", dtype=torch.bfloat16, requires_grad=True)
         total, normed = rms_norm_add_rms_norm(
-            self.centered(self.embed_norm(x)),
-            x,
-            1.0 + self.centered.weight.float(),
-            EPS,
-            self.final.weight.float(),
-            EPS,
+            self.centered(self.embed_norm(x)), x, self.centered.weight, EPS, self.centered.weight, EPS, one_plus=True
         )
         hidden = self.final(self.mlp(normed)) + total
-        out = hidden.sum() + self.head_norm(heads.transpose(1, 2)).sum()
+        tables = torch.randn(2, 1, rows, HEAD_DIM, device="cuda", dtype=torch.bfloat16)
+        queries = self.head_norm(heads.transpose(1, 2))
+        queries, _ = modeling_muse_glimmer.apply_rotary_pos_emb(queries, queries, *tables)
+        fused = rotary.head_norm_rotary_embed(heads, EPS, 3.875, *tables) + rotary.head_norm_rotary_embed(
+            heads, EPS, 1.0
+        )
+        out = hidden.sum() + queries.sum() + fused.sum()
         out.backward()
 
 
@@ -271,7 +307,11 @@ def test_no_compile_after_the_warm_up_for_any_row_count_or_the_fp32_upcast():
     model.step(37)
     assert _compiled_binaries() == warm, f"{_compiled_binaries() - warm} binaries compiled after the warm-up"
     for fn in _KERNEL_FUNCTIONS:
-        sizes = [p for p, name in zip(fn.params, fn.arg_names, strict=True) if name in ("n_rows", "width")]
+        sizes = [
+            p
+            for p, name in zip(fn.params, fn.arg_names, strict=True)
+            if name in ("n_rows", "width", "heads", "n_positions")
+        ]
         assert sizes and not any(p.is_constexpr for p in sizes), f"{fn.__name__} compiles per size"
 
 
@@ -290,6 +330,12 @@ def run(ctx) -> dict:
     for weight_dtype in (torch.bfloat16, torch.float32, None):
         record_check(
             checks, f"matches_fp64[{weight_dtype}]", lambda: test_matches_fp64_no_worse_than_torch(weight_dtype)
+        )
+    for weight_dtype in (torch.bfloat16, torch.float32):
+        record_check(
+            checks,
+            f"one_plus_matches_summed_weight_bitwise[{weight_dtype}]",
+            lambda: test_one_plus_matches_the_summed_weight_bitwise(weight_dtype),
         )
     record_check(checks, "frozen_weight", test_a_frozen_weight_gets_no_gradient)
     record_check(checks, "repeatable", test_runs_repeat_bitwise)
