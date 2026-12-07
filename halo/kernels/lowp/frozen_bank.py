@@ -1,8 +1,8 @@
 """Frozen expert weights kept in a release's block-scaled format (NVFP4 or MXFP8) and dequantized to bf16 per GEMM.
 
 A bank holds one projection for this rank's experts in ``F.linear`` convention (``[E, N, K]``, blocks along ``K``).
-The grouped GEMM dequantizes it for the call and again in backward instead of saving the bf16 weight, and gives the
-weight no gradient: a bank is the frozen base under LoRA."""
+The grouped GEMM dequantizes it for the call and again in backward, unless the caller keeps the bf16 weight for a
+backward that follows at once, and gives the weight no gradient: a bank is the frozen base under LoRA."""
 
 from __future__ import annotations
 
@@ -162,20 +162,31 @@ def build_frozen_banks(
 
 class _FrozenBankGroupedMM(Function):
     @staticmethod
-    def forward(ctx, mat_a: torch.Tensor, offs: torch.Tensor | None, bank: FrozenExpertBank) -> torch.Tensor:
+    def forward(
+        ctx, mat_a: torch.Tensor, offs: torch.Tensor | None, bank: FrozenExpertBank, keep_weight: bool
+    ) -> torch.Tensor:
         offs = None if offs is None else offs.to(torch.int32)
         ctx.bank = bank
         ctx.save_for_backward(offs)
-        return F.grouped_mm(mat_a, bank.dequantize_linear().to(mat_a.dtype).transpose(1, 2), offs=offs)
+        weight = bank.dequantize_linear().to(mat_a.dtype).transpose(1, 2)
+        # An attribute, not a saved tensor: a weight that is neither input nor output needs no version check.
+        ctx.weight = weight if keep_weight else None
+        return F.grouped_mm(mat_a, weight, offs=offs)
 
     @staticmethod
     def backward(ctx, grad_output: torch.Tensor):
         (offs,) = ctx.saved_tensors
-        weight = ctx.bank.dequantize_linear().to(grad_output.dtype).transpose(1, 2)
+        weight, ctx.weight = ctx.weight, None
+        if weight is None:
+            weight = ctx.bank.dequantize_linear().to(grad_output.dtype).transpose(1, 2)
         grad_a, _ = grouped_mm_grads(None, weight, grad_output, offs, needs_a=ctx.needs_input_grad[0], needs_b=False)
-        return grad_a, None, None
+        return grad_a, None, None, None
 
 
-def frozen_bank_grouped_mm(mat_a: torch.Tensor, bank: FrozenExpertBank, *, offs: torch.Tensor | None) -> torch.Tensor:
-    """``[total_tokens, K]`` activations stacked by expert times the bank's ``[E, K, N]`` weights."""
-    return _FrozenBankGroupedMM.apply(mat_a, offs, bank)
+def frozen_bank_grouped_mm(
+    mat_a: torch.Tensor, bank: FrozenExpertBank, *, offs: torch.Tensor | None, keep_weight: bool = False
+) -> torch.Tensor:
+    """``[total_tokens, K]`` activations stacked by expert times the bank's ``[E, K, N]`` weights. ``keep_weight``
+    holds the bf16 weight from the forward to the backward instead of dequantizing it again: worth its memory only
+    where the backward runs right after the forward, as in a reentrant checkpoint's recompute."""
+    return _FrozenBankGroupedMM.apply(mat_a, offs, bank, keep_weight)

@@ -32,11 +32,13 @@ def _stack() -> list[RecomputeScope]:
 class RecomputeScope:
     """``slot(owner, name)`` hands out that owner's cache dict in call order within the pass: the first pass creates
     slots, the recompute re-reads them positionally. Keyed by checkpoint frame, as a 1F1B pipeline schedule keeps
-    several microbatches in flight and the non-reentrant checkpoint runs both passes with grad enabled."""
+    several microbatches in flight and the non-reentrant checkpoint runs both passes with grad enabled. ``reentrant``:
+    the recompute's own graph takes the backward right after it, so a value it builds may be kept for that backward."""
 
-    __slots__ = ("_slots", "_cursors", "_pass", "grad_enabled")
+    __slots__ = ("_slots", "_cursors", "_pass", "grad_enabled", "reentrant")
 
-    def __init__(self):
+    def __init__(self, *, reentrant: bool = False):
+        self.reentrant = reentrant
         self._slots: dict[tuple[int, str], list[dict]] = {}
         self._cursors: dict[tuple[int, str], int] = {}
         self._pass = 0
@@ -103,6 +105,14 @@ def counts_toward_expert_load() -> bool:
     return torch.is_grad_enabled()
 
 
+def _declares_non_reentrant(checkpoint_func: Callable) -> bool:
+    """Read through :func:`scoped_checkpoint_func` to the ``partial`` transformers installs. A function that declares
+    nothing counts as reentrant, as the input it then gets changes no gradient under a non-reentrant one."""
+    while (wrapped := getattr(checkpoint_func, "__wrapped__", None)) is not None:
+        checkpoint_func = wrapped
+    return getattr(checkpoint_func, "keywords", {}).get("use_reentrant") is False
+
+
 def scoped_checkpoint_func(inner: Callable) -> Callable:
     """Wrapping the installed function keeps the checkpoint kwargs the model resolved, ``use_reentrant`` above all."""
     if getattr(inner, "_ep_scoped", False):
@@ -110,7 +120,9 @@ def scoped_checkpoint_func(inner: Callable) -> Callable:
 
     @functools.wraps(inner)
     def scoped(function: Callable, *args, **kwargs):
-        scope = RecomputeScope()
+        use_reentrant = kwargs.get("use_reentrant")
+        reentrant = use_reentrant if use_reentrant is not None else not _declares_non_reentrant(inner)
+        scope = RecomputeScope(reentrant=reentrant)
 
         def in_scope(*call_args, **call_kwargs):
             with scope:
@@ -209,14 +221,6 @@ def patch_layer_forward(owner: type, forward: Callable) -> None:
     owner.forward = forward
     if issubclass(owner, GradientCheckpointingLayer):
         GradientCheckpointingLayer.__init_subclass__.__func__(owner)
-
-
-def _declares_non_reentrant(checkpoint_func: Callable) -> bool:
-    """Read through :func:`scoped_checkpoint_func` to the ``partial`` transformers installs. A function that declares
-    nothing counts as reentrant, as the input it then gets changes no gradient under a non-reentrant one."""
-    while (wrapped := getattr(checkpoint_func, "__wrapped__", None)) is not None:
-        checkpoint_func = wrapped
-    return getattr(checkpoint_func, "keywords", {}).get("use_reentrant") is False
 
 
 def _with_gradient_carrying_input(layer: GradientCheckpointingLayer, args: tuple, kwargs: dict) -> tuple[tuple, dict]:
