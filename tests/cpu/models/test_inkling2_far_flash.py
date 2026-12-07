@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import pytest
 import torch
 
 from halo.models.attention import inkling2_far_flash as far_flash
@@ -150,6 +151,66 @@ def test_the_flash_backward_sees_the_merged_output_and_the_sink_inclusive_lse(mo
     assert torch.all(query.grad[:, :, :extent] == 0)
 
 
+def test_only_a_hopper_fa3_signature_enables_the_far_call():
+    """FA2 and a function with no signature stay off. The check reads the API once, in ``_find_ops``."""
+
+    def fa2(q, k, v, dropout_p, softmax_scale, causal, window_size):
+        return q
+
+    def fa3(
+        q,
+        k,
+        v,
+        softmax_scale,
+        causal,
+        window_size_left,
+        window_size_right,
+        attention_chunk,
+        pack_gqa,
+        sm_margin,
+    ):
+        return q
+
+    def fa3_backward(
+        dout,
+        q,
+        k,
+        v,
+        out,
+        softmax_lse,
+        dq,
+        dk,
+        dv,
+        softmax_scale,
+        causal,
+        window_size_left,
+        window_size_right,
+        deterministic,
+    ):
+        return dq, dk, dv
+
+    assert not far_flash._accepts_fa3_call(fa2, far_flash._FA3_FORWARD)
+    assert far_flash._accepts_fa3_call(fa3, far_flash._FA3_FORWARD)
+    assert far_flash._accepts_fa3_call(fa3_backward, far_flash._FA3_BACKWARD)
+    assert not far_flash._accepts_fa3_call(object(), far_flash._FA3_FORWARD)
+
+
+def test_a_type_error_from_the_flash_call_propagates(monkeypatch):
+    """The route does not catch a bad call and fall back to FlexAttention."""
+
+    def boom(*_args, **_kwargs):
+        raise TypeError("bad call")
+
+    monkeypatch.setattr(far_flash, "_ops_cache", ("test", boom, boom))
+    batch, heads, length, dim, extent = 1, 2, 4, 8, 2
+    near = torch.zeros(batch, heads, length, dim)
+    near_lse = torch.zeros(batch, heads, length)
+    query = torch.zeros(batch, heads, length, dim)
+    sinks = torch.zeros(batch, heads, length, 1)
+    with pytest.raises(TypeError, match="bad call"):
+        far_flash.merge_far_flash(near, near_lse, query, query, query, sinks, 1.0, extent)
+
+
 def _grad(near, near_lse, far_band, far_lse, sinks):
     near = near.detach().requires_grad_()
     near_lse = near_lse.detach().requires_grad_()
@@ -157,3 +218,7 @@ def _grad(near, near_lse, far_band, far_lse, sinks):
     out, _lse = _oracle(near, near_lse, far_band, far_lse, sinks)
     out.float().square().sum().backward()
     return near.grad, near_lse.grad, sinks.grad
+
+
+if __name__ == "__main__":
+    raise SystemExit(pytest.main([__file__, "-v"]))

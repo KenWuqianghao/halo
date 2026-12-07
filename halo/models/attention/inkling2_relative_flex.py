@@ -1,7 +1,7 @@
 """The ``inkling2_relative_flex`` attention: Inkling 2's attention layers on compiled FlexAttention, the relative
 logits read per score at their compact ``[batch, heads, q_len, rel_extent]`` size, the sinks applied from the softmax
 normalizer, and causality, the sliding window, padding and packed documents in one block mask per batch and forward. A
-full layer's keys past the relative extent run on causal flash when the row is one document. A KV-cache decode step
+full layer's keys past the relative extent run on Hopper FA3 when the row is one document. A KV-cache decode step
 runs the eager attention."""
 
 from __future__ import annotations

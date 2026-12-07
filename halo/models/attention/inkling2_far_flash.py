@@ -1,23 +1,19 @@
-"""Far keys of an Inkling 2 full layer on the GPU's causal flash kernel.
+"""Far keys of an Inkling 2 full layer on Hopper FA3.
 
 The near band stays on FlexAttention, which reads the relative logits. Past ``rel_extent`` a score has no
-bias, so one causal flash call covers that block when the row is a single document. The flash backward is
-handed the merged output and the sink-inclusive log-sum-exp, which is the joint softmax over both bands.
+bias, so one FA3 call covers that block when the row is a single document. The flash backward is handed
+the merged output and the sink-inclusive log-sum-exp, which is the joint softmax over both bands.
 """
 
 from __future__ import annotations
 
 import importlib
-import logging
+import inspect
 import os
 
 import torch
 
-from halo.hardware import is_blackwell_gpu, is_hopper_gpu, supports_flash_attention
-from halo.log import warn_once
-from halo.runtime.ranks import is_global_main_process
-
-logger = logging.getLogger(__name__)
+from halo.hardware import supports_flash_attention
 
 # Flash's widest head, and the alignment its bf16/fp16 kernels require on the head dimension.
 _FLASH_MAX_HEAD_DIM = 256
@@ -27,11 +23,11 @@ _DETERMINISTIC_ENV = "FLASH_ATTENTION_DETERMINISTIC"
 
 _OPS_UNSET = object()
 _ops_cache: tuple | None | object = _OPS_UNSET
-_warned: set[str] = set()
-
-
-class _FlashCallError(RuntimeError):
-    """The installed flash forward does not take this call."""
+# Names of the Hopper FA3 call. FA2 and Blackwell's ``flash_attn.cute`` do not take them.
+_FA3_FORWARD = frozenset(
+    {"causal", "window_size_left", "window_size_right", "attention_chunk", "pack_gqa", "sm_margin"}
+)
+_FA3_BACKWARD = frozenset({"causal", "window_size_left", "window_size_right", "deterministic"})
 
 
 def merge_disjoint_attention(
@@ -102,14 +98,20 @@ def merge_with_sink(
 def _candidate_modules() -> tuple[str, ...]:
     if not supports_flash_attention():
         return ()
-    if is_blackwell_gpu():
-        return ("flash_attn.cute", "flash_attn_interface", "flash_attn")
-    if is_hopper_gpu():
-        return ("flash_attn_interface", "flash_attn_3", "flash_attn")
-    return ("flash_attn",)
+    return ("flash_attn_interface", "flash_attn_3", "flash_attn.cute", "flash_attn")
+
+
+def _accepts_fa3_call(function: object, required: frozenset[str]) -> bool:
+    """True when ``function``'s signature names every Hopper FA3 parameter in ``required``."""
+    try:
+        parameters = inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+    return required <= parameters.keys()
 
 
 def _find_ops() -> tuple | None:
+    """The Hopper FA3 pair, or None. Resolved once; a build without that API is not called."""
     for module_name in _candidate_modules():
         try:
             module = importlib.import_module(module_name)  # noqa: PLC0415
@@ -117,7 +119,12 @@ def _find_ops() -> tuple | None:
             continue
         forward = getattr(module, "_flash_attn_forward", None)
         backward = getattr(module, "_flash_attn_backward", None)
-        if forward is not None and backward is not None:
+        if (
+            forward is not None
+            and backward is not None
+            and _accepts_fa3_call(forward, _FA3_FORWARD)
+            and _accepts_fa3_call(backward, _FA3_BACKWARD)
+        ):
             return module_name, forward, backward
     return None
 
@@ -129,19 +136,6 @@ def _ops() -> tuple | None:
     return _ops_cache
 
 
-def _reject_ops(reason: str) -> None:
-    global _ops_cache
-    _ops_cache = None
-    if is_global_main_process():
-        warn_once(
-            logger,
-            _warned,
-            "flash-far",
-            "Inkling 2 far attention stays on FlexAttention: the flash call does not match this build (%s).",
-            reason,
-        )
-
-
 def _deterministic() -> bool:
     return os.environ.get(_DETERMINISTIC_ENV, "0") == "1"
 
@@ -151,46 +145,43 @@ def _flash_forward(
 ) -> tuple[torch.Tensor, torch.Tensor]:
     ops = _ops()
     if ops is None:
-        raise _FlashCallError("no flash forward is installed")
+        raise RuntimeError("merge_far_flash returns None when no Hopper FA3 call is loaded.")
     _module_name, forward, _backward = ops
-    try:
-        # The Hopper FA3 forward: optional cache, varlen and rotary arguments, then the scale and the causal flag.
-        out, lse, *_rest = forward(
-            q,
-            k,
-            v,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            scale,
-            causal=True,
-            window_size_left=-1,
-            window_size_right=-1,
-            attention_chunk=0,
-            softcap=0.0,
-            num_splits=1,
-            pack_gqa=None,
-            sm_margin=0,
-        )
-    except TypeError as error:
-        raise _FlashCallError(str(error)) from error
+    # The Hopper FA3 forward: optional cache, varlen and rotary arguments, then the scale and the causal flag.
+    out, lse, *_rest = forward(
+        q,
+        k,
+        v,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        scale,
+        causal=True,
+        window_size_left=-1,
+        window_size_right=-1,
+        attention_chunk=0,
+        softcap=0.0,
+        num_splits=1,
+        pack_gqa=None,
+        sm_margin=0,
+    )
     return out, lse
 
 
@@ -229,36 +220,33 @@ def _flash_backward(
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     ops = _ops()
     if ops is None:
-        raise _FlashCallError("no flash backward is installed")
+        raise RuntimeError("merge_far_flash returns None when no Hopper FA3 call is loaded.")
     _module_name, _forward, backward = ops
     dq, dk, dv = torch.empty_like(q), torch.empty_like(k), torch.empty_like(v)
-    try:
-        result = backward(
-            grad,
-            q,
-            k,
-            v,
-            out,
-            lse,
-            None,
-            None,
-            None,
-            None,
-            None,
-            None,
-            dq,
-            dk,
-            dv,
-            scale,
-            True,
-            -1,
-            -1,
-            0.0,
-            _deterministic(),
-            0,
-        )
-    except TypeError as error:
-        raise _FlashCallError(str(error)) from error
+    result = backward(
+        grad,
+        q,
+        k,
+        v,
+        out,
+        lse,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        dq,
+        dk,
+        dv,
+        scale,
+        True,
+        -1,
+        -1,
+        0.0,
+        _deterministic(),
+        0,
+    )
     if isinstance(result, tuple) and len(result) >= 3 and result[0] is not None:
         dq, dk, dv = result[0], result[1], result[2]
     return dq, dk, dv
@@ -384,17 +372,14 @@ def merge_far_flash(
     scale: float,
     extent: int,
 ) -> torch.Tensor | None:
-    """The merged ``[batch, seq, heads, dim]`` output, or None when no flash build takes the call.
+    """The merged ``[batch, seq, heads, dim]`` output, or None when ``_ops`` found no Hopper FA3 call.
 
     ``query`` / ``key`` / ``value`` are ``[batch, heads, seq, dim]`` over the real tokens. ``near`` and ``near_lse``
-    are that same length. A build whose forward does not match leaves the caller on the FlexAttention far call."""
+    are that same length. The FA3 check is the signature read in ``_find_ops``, once. This function does not catch
+    a ``TypeError`` from the call."""
     if _ops() is None:
         return None
-    try:
-        return _FarFlashMerge.apply(near, near_lse, query, key, value, sinks, float(scale), int(extent))
-    except _FlashCallError as error:
-        _reject_ops(str(error))
-        return None
+    return _FarFlashMerge.apply(near, near_lse, query, key, value, sinks, float(scale), int(extent))
 
 
 def warm_far_flash(
