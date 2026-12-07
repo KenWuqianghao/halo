@@ -31,6 +31,7 @@ from halo.models.introspection.module_tree import (
     backbone_with_layers,
     decoder_layers,
     input_embedding_backbone,
+    media_module_names,
 )
 from halo.models.introspection.param_roles import FP32_INTERLAYER_RESIDUAL_ATTR, fp32_pinned_names
 from halo.models.introspection.unwrapping import base_transformers_model
@@ -45,6 +46,9 @@ logger = logging.getLogger(__name__)
 # ZeRO-2 keeps every layer gathered from forward to backward anyway; under ZeRO-3 FSDP2 holds the running group and its
 # prefetch, so units would multiply the gathered window ZeRO-3 exists to bound.
 LAYERS_PER_UNIT = 2
+# Set on a composite's tower or projector when no rank's data feeds it media: the wrap shards each such module as a
+# group of its own, which gathers only if it runs, and refuses a forward through it.
+UNFED_MEDIA_ATTR = "_halo_unfed_media"
 
 
 class IdentityParamSet:
@@ -323,6 +327,30 @@ def _agree_grad_presence_before_reducing(module: nn.Module) -> None:
     group.post_backward = agreeing_post_backward
 
 
+def apply_text_run_media(model: nn.Module) -> int:
+    """Mark every tower and projector of ``model`` as fed by no rank, for a run whose data holds no media on any rank;
+    returns how many. Call before the FSDP2 wrap, which reads the mark. Idempotent."""
+    towers = media_module_names(model)
+    for name in towers:
+        setattr(model.get_submodule(name), UNFED_MEDIA_ATTR, True)
+    return len(towers)
+
+
+def _unfed_media(model: nn.Module) -> list[nn.Module]:
+    return [module for module in model.modules() if getattr(module, UNFED_MEDIA_ATTR, False)]
+
+
+def _refuse_unfed_media_forward(module: nn.Module, _args: tuple, _kwargs: dict) -> None:
+    # FSDP2 swaps the module's class for a subclass of it.
+    wrapped = next(cls for cls in type(module).__mro__ if not issubclass(cls, FSDPModule)).__name__
+    raise RuntimeError(
+        f"{wrapped} ran forward in a run whose data feeds media to no rank. The FSDP2 wrap shards it as "
+        f"a group of its own, which all-gathers only on the ranks it runs on, so the other ranks would never enter "
+        f"that collective. Declare the run's images (images_field, or an images column in the dataset) to train on "
+        f"them."
+    )
+
+
 def apply_fsdp2_per_layer(
     model: nn.Module,
     dp_mesh: DeviceMesh,
@@ -365,6 +393,7 @@ def apply_fsdp2_per_layer(
     layers = decoder_layers(underlying_model)
     if layers is None:
         _reject_unreachable_decoder_layers(model)
+    unfed = _unfed_media(model) if layers is not None else []
 
     sharded = 0
     split_off: list[str] = []
@@ -392,6 +421,12 @@ def apply_fsdp2_per_layer(
                 if splits[index]:
                     _unshard_with_layer(layers[index], splits[index])
             sharded += 1 + sum(len(splits[index]) for index in unit)
+        # Outside the embedding's group, which gathers every step, while a tower in one of its own never gathers; the
+        # refusal runs ahead of FSDP2's pre-forward, which would start the all-gather its peers never enter.
+        for tower in unfed:
+            _shard(tower, reserved=root_reserved)
+            tower.register_forward_pre_hook(_refuse_unfed_media_forward, prepend=True, with_kwargs=True)
+        sharded += len(unfed)
         _shard(embed_backbone, reserved=root_reserved)
         sharded += 1
         if split_off and is_global_main_process():
@@ -405,7 +440,8 @@ def apply_fsdp2_per_layer(
         _shard(model, reserved=IdentityParamSet())
         sharded += 1
 
-    if config_declares_multimodality(getattr(model, "config", None)):
+    # With its media in groups that never run, every rank reaches the same parameters, as in a text model.
+    if config_declares_multimodality(getattr(model, "config", None)) and not unfed:
         for module in {embed_backbone, model}:
             _agree_grad_presence_before_reducing(module)
     return sharded

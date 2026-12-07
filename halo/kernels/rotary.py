@@ -84,6 +84,22 @@ class _RotaryEmbed(torch.autograd.Function):
         return _rotate(grad_out, cos, sin, adjoint=True), None, None
 
 
+def is_rotary_kernel_input(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> bool:
+    """Whether ``x`` and its tables meet :func:`rotary_embed`'s contract: plain CUDA tensors by exact type (a DTensor is
+    a subclass), ``[B, S, H, D]`` heads of an even ``D``, and constant ``[B or 1, S, D]`` tables of ``x``'s dtype."""
+    return (
+        all(type(t) in (torch.Tensor, torch.nn.Parameter) and t.is_cuda for t in (x, cos, sin))
+        and not (cos.requires_grad or sin.requires_grad)
+        and x.dim() == 4
+        and x.shape[-1] % 2 == 0
+        and cos.dim() == 3
+        and cos.shape == sin.shape
+        and cos.shape[0] in (1, x.shape[0])
+        and cos.shape[1:] == (x.shape[1], x.shape[3])
+        and cos.dtype == sin.dtype == x.dtype
+    )
+
+
 def rotary_embed(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.Tensor:
     """``x * cos + rotate_half(x) * sin`` for a CUDA ``x`` of ``[B, S, H, D]`` with an even ``D`` and contiguous
     ``[B or 1, S, D]`` tables of ``x``'s dtype, which get no gradient."""

@@ -23,6 +23,7 @@ from halo.kernels.rotary import (
     warm_head_norm_rotary_kernels,
     warm_rotary_kernels,
 )
+from halo.models.attention.layout import TP_OUTPUT_SHARD_SIZE_ATTR
 from halo.models.gradient_checkpointing import patch_layer_forward
 from halo.models.kernel_warmups import register_kernel_warmup
 from halo.models.upstream.upstream_guard import verify_upstream_parameters
@@ -106,13 +107,21 @@ def _apply_rotary_pos_emb(q, k, cos, sin, unsqueeze_dim=1):
     return tuple(rotary_embed(x.transpose(1, 2), cos, sin).transpose(1, 2) for x in (q, k))
 
 
+def _projects_plain(projection: nn.Linear) -> bool:
+    """A plain CUDA weight, or a TP shard whose local forward returns this rank's heads as a plain tensor on the
+    input's device."""
+    return _runs_kernels(projection.weight) or hasattr(projection, TP_OUTPUT_SHARD_SIZE_ATTR)
+
+
 def _runs_head_kernel(module: nn.Module, hidden_states: torch.Tensor, position_embeddings, kwargs: dict) -> bool:
     """The weightless head norm on plain CUDA projections of the model dtype, with the constant ``[B or 1, S, D]``
     tables :func:`_rotates_in_kernel` takes; a ``past_key_values`` caller keeps upstream's renaming of it."""
     norm, weight = module.qk_norm, module.q_proj.weight
     if norm.with_scale or "past_key_values" in kwargs or hidden_states.dim() != 3 or module.head_dim % 2:
         return False
-    if not _runs_kernels(hidden_states, weight) or hidden_states.dtype not in _ROTARY_DTYPES:
+    if not (_runs_kernels(hidden_states) and _projects_plain(module.q_proj) and _projects_plain(module.k_proj)):
+        return False
+    if hidden_states.dtype not in _ROTARY_DTYPES:
         return False
     if hidden_states.dtype != weight.dtype or torch.is_autocast_enabled(hidden_states.device.type):
         return False
