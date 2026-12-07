@@ -12,6 +12,7 @@ from transformers.activations import ACT2FN
 from halo.distributed.expert_parallel.config import EPConfig
 from halo.kernels.expert_gemm import expert_gemm
 from halo.kernels.fused_glu import GluCombine, fused_glu_enabled, resolve_fused_glu_mul
+from halo.kernels.grouped_lora import grouped_lora_add
 from halo.kernels.grouped_mm import GROUPED_MM_SMALL_TILE_DIM
 from halo.kernels.lowp.deepgemm import warm_fp8_wgrad
 from halo.kernels.lowp.frozen_bank import FrozenExpertBank
@@ -304,8 +305,7 @@ class EPExpertComputeMixin:
             # Adapters stay bf16 under lowp: block-scaling along rank r is unrepresentable (r < block size).
             lora_a = getattr(self, f"{weight_attr}_lora_A").to(out_dtype)
             lora_b = getattr(self, f"{weight_attr}_lora_B").to(out_dtype)
-            hidden = self._grouped_mm(self.expert_lora_dropout(x), lora_a, offs=offs, lowp=False)
-            out = out + self.expert_lora_scaling * self._grouped_mm(hidden, lora_b, offs=offs, lowp=False)
+            out = grouped_lora_add(out, self.expert_lora_dropout(x), lora_a, lora_b, offs, self.expert_lora_scaling)
         return out
 
     def _expert_base_proj(
@@ -315,22 +315,11 @@ class EPExpertComputeMixin:
         return self._grouped_mm(x, getattr(self, weight_attr).to(out_dtype), offs=offs)
 
     def _grouped_mm(
-        self,
-        mat_a: torch.Tensor,
-        mat_b: torch.Tensor,
-        *,
-        offs: torch.Tensor | None = None,
-        lowp: bool = True,
+        self, mat_a: torch.Tensor, mat_b: torch.Tensor, *, offs: torch.Tensor | None = None
     ) -> torch.Tensor:
-        """Grouped GEMM at this layer's quantization format; ``lowp=False`` keeps bf16 (the LoRA adapters).
-        Expert biases go through ``MoEExpertBiasAdd``, never a fused bias."""
-        return expert_gemm(
-            mat_a,
-            mat_b,
-            offs=offs,
-            lowp=self._lowp if lowp else None,
-            weight_cacheable=self._lowp_weight_cacheable,
-        )
+        """Grouped GEMM at this layer's quantization format. Expert biases go through ``MoEExpertBiasAdd``, never a
+        fused bias."""
+        return expert_gemm(mat_a, mat_b, offs=offs, lowp=self._lowp, weight_cacheable=self._lowp_weight_cacheable)
 
     def _compute_experts_loop(
         self,
