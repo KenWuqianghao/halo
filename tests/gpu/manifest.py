@@ -581,6 +581,9 @@ MANIFEST: dict[str, TestSpec] = {
     "kernels/test_rms_norm_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=600),
     "kernels/test_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "muse"), timeout=300),
     "kernels/test_rms_norm_rotary_kernel.py": TestSpec(nproc=1, markers=("gpu", "core", "1gpu", "qwen3"), timeout=600),
+    "kernels/test_ulysses_rotary_kernels.py": TestSpec(
+        nproc=1, markers=("gpu", "core", "1gpu", "cp", "qwen3", "muse"), timeout=600
+    ),
     "kernels/test_reward_scorer_flex_sliding.py": TestSpec(
         nproc=1, markers=("gpu", "core", "1gpu", "gemma4"), timeout=900
     ),

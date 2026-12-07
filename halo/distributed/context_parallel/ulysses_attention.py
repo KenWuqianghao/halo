@@ -13,12 +13,17 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from halo.distributed.context_parallel.all_to_all import heads_to_sequence, sequence_to_heads
+from halo.kernels.rotary import is_rotary_kernel_input, rotary_embed, warm_rotary_kernels
 from halo.models.attention.selection import (
     flash_attention_deterministic,
     flash_kernel,
     preferred_flash_impl,
     supports_fa4_backward,
 )
+
+# The head dtypes a wrapper runs its rotary on a Triton kernel in, each warmed at load: a bf16 run, whose masters may be
+# fp32, and an fp32 one.
+ROTARY_KERNEL_DTYPES = (torch.bfloat16, torch.float32)
 
 
 def _adapt_to_fa2_contract(func):
@@ -151,9 +156,7 @@ class UlyssesAttention(nn.Module):
             )
         batch_size, local_seq_len, _ = hidden_states.shape
         query, key, value, *extras = self._project_qkv(hidden_states, batch_size, local_seq_len)
-        if position_embeddings is not None:
-            cos, sin = position_embeddings
-            query, key = self._apply_rotary(query, key, cos.unsqueeze(2), sin.unsqueeze(2), position_ids)
+        query, key = self._position_qk(query, key, position_embeddings, position_ids)
         query, key, value = sequence_to_heads(query, key, value, self.cp_group)
         attn_output = heads_to_sequence(self._attend(query, key, value), self.cp_group)
         attn_output = self._post_attention(attn_output.reshape(batch_size, local_seq_len, -1), *extras)
@@ -172,6 +175,20 @@ class UlyssesAttention(nn.Module):
             attn.v_proj(hidden_states).view(batch_size, local_seq_len, self.num_kv_heads, self.head_dim),
         )
 
+    def _position_qk(
+        self,
+        query: torch.Tensor,
+        key: torch.Tensor,
+        position_embeddings: tuple[torch.Tensor, torch.Tensor] | None,
+        position_ids: torch.LongTensor | None,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Projected Q and K ``[B, S, H, D]`` made ready to attend: :meth:`_apply_rotary` on this rank's chunk where
+        ``position_embeddings`` are given. A family whose head transform and rotary run as one kernel overrides it."""
+        if position_embeddings is None:
+            return query, key
+        cos, sin = position_embeddings
+        return self._apply_rotary(query, key, cos.unsqueeze(2), sin.unsqueeze(2), position_ids)
+
     def _apply_rotary(
         self,
         q: torch.Tensor,
@@ -180,7 +197,13 @@ class UlyssesAttention(nn.Module):
         sin: torch.Tensor,
         position_ids: torch.LongTensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """RoPE on this rank's chunk in ``[B, S, H, D]``; rotate-half by default (Qwen3, Qwen3.5/3.6, Bailing)."""
+        """RoPE on this rank's chunk in ``[B, S, H, D]``; rotate-half by default (Qwen3, Qwen3.5/3.6, Bailing). A
+        full-width rotary on tensors :func:`rotary_embed` takes runs that kernel, which returns the eager chain's bits
+        in one launch each way."""
+        tables = cos.squeeze(2), sin.squeeze(2)
+        if all(x.dtype in ROTARY_KERNEL_DTYPES and is_rotary_kernel_input(x, *tables) for x in (q, k)):
+            tables = tuple(t.contiguous() for t in tables)
+            return rotary_embed(q, *tables), rotary_embed(k, *tables)
         return apply_rope(q, cos, sin), apply_rope(k, cos, sin)
 
     def _attend(self, query: torch.Tensor, key: torch.Tensor, value: torch.Tensor) -> torch.Tensor:
@@ -296,3 +319,21 @@ class MLAUlyssesAttention(UlyssesAttention):
         if pad <= 0:
             return super()._attend(query, key, value)
         return super()._attend(query, key, F.pad(value, (0, pad)))[..., : self.v_head_dim].contiguous()
+
+
+def warm_ulysses_rotary_kernels(model: nn.Module) -> None:
+    """Compile the rotary kernel at each head width a wrapper on the base rotary runs, in each dtype it takes it in.
+    Rank-local."""
+    widths = {
+        module.head_dim
+        for module in model.modules()
+        if isinstance(module, UlyssesAttention)
+        and type(module)._apply_rotary is UlyssesAttention._apply_rotary
+        and module.head_dim % 2 == 0
+    }
+    parameter = next(model.parameters(), None)
+    if parameter is None or parameter.device.type != "cuda":
+        return
+    for dtype in ROTARY_KERNEL_DTYPES:
+        for width in widths:
+            warm_rotary_kernels(parameter.device, dtype, width)

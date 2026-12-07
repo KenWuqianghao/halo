@@ -10,6 +10,7 @@ from functools import partial
 import torch
 from transformers import PretrainedConfig, PreTrainedModel
 
+from halo.distributed.context_parallel.ulysses_attention import warm_ulysses_rotary_kernels
 from halo.distributed.expert_parallel.config import EPConfig
 from halo.distributed.expert_parallel.moe_layer.layer import named_ep_layers
 from halo.distributed.expert_parallel.parallelize import ep_claimed_blocks
@@ -196,8 +197,8 @@ def _warm_frozen_bank_kernels(model: torch.nn.Module) -> None:
 
 
 def warm_attention_kernels(model: PreTrainedModel, *, dtype: torch.dtype) -> None:
-    """COLLECTIVE: pre-compile FA4, FlexAttention or masked matmul kernels, Inkling 2's Triton kernels and the fused
-    dequant of frozen expert banks, joined. A failed FA4 warm-up only warns, and that rank compiles at first use; any
+    """COLLECTIVE: pre-compile FA4, FlexAttention or masked matmul kernels, Inkling 2's Triton kernels, the Ulysses
+    rotary and the fused dequant of frozen expert banks, joined. A failed FA4 warm-up only warns, and that rank compiles at first use; any
     other failure reaches the join and raises on every rank."""
     _warm_then_join(
         partial(warm_fa4_kernels, model, dtype=dtype),
@@ -206,6 +207,7 @@ def warm_attention_kernels(model: PreTrainedModel, *, dtype: torch.dtype) -> Non
         partial(warm_inkling2_kernels, model, dtype=dtype),
         partial(warm_masked_matmul_kernels, model, dtype=dtype),
         partial(warm_mamba_scan_kernels, model, dtype=dtype),
+        partial(warm_ulysses_rotary_kernels, model),
         partial(_warm_frozen_bank_kernels, model),
     )
 
