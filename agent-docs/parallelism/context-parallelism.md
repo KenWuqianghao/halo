@@ -269,6 +269,14 @@ at construction, so the best checkpoint cannot be reloaded in place). See
 Native GQA holds K and V at their own head count (no `repeat_kv`), and the `[B, S, H, D]` layout drops
 the transposes. The all-to-alls run in native BFloat16, with Q, K and V in one buffer.
 
+A full-width rotate-half rotary on plain CUDA bf16 or fp32 heads runs Halo's Triton kernel (`rotary_embed`,
+`halo/kernels/rotary.py`) in one launch each way, where the eager chain launches about five kernels a tensor forward and
+more backward, again in each recompute. Muse Glimmer's wrapper runs its head norm, query scale and rotary as one kernel
+per tensor (`head_norm_rotary_embed`), as its attention does without CP. Both round where the eager chain rounds, so the
+heads and their gradients keep its bits (`tests/gpu/kernels/test_ulysses_rotary_kernels.py`); partial, interleaved,
+split-halves (GPT-OSS) and MLA rotaries keep the chain. `warm_attention_kernels` compiles the rotary at each head width
+at load.
+
 `torch.compile` traces the exchange without a graph break, though the reentrant checkpointing CP
 forces still breaks the graph; its throughput effect under CP is not measured. Use Liger (default on).
 
@@ -323,7 +331,8 @@ alone shards experts and not activations, so it runs out of memory at the long s
    `q_proj`/`k_proj`/`v_proj` into `[B, S, H, D]`, the default `_apply_rotary` is rotate-half
    (`apply_rope`) and the output projection is `OUTPUT_PROJECTION = "o_proj"`; override only what the
    family does differently (GptOss split-halves rotary, Cohere2 interleaved fp32, Bailing's fused
-   projection and `dense`). A layer handed `position_embeddings=None` raises, unless the wrapper declares
+   projection and `dense`). A family whose head transform and rotary run as one kernel overrides `_position_qk`,
+   which applies `_apply_rotary` by default (Muse Glimmer). A layer handed `position_embeddings=None` raises, unless the wrapper declares
    `ROTATES_ONLY_GIVEN_POSITIONS = True` for a decoder that runs a NoPE layer that way (Muse Glimmer).
 
     For an MLA family subclass `MLAUlyssesAttention` instead: it owns the geometry, the rope-half
