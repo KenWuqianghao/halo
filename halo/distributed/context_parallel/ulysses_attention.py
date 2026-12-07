@@ -83,7 +83,8 @@ def apply_rope(x: torch.Tensor, cos: torch.Tensor, sin: torch.Tensor) -> torch.T
 
 class UlyssesAttention(nn.Module):
     """Ulysses attention over one HF attention module, read on every call since PEFT wraps its projections after this
-    is built. Families override :meth:`_project_qkv`, :meth:`_apply_rotary` and :meth:`_post_attention`."""
+    is built. Families override :meth:`_project_qkv`, :meth:`_position_qk`, :meth:`_apply_rotary` and
+    :meth:`_post_attention`."""
 
     HF_MODULE_NAMES: tuple[str, ...] = ()
 
@@ -334,6 +335,8 @@ def warm_ulysses_rotary_kernels(model: nn.Module) -> None:
     parameter = next(model.parameters(), None)
     if parameter is None or parameter.device.type != "cuda":
         return
-    for dtype in ROTARY_KERNEL_DTYPES:
-        for width in widths:
-            warm_rotary_kernels(parameter.device, dtype, width)
+    # The warm-up runs the backward to compile it, which a load under no_grad or inference_mode would refuse.
+    with torch.inference_mode(False), torch.enable_grad():
+        for dtype in ROTARY_KERNEL_DTYPES:
+            for width in widths:
+                warm_rotary_kernels(parameter.device, dtype, width)

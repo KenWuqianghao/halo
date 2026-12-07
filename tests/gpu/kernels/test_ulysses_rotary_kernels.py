@@ -66,7 +66,11 @@ def _positioned_heads(wrapper, query, key, tables):
     """``_position_qk`` on leaf copies of the heads, and the gradients a fixed upstream gradient sends them."""
     query, key = query.clone().requires_grad_(), key.clone().requires_grad_()
     out_q, out_k = wrapper._position_qk(query, key, tables, None)
-    grads = torch.autograd.grad((out_q, out_k), (query, key), (torch.ones_like(out_q), out_k.detach() - 1))
+    # Upstream gradients with signed zeros and subnormals, which a linear rotary carries to the heads' gradients; the
+    # same draw for every call.
+    torch.manual_seed(0)
+    upstream = tuple(_with_edge_values(torch.randn_like(out).mul(2)) for out in (out_q, out_k))
+    grads = torch.autograd.grad((out_q, out_k), (query, key), upstream)
     return out_q, out_k, *grads
 
 
@@ -156,7 +160,8 @@ def test_nothing_compiles_after_the_warm_up():
     for dtype in DTYPES:
         warm_ulysses_rotary_kernels(nn.ModuleList([qwen3[dtype]]))
         warm_muse_glimmer_kernels(glimmer[dtype][0].original_attention)
-    warm = [_binaries(rotary._rotary_kernel), _binaries(rotary._head_norm_rotary_fwd_kernel)]
+    kernels = (rotary._rotary_kernel, rotary._head_norm_rotary_fwd_kernel, rotary._head_norm_rotary_bwd_kernel)
+    warm = [_binaries(kernel) for kernel in kernels]
     assert all(count > 0 for count in warm), f"the warm-ups compiled nothing: {warm}"
     for dtype in DTYPES:
         for batch, positions, table_batch in LAYOUTS:
@@ -165,7 +170,7 @@ def test_nothing_compiles_after_the_warm_up():
         wrapper, hidden = glimmer[dtype]
         for tables in (_tables(2, hidden.shape[1], 128, dtype), None):
             _glimmer_heads(wrapper, hidden, tables)
-    compiled = [_binaries(rotary._rotary_kernel), _binaries(rotary._head_norm_rotary_fwd_kernel)]
+    compiled = [_binaries(kernel) for kernel in kernels]
     assert compiled == warm, f"binaries after the warm-up {warm}, after the calls {compiled}"
 
 
