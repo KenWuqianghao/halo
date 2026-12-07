@@ -1,5 +1,5 @@
-"""The fused NVFP4 bank dequant (``dequantize_bank_triton`` and its kernel) as Triton's interpreter runs it on CPU,
-against the release arithmetic written out. Imported only by a process that set ``TRITON_INTERPRET=1`` before Triton
+"""The fused bank dequant (``dequantize_bank_triton`` and its NVFP4 and MXFP8 kernels) as Triton's interpreter runs it
+on CPU, against the release arithmetic written out. Imported only by a process that set ``TRITON_INTERPRET=1`` before Triton
 loaded."""
 
 import torch
@@ -10,8 +10,11 @@ from halo.kernels.lowp import dequant_triton
 
 # e2m1 codes 0..15, low nibble first, bit 3 the sign.
 _E2M1 = (0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0)
-# (experts, rows, K, global-scale groups); 0 groups is a per-expert ``[E]`` global.
-_CASES = ((3, 8, 256, 0), (3, 8, 256, 1), (3, 8, 256, 2), (2, 8, 512, 4))
+# (experts, rows, K, global-scale groups); 0 groups is a per-expert ``[E]`` global. 21 and 40 rows end inside a tile of
+# ``FUSED_DEQUANT_ROWS``, and 40 spans three.
+_CASES = ((3, 8, 256, 0), (3, 8, 256, 1), (3, 8, 256, 2), (2, 8, 512, 4), (3, 7, 256, 0), (5, 8, 256, 2))
+# MXFP8 banks: (experts, rows, K).
+_MXFP8_CASES = ((3, 7, 256), (2, 8, 512))
 
 
 @triton.jit
@@ -40,9 +43,15 @@ def _truncated_reference(codes: torch.Tensor, scales: torch.Tensor, global_scale
     return (exact.view(torch.int32) >> 16).to(torch.int16)
 
 
+def _mxfp8_reference(values: torch.Tensor, codes: torch.Tensor) -> torch.Tensor:
+    """Each e4m3 element times ``2 ** (code - 127)`` of its block of 32, exact in bf16 at these codes."""
+    scale = torch.pow(2.0, codes.double() - 127).repeat_interleave(32, dim=-1)
+    return (values.double() * scale).to(torch.bfloat16).view(torch.int16)
+
+
 def interpreted_dequant_findings() -> list[str]:
-    """Empty when the launcher and kernel decode every case, whole and from expert 1 on, to the written-out arithmetic,
-    and a gate/up bank with its two globals swapped decodes to something else."""
+    """Empty when the launcher and kernels decode every case, whole and from expert 1 on, to the written-out
+    arithmetic, and a gate/up bank with its two globals swapped decodes to something else."""
     dequant_triton.mul_rn = _multiply
     # The launcher's CUDA gate, with the width rule it keeps.
     dequant_triton.supports_fused_dequant = (
@@ -64,4 +73,14 @@ def interpreted_dequant_findings() -> list[str]:
             decoded = dequant_triton.dequantize_bank_triton(codes, scales, global_scale, "nvfp4")
             if torch.equal(decoded.view(torch.int16), swapped):
                 findings.append("control: a bank with its halves' globals swapped decodes alike")
+    for seed, (experts, rows, k) in enumerate(_MXFP8_CASES):
+        generator = torch.Generator().manual_seed(100 + seed)
+        values = (torch.randn((experts, rows, k), generator=generator) * 100).clamp(-448, 448)
+        values = values.to(torch.float8_e4m3fn)
+        codes = torch.randint(100, 140, (experts, rows, k // 32), dtype=torch.uint8, generator=generator)
+        for start in (0, 1):
+            decoded = dequant_triton.dequantize_bank_triton(values[start:], codes[start:], None, "mxfp8")
+            differing = int((decoded.view(torch.int16) != _mxfp8_reference(values[start:], codes[start:])).sum())
+            if differing:
+                findings.append(f"mxfp8 K={k} rows={rows} experts[{start}:]: {differing} elements differ")
     return findings
