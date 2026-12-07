@@ -11,10 +11,10 @@ import triton
 import triton.language as tl
 from torch import Tensor
 
-from halo.kernels.tensor_table import DIVISIBILITY, program_blocks
 from halo.optimizers.adamw_bf16 import (
     _ADAM_NUM_WARPS,
     _BLOCKS_PER_PROGRAM,
+    _DIVISIBILITY,
     _MAX_TENSORS_PER_LAUNCH,
     _SR_KEY,
     AdamWBF16,
@@ -24,6 +24,7 @@ from halo.optimizers.adamw_bf16 import (
     _FusedUpdate,
     _launch_fused,
     _launch_tables,
+    _program_blocks,
     _scaled_grad,
     _step_hparams,
 )
@@ -51,7 +52,7 @@ CASE = (
     (3 * 1024 + 16, 6, 0.1, True),
     ((2 * _BLOCKS_PER_PROGRAM + 3) * 1024 + 5, 4, 0.1, False),
 )
-_BOUNDARY = DIVISIBILITY.value // torch.bfloat16.itemsize
+_BOUNDARY = _DIVISIBILITY.value // torch.bfloat16.itemsize
 # Empty, one-block, program-boundary and multi-program tensors.
 _LOOKUP_BLOCKS = (0, 1, 2, *(_BLOCKS_PER_PROGRAM + d for d in (-1, 0, 1)), 2 * _BLOCKS_PER_PROGRAM + 3)
 
@@ -334,7 +335,9 @@ def _program_blocks_kernel(
     BLOCK_SIZE: tl.constexpr,
 ):
     """Each program's tensor and block indices as the fused kernel resolves them."""
-    tensor, _, first, end = program_blocks(index_table, num_tensors, False, TABLE_SIZE, BLOCKS_PER_PROGRAM, BLOCK_SIZE)
+    tensor, _, first, end = _program_blocks(
+        index_table, num_tensors, False, TABLE_SIZE, BLOCKS_PER_PROGRAM, BLOCK_SIZE
+    )
     for block in range(first, end):
         row = tl.program_id(0) * BLOCKS_PER_PROGRAM + block - first
         tl.store(out + 2 * row, tensor)

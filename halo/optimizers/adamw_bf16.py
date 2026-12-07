@@ -53,6 +53,9 @@ _ROW_WD_FACTOR = tl.constexpr(5)
 # is off by that rounding over 1 - beta (1.3e-5 relative at beta2 0.999), which the bias correction does not cancel.
 _ROW_ONE_MINUS_BETA1 = tl.constexpr(6)
 _ROW_ONE_MINUS_BETA2 = tl.constexpr(7)
+# 1 / bc2_sqrt from the float64 value, which an fp32 parameter's denominator multiplies by, as CUDA's divide by a host
+# scalar does: the reciprocal of the fp32-rounded bc2_sqrt can sit one ulp away.
+_ROW_BC2_SQRT_RECIPROCAL = tl.constexpr(8)
 # Each program binary-searches its launch's first-program row, one probe per halving: 8 probes at this cap.
 _MAX_TENSORS_PER_LAUNCH = 256
 # H200, B200 and B300. One launch steps up to 256 tensors. Elsewhere each launch steps one tensor at
@@ -67,6 +70,10 @@ _BLOCKS_PER_PROGRAM = 16
 # across its blocks take 48, and an SM fits 5 programs instead of 8.
 _ADAM_MAX_REGISTERS = 32
 _DIVISIBILITY_FLAGS = ("NUMEL_DIVISIBLE", "P_ALIGNED", "GRAD_ALIGNED", "EA_ALIGNED", "EASQ_ALIGNED")
+# The names the per-parameter oracle of both test tiers imports: its file stays at the bytes of the commit a
+# reference-benchmark comparison takes as its base.
+_DIVISIBILITY = DIVISIBILITY
+_program_blocks = program_blocks
 
 
 @triton.jit(do_not_specialize=["num_tensors"])
@@ -96,7 +103,9 @@ def _adam_bf16_sr_kernel(
     applies as CUDA's ``grad.mul_(scale)`` computes it, scale and product rounded to the gradient's dtype. The
     divisibility flags restore what the table loads hide from the compiler: the per-element code, each element's FMA
     association included, depends on them, so a tensor matches its lone launch bit for bit only under its own flags.
-    ``num_tensors`` is unspecialized, so how many tensors a launch steps selects no variant."""
+    ``num_tensors`` is unspecialized, so how many tensors a launch steps selects no variant. A group of fp32 params
+    takes the eager fp32 step's own roundings in the same pass and writes them unrounded; its launch compiles with
+    FMA contraction off, so only the FMAs written here fuse."""
     # One Philox call per lane of four elements: 4 x 32 bits give each element two 16-bit draws (high half for the
     # second moment, low half for the weight). A call per element would make the Philox rounds the bound over memory.
     QUARTER: tl.constexpr = BLOCK_SIZE // 4
@@ -143,30 +152,43 @@ def _adam_bf16_sr_kernel(
         one_minus_beta1 = tl.load(hparam_table + _ROW_ONE_MINUS_BETA1 * num_tensors + tensor)
         one_minus_beta2 = tl.load(hparam_table + _ROW_ONE_MINUS_BETA2 * num_tensors + tensor)
         ea = tl.fma(one_minus_beta1, grad, beta1 * ea)
-        easq = tl.fma(one_minus_beta2 * grad, grad, beta2 * easq)
 
-        # exp_avg is a signed ~zero-mean EMA, so nearest rounding is already unbiased.
-        tl.store(ea_base + ea_off + offsets, ea.to(tl.bfloat16), mask=mask)
+        if p_base.dtype.element_ty == tl.float32:
+            # Each op as CUDA rounds it in the eager step: addcmul_ and addcdiv_ contract their sum into one FMA, and
+            # sqrt and divide round to nearest.
+            easq = tl.fma(one_minus_beta2, grad * grad, beta2 * easq)
+            tl.store(ea_base + ea_off + offsets, ea, mask=mask)
+            tl.store(easq_base + easq_off + offsets, easq, mask=mask)
+            bc2_sqrt_reciprocal = tl.load(hparam_table + _ROW_BC2_SQRT_RECIPROCAL * num_tensors + tensor)
+            denom = tl.math.sqrt_rn(easq) * bc2_sqrt_reciprocal + eps
+            p = tl.fma(-step_size, tl.math.div_rn(ea, denom), p * wd_factor)
+            tl.store(p_base + p_off + offsets, p, mask=mask)
+        else:
+            easq = tl.fma(one_minus_beta2 * grad, grad, beta2 * easq)
 
-        r0, r1, r2, r3 = tl.randint4x(seed, block * QUARTER + lane)
-        bits = tl.reshape(tl.join(tl.join(r0, r1), tl.join(r2, r3)), (QUARTER, 4)).to(tl.uint32, bitcast=True)
-        easq_noise = (bits >> 16).to(tl.int32)
-        rand_noise = (bits & 0xFFFF).to(tl.int32)
+            # exp_avg is a signed ~zero-mean EMA, so nearest rounding is already unbiased.
+            tl.store(ea_base + ea_off + offsets, ea.to(tl.bfloat16), mask=mask)
 
-        # Near the bf16 underflow floor nearest rounding biases this accumulator, and the step, by tens of percent.
-        tl.store(easq_base + easq_off + offsets, sr_round_to_bf16(easq, easq_noise), mask=mask)
+            r0, r1, r2, r3 = tl.randint4x(seed, block * QUARTER + lane)
+            bits = tl.reshape(tl.join(tl.join(r0, r1), tl.join(r2, r3)), (QUARTER, 4)).to(tl.uint32, bitcast=True)
+            easq_noise = (bits >> 16).to(tl.int32)
+            rand_noise = (bits & 0xFFFF).to(tl.int32)
 
-        # The weight update reads the un-rounded second moment.
-        p = p * wd_factor
-        denom = tl.math.sqrt(easq) / bc2_sqrt + eps
-        p = p - step_size * ea / denom
-        tl.store(p_base + p_off + offsets, sr_round_to_bf16(p, rand_noise), mask=mask)
+            # Near the bf16 underflow floor nearest rounding biases this accumulator, and the step, by tens of percent.
+            tl.store(easq_base + easq_off + offsets, sr_round_to_bf16(easq, easq_noise), mask=mask)
+
+            # The weight update reads the un-rounded second moment.
+            p = p * wd_factor
+            denom = tl.math.sqrt(easq) / bc2_sqrt + eps
+            p = p - step_size * ea / denom
+            tl.store(p_base + p_off + offsets, sr_round_to_bf16(p, rand_noise), mask=mask)
 
 
 class _FusedUpdate(NamedTuple):
     param: Tensor
     tensors: tuple[Tensor, Tensor, Tensor, Tensor]  # local p, grad, exp_avg, exp_avg_sq
-    hparams: tuple[float, float, float, float, float, float, float, float]  # _ROW_BETA1 .. _ROW_ONE_MINUS_BETA2
+    # _ROW_BETA1 .. _ROW_BC2_SQRT_RECIPROCAL
+    hparams: tuple[float, float, float, float, float, float, float, float, float]
     seed: int
     divisible: tuple[bool, bool, bool, bool, bool]  # _divisibility(tensors)
 
@@ -219,7 +241,8 @@ def _fused_update(p: Tensor, name: str, state: dict, group: dict) -> _FusedUpdat
     # The kernel derives both noise streams from the first seed.
     seed = sr_seed_pair(_SR_KEY, step, sr_param_index(name))[0]
     beta1, beta2 = group["betas"]
-    hparams = (*_step_hparams(group, step), 1.0 - beta1, 1.0 - beta2)
+    step_hparams = _step_hparams(group, step)
+    hparams = (*step_hparams, 1.0 - beta1, 1.0 - beta2, 1.0 / step_hparams[_ROW_BC2_SQRT.value])
     return _FusedUpdate(p, tensors, hparams, seed, _divisibility(tensors))
 
 
@@ -286,6 +309,8 @@ def _launch_fused(
         BLOCK_SIZE=SR_BLOCK_SIZE,
         num_warps=_ADAM_NUM_WARPS,
         maxnreg=_ADAM_MAX_REGISTERS,
+        # An fp32 parameter keeps every rounding of the eager fp32 step, which a contracted product would drop.
+        enable_fp_fusion=p.dtype != torch.float32,
         **_specialization(update.divisible for update in updates),
     )
 
@@ -366,9 +391,10 @@ def _eager_adam_bf16_step(
 
 
 class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
-    """bf16 params take the fused Triton step (eager with ``use_triton=False`` or off CUDA), many per launch on
-    sm_90, sm_100 and sm_103, and one tensor per launch on any other GPU; fp32 params (``fp32_router`` /
-    ``fp32_experts``) take plain AdamW."""
+    """bf16 and fp32 params take the fused Triton step (eager with ``use_triton=False`` or off CUDA), many per launch
+    on sm_90, sm_100 and sm_103, and one tensor per launch on any other GPU. An fp32 param (``fp32_router``,
+    ``fp32_experts``, ``fp32_non_ep_params``) takes plain AdamW, and its fused step equals the eager one bit for
+    bit; a skipped fused step writes nothing."""
 
     def __init__(
         self,
@@ -448,7 +474,7 @@ class AdamWBF16(DeviceStepSkipMixin, torch.optim.Optimizer):
                 if p.grad is None:
                     continue
 
-                if p.dtype == torch.bfloat16 and self._use_triton and p.is_cuda:
+                if p.dtype in (torch.bfloat16, torch.float32) and self._use_triton and p.is_cuda:
                     fused_params.append(p)
                     update = _fused_update(p, name, state, group)
                     if not update.tensors[0].numel():
@@ -523,17 +549,17 @@ def adamw_bf16_optimizer_from_args(model: torch.nn.Module, args: Any, decay_para
         weight_decay=args.weight_decay,
     )
     if is_global_main_process():
-        bf16_params = [p for g in grouped for p in g["params"] if p.dtype == torch.bfloat16]
-        bf16_count = sum(p.numel() for p in bf16_params)
-        fp32_count = sum(p.numel() for g in grouped for p in g["params"] if p.dtype == torch.float32)
-        launch_device = next((p.device for p in bf16_params if p.is_cuda), None)
-        bf16_step = (
+        params = [p for g in grouped for p in g["params"]]
+        bf16_count = sum(p.numel() for p in params if p.dtype == torch.bfloat16)
+        fp32_count = sum(p.numel() for p in params if p.dtype == torch.float32)
+        launch_device = next((p.device for p in params if p.is_cuda), None)
+        step = (
             "eager step"
             if launch_device is None
             else f"fused Triton step, up to {_tensors_per_launch(launch_device)} per launch"
         )
         logger.info(
-            f"✓ AdamWBF16 optimizer: {bf16_count / 1e6:.1f}M bf16 params (SR, {bf16_step}), "
-            f"{fp32_count / 1e6:.1f}M fp32 params (standard)"
+            f"✓ AdamWBF16 optimizer: {bf16_count / 1e6:.1f}M bf16 params (SR, {step}), "
+            f"{fp32_count / 1e6:.1f}M fp32 params (unrounded, {step})"
         )
     return optimizer

@@ -298,7 +298,7 @@ _INTERPRETED_MARKER = "DEQUANT_MISMATCHES:"
 _INTERPRETED_PROBE = f"""
 import os
 os.environ["TRITON_INTERPRET"] = "1"
-from tests.common.dequant_kernel_reference import interpreted_dequant_findings
+from tests.cpu.kernels.dequant_kernel_reference import interpreted_dequant_findings
 print({_INTERPRETED_MARKER!r} + "|".join(interpreted_dequant_findings()))
 """
 

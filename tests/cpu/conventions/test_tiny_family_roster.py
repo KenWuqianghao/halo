@@ -28,8 +28,8 @@ from tests.common.tiny_models import (
     build_tiny_family_checkpoint,
     tiny_family_model,
 )
-from tests.common.weight_push_exact import CHECKPOINTS as PUSH_EXACT_CHECKPOINTS
-from tests.common.weight_push_exact import parse_row as parse_push_exact_row
+from tests.cpu.grpo.weight_push_exact import CHECKPOINTS as PUSH_EXACT_CHECKPOINTS
+from tests.cpu.grpo.weight_push_exact import parse_row as parse_push_exact_row
 from tests.gpu.manifest import _ETP_REFUSED_FAMILIES, MANIFEST
 
 MERGED_RESUME_SUITE = "trainers/lora/test_lora_merged_save_resume.py"

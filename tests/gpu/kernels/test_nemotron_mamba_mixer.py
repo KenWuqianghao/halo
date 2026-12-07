@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Nemotron-H's Mamba block at the release's shape on the CUDA conv kernel, whose packed path and recompute only run
-here: documents equal themselves alone, each GC mode equals no GC, the grouped body equals upstream's, and the recompute
-stays under its per-token memory bar."""
+here: documents equal themselves alone, each GC mode equals no GC, the grouped body equals upstream's, the scan on
+grouped ``B`` and ``C`` equals fla's on per-head copies, and the recompute stays under its per-token memory bar."""
 
 import functools
 import statistics
@@ -14,14 +14,17 @@ from torch.utils.checkpoint import checkpoint
 from transformers import NemotronHConfig
 from transformers.models.nemotron_h import modeling_nemotron_h as nemotron_modeling
 
+from halo.kernels import mamba_scan
 from halo.kernels.fla_launch import apply_fla_launch_options
 from halo.kernels.mamba_scan import mamba_chunk_scan_fla
 from halo.models.families import nemotron_h
 from halo.models.families.nemotron_h import apply_nemotron_h_patches
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.models import NEMOTRON_H_RELEASE_TEXT_CONFIG
+from tests.common.nemotron_h import nemotron_h_lightning_config
 from tests.common.numerics import fro_rel_err, max_abs_rel_err
 from tests.common.rank_log import log
+from tests.cpu.kernels.mamba_scan_reference import pin_scan_autotune_first_fit
 
 _LAYER = 0
 _SEED = 1234
@@ -46,6 +49,9 @@ _TIMED_PASSES = 5
 _SCAN_INPUT_GRAD_REL = 1e-3
 # Upstream's default clamp and the release's (0, inf): the first masks some time steps out of the gradient.
 _TIME_STEP_LIMITS = ((1e-3, 0.1), (0.0, float("inf")))
+# Mamba layouts the scan runs: Super VL's 16 heads per group and Lightning's 8.
+_SCAN_LAYOUTS = {"super": NEMOTRON_H_RELEASE_TEXT_CONFIG, "lightning": nemotron_h_lightning_config()}
+_SCAN_TIMED_PASSES = 10
 
 
 def _block(device: torch.device) -> nemotron_modeling.NemotronHBlock:
@@ -165,18 +171,11 @@ def test_the_grouped_body_equals_upstreams(device: torch.device, stock_scan) -> 
 
 
 def _eager_input_scan(hidden_states, dt, A, B, C, D, dt_bias, dt_limit):
-    """The FLA scan fed by eager torch ops, its inputs built as before the fused input kernels."""
+    """The grouped scan fed by eager torch ops, its inputs built as before the fused input kernels."""
     dt = torch.clamp(F.softplus(dt + dt_bias.to(dt.dtype)), min=dt_limit[0], max=dt_limit[1]).float()
     x_f = hidden_states.float()
-    heads_per_group = hidden_states.shape[2] // B.shape[2]
-    out, _ = chunk_simple_gla(
-        q=C.repeat_interleave(heads_per_group, dim=2),
-        k=B.repeat_interleave(heads_per_group, dim=2),
-        v=(x_f * dt[..., None]).to(hidden_states.dtype),
-        g=A.float() * dt,
-        scale=1.0,
-        state_v_first=True,
-    )
+    v = (x_f * dt[..., None]).to(hidden_states.dtype)
+    out, _ = mamba_scan._GroupedChunkScan.apply(C, B, v, A.float() * dt, None, False, None, None)
     return out.float() + D[..., None].float() * x_f
 
 
@@ -240,6 +239,87 @@ def test_a_nan_time_step_stays_nan(device: torch.device) -> None:
     ours = mamba_chunk_scan_fla(*args, None, True, (0.0, float("inf")), False)[0]
     assert eager.isnan().any(), "the eager chain no longer propagates a NaN time step"
     assert torch.equal(ours.isnan(), eager.isnan())
+
+
+def _copied_heads_scan(hidden_states, dt, A, B, C, D, dt_bias, dt_limit, cu_seqlens):
+    """The scan on fla's ``chunk_simple_gla`` over per-head copies of ``B`` and ``C``, after the same input kernels."""
+    v, g, residual = mamba_scan._ScanInputs.apply(hidden_states, dt, dt_bias, A.float(), D, True, dt_limit)
+    heads_per_group = hidden_states.shape[2] // B.shape[2]
+    out, _ = chunk_simple_gla(
+        q=C.repeat_interleave(heads_per_group, dim=2),
+        k=B.repeat_interleave(heads_per_group, dim=2),
+        v=v,
+        g=g,
+        scale=1.0,
+        state_v_first=True,
+        cu_seqlens=cu_seqlens,
+    )
+    return out.float() + residual
+
+
+def _grouped_heads_scan(hidden_states, dt, A, B, C, D, dt_bias, dt_limit, cu_seqlens):
+    return mamba_chunk_scan_fla(
+        hidden_states, dt, A, B, C, D, dt_bias, None, True, dt_limit, False, cu_seqlens=cu_seqlens
+    )[0]
+
+
+def _scan_on_projections(device: torch.device, config: dict, tokens: int, lengths: tuple[int, ...] | None):
+    """A runner of one scan on one row of strided views laid out as the mixer's projections: returns the output and
+    the gradients of its leaves."""
+    heads, head_dim = config["mamba_num_heads"], config["mamba_head_dim"]
+    groups, state = config["n_groups"], config["ssm_state_size"]
+    inner, conv_dim = heads * head_dim, heads * head_dim + 2 * groups * state
+    generator = torch.Generator(device=device).manual_seed(_SEED)
+
+    def leaf(*shape, dtype=torch.bfloat16, scale=1.0):
+        values = torch.randn(*shape, generator=generator, device=device, dtype=torch.float32) * scale
+        return values.to(dtype).requires_grad_(True)
+
+    projected, conv_out = leaf(1, tokens, inner + conv_dim + heads), leaf(1, tokens, conv_dim)
+    dt_bias, a_log, d = leaf(heads, dtype=torch.float32), leaf(heads, dtype=torch.float32), leaf(heads)
+    leaves = (projected, conv_out, dt_bias, a_log, d)
+    cu_seqlens = None if lengths is None else torch.tensor([0, *lengths], device=device).cumsum(0)
+
+    def run(scan):
+        hidden_states, B, C = conv_out.split([inner, groups * state, groups * state], dim=-1)
+        output = scan(
+            hidden_states.view(1, tokens, heads, head_dim),
+            projected[..., inner + conv_dim :],
+            -torch.exp(a_log),
+            B.view(1, tokens, groups, state),
+            C.view(1, tokens, groups, state),
+            d,
+            dt_bias,
+            _TIME_STEP_LIMITS[1],
+            cu_seqlens,
+        )
+        return output.detach(), torch.autograd.grad(output.pow(2).sum(), leaves)
+
+    return run
+
+
+def _scan_milliseconds(run, scan) -> float:
+    for _ in range(2):
+        run(scan)
+    times = []
+    for _ in range(_SCAN_TIMED_PASSES):
+        torch.cuda.synchronize()
+        start = time.perf_counter()
+        run(scan)
+        torch.cuda.synchronize()
+        times.append((time.perf_counter() - start) * 1e3)
+    return statistics.median(times)
+
+
+def test_the_grouped_scan_equals_copied_heads(device: torch.device, layout: str, lengths: tuple[int, ...] | None):
+    """Output and every leaf gradient bit for bit, with fla's kernels and the grouped state kernels pinned to their
+    first configs, so both scans tile alike."""
+    tokens = _ROW_TOKENS if lengths is None else sum(lengths)
+    run = _scan_on_projections(device, _SCAN_LAYOUTS[layout], tokens, lengths)
+    (copied, copied_grads), (grouped, grouped_grads) = run(_copied_heads_scan), run(_grouped_heads_scan)
+    assert torch.equal(grouped, copied), f"the output moved by {max_abs_rel_err(grouped, copied):.2e}"
+    for index, (ours, theirs) in enumerate(zip(grouped_grads, copied_grads, strict=True)):
+        assert torch.equal(ours, theirs), f"gradient {index} moved by {fro_rel_err(ours, theirs):.2e}"
 
 
 def _checkpointed(block, use_reentrant: bool | None):
@@ -350,6 +430,20 @@ def run(ctx):
         )
     metrics = {"layer_ms[whole_row]": _layer_milliseconds(device, None)}
     metrics.update({f"layer_ms[{name}]": _layer_milliseconds(device, lengths) for name, lengths in _DOCUMENTS.items()})
+    for layout, config in _SCAN_LAYOUTS.items():
+        for tokens in (_ROW_TOKENS, _LONG_ROW_TOKENS):
+            run = _scan_on_projections(device, config, tokens, None)
+            for name, scan in (("copied", _copied_heads_scan), ("grouped", _grouped_heads_scan)):
+                metrics[f"scan_ms[{layout}-{tokens}-{name}]"] = _scan_milliseconds(run, scan)
+    # Last: the pin holds until teardown, and the timings above run on the tuned configs.
+    pin_scan_autotune_first_fit(ctx)
+    for layout in _SCAN_LAYOUTS:
+        for name, lengths in (("whole_row", None), ("documents", _DOCUMENTS["skewed"])):
+            record_check(
+                checks,
+                f"the_grouped_scan_equals_copied_heads[{layout}-{name}]",
+                functools.partial(test_the_grouped_scan_equals_copied_heads, device, layout, lengths),
+            )
     return {"checks": checks, "metrics": metrics}
 
 
