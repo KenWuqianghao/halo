@@ -37,12 +37,6 @@ def uses_attention_only_tp(pc: ParallelismConfig, model_config) -> bool:
     return pc.is_tp_mode and (pc.has_ep_group or has_routed_experts(model_config))
 
 
-def resolve_head_tp_size(pc: ParallelismConfig, model_config) -> int:
-    """How many TP ranks split ``lm_head``'s vocabulary: HF's dense plan shards it, while attention-only TP leaves the
-    head whole on every rank."""
-    return 1 if uses_attention_only_tp(pc, model_config) else pc.tp_size
-
-
 class _ToolkitMeshViews:
     """The mesh views transformers' TP-only load reads, answered from the toolkit's (dp, tp) mesh."""
 

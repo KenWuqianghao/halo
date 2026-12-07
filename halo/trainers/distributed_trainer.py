@@ -36,7 +36,6 @@ from halo.model_loading.parallel.peft_setup import (
     apply_expert_lora_trainability,
     verify_adapters_trainable,
 )
-from halo.model_loading.parallel.tp import resolve_head_tp_size
 from halo.models.attention.sdpa_flex_sliding import reject_full_determinism_after_warmup
 from halo.models.families.qwen4_exp.forwards import verify_qwen4_exp_patched
 from halo.models.introspection.config_access import (
@@ -354,7 +353,7 @@ class DistributedTrainerMixin(
                     safe_config,
                     needs_ep_layers=config.needs_ep_layers,
                     model_config=model_config,
-                    head_tp_size=resolve_head_tp_size(config, model_config),
+                    tp_size=config.tp_size,
                     cp_size=config.cp_size,
                     pp_size=config.pp_size,
                 ),

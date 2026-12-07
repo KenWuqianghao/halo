@@ -22,7 +22,6 @@ from halo.model_loading.liger.applier import LigerApplier
 from halo.model_loading.liger.cross_entropy import _TORCH_CROSS_ENTROPY, liger_cross_entropy
 from halo.model_loading.liger.dispatch import finalize_liger_after_direct_load
 from halo.model_loading.liger.family_specs import LIGER_FAMILY_SPECS
-from halo.model_loading.parallel.tp import resolve_head_tp_size
 from halo.models.attention.gpt_oss_sinks import RESOLVED_SINKS_RESET_ATTR, SinksPolicy
 from halo.models.attention.selection import select_supported_attn_implementation
 from halo.models.introspection.config_access import (
@@ -33,7 +32,6 @@ from halo.models.introspection.config_access import (
 )
 from halo.models.moe.family_specs import find_moe_family_spec_for_config
 from tests.common.liger_appliers import liger_applier
-from tests.common.parallelism import make_parallelism_config
 from tests.common.prefix_lm import tiny_paligemma_config, tiny_paligemma_processor
 from tests.common.tiny_models import TINY_DENSE_FAMILY, TINY_MOE_FAMILIES, TINY_QWEN3_VL_FAMILY, tiny_family_model
 
@@ -208,32 +206,10 @@ def test_tp_force_off_recorded_as_effective(monkeypatch):
     applier = _RecordingApplier()
     monkeypatch.setitem(dispatch._TOOLKIT_LIGER_APPLIERS, "zaya", applier)
     config = _zaya_like_config()
-    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True}, head_tp_size=2)
+    applied = dispatch.apply_liger_kernel(config, {"fused_linear_cross_entropy": True}, tp_size=2)
     assert applied["fused_linear_cross_entropy"] is False
     assert applied["cross_entropy"] is False
     assert config._halo_liger_applied_config == applied
-
-
-@pytest.mark.parametrize(
-    ("model_type", "axes", "head_tp_size"),
-    [
-        ("gpt_oss", {"ep_size": 8, "tp_size": 2, "ep_scope": "node"}, 1),
-        ("gpt_oss", {"tp_size": 2}, 1),
-        ("qwen3", {"tp_size": 2}, 2),
-        ("qwen3", {}, 1),
-    ],
-    ids=["ep8-tp2-moe", "tp2-moe", "tp2-dense", "no-tp"],
-)
-def test_only_a_vocabulary_sharded_head_turns_the_fused_loss_off(model_type, axes, head_tp_size):
-    """Attention-only TP (every MoE, EP+TP included) leaves lm_head whole on each rank, so the fused loss stays on;
-    HF's dense plan shards the vocabulary and turns it off."""
-    config = CONFIG_MAPPING[model_type]()
-    pc = make_parallelism_config(world_size=8, **axes)
-    assert resolve_head_tp_size(pc, config) == head_tp_size
-    applied = dispatch.sanitize_liger_config(
-        {"fused_linear_cross_entropy": True}, needs_ep_layers=False, model_config=config, head_tp_size=head_tp_size
-    )
-    assert applied["fused_linear_cross_entropy"] is (head_tp_size == 1)
 
 
 def test_cp_force_off_recorded_as_effective(monkeypatch):
@@ -272,7 +248,7 @@ def test_pp_off_leaves_the_family_default_alone(monkeypatch):
 @pytest.mark.parametrize(
     ("axis", "expected"),
     [
-        ({"head_tp_size": 2}, {"cross_entropy", "fused_linear_cross_entropy"}),
+        ({"tp_size": 2}, {"cross_entropy", "fused_linear_cross_entropy"}),
         ({"cp_size": 2}, {"cross_entropy", "fused_linear_cross_entropy"}),
         ({"pp_size": 2}, {"cross_entropy", "fused_linear_cross_entropy"}),
         ({"has_ep_wrapped_experts": True}, {"swiglu", "geglu"}),
@@ -288,7 +264,7 @@ def test_both_sites_fold_the_overrides_with_the_same_semantics():
     """A blanket ``dict.fromkeys(forced_off, False)`` at either site would silently revert an explicit ``swiglu:
     true``."""
     qwen3_moe = types.SimpleNamespace(model_type="qwen3_moe", text_config=None, num_experts=64)
-    axes = {"needs_ep_layers": True, "model_config": qwen3_moe, "head_tp_size": 2}
+    axes = {"needs_ep_layers": True, "model_config": qwen3_moe, "tp_size": 2}
 
     explicit = dispatch.sanitize_liger_config({"swiglu": True, "cross_entropy": True}, **axes)
     assert explicit["swiglu"] is True, "an explicitly requested swiglu must survive the EP override"

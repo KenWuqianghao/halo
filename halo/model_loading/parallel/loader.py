@@ -43,7 +43,6 @@ from halo.model_loading.parallel.tp import (
     load_ep_tp_model,
     load_tp_model,
     load_tp_moe_model,
-    resolve_head_tp_size,
     uses_attention_only_tp,
 )
 from halo.model_loading.parallel.whole_model import load_whole_model, warm_attention_kernels
@@ -404,7 +403,7 @@ def load_distributed_model(
             _built_model_config(model_config, model_class),
             liger_kernel_config=liger_kernel_config,
             needs_ep_layers=parallelism_config.needs_ep_layers,
-            head_tp_size=resolve_head_tp_size(parallelism_config, model_config),
+            tp_size=parallelism_config.tp_size,
             cp_size=parallelism_config.cp_size,
             pp_size=parallelism_config.pp_size,
         )
