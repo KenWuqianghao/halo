@@ -5,13 +5,14 @@ autograd records and saved tensors each adapted layer otherwise adds to both pas
 from __future__ import annotations
 
 import functools
-import math
 from typing import NamedTuple
 
 import torch
 import torch.nn.functional as F
 from peft.tuners.lora.layer import Linear as LoraLinear
 from torch.autograd.function import once_differentiable
+
+from halo.kernels.grouped_lora import is_power_of_two
 
 
 class _FusedOperands(NamedTuple):
@@ -21,10 +22,6 @@ class _FusedOperands(NamedTuple):
     lora_a: torch.Tensor
     lora_b: torch.Tensor
     scaling: float
-
-
-def _is_power_of_two(value: float) -> bool:
-    return math.frexp(abs(value))[0] == 0.5
 
 
 def _require_unmodified(tensor: torch.Tensor, version: int, name: str) -> torch.Tensor:
@@ -48,7 +45,7 @@ class _LoraLinearFunction(torch.autograd.Function):
         out = F.linear(x, weight, bias)
         low = F.linear(dropped, lora_a)
         delta = F.linear(low, lora_b)
-        if _is_power_of_two(scaling):
+        if is_power_of_two(scaling):
             out.add_(delta, alpha=scaling)
         else:
             out.add_(delta.mul_(scaling))
@@ -67,7 +64,7 @@ class _LoraLinearFunction(torch.autograd.Function):
         needs_x, needs_dropped, _, _, needs_a, needs_b, _ = ctx.needs_input_grad
         grad = grad_out.reshape(-1, grad_out.shape[-1])
         dropped_rows, low_rows = dropped.reshape(-1, dropped.shape[-1]), low.reshape(-1, low.shape[-1])
-        scaled, alpha = (grad, scaling) if _is_power_of_two(scaling) else (grad * scaling, 1.0)
+        scaled, alpha = (grad, scaling) if is_power_of_two(scaling) else (grad * scaling, 1.0)
         grad_x = grad_dropped = grad_a = grad_b = None
         if needs_x:
             grad_x = grad.mm(_require_unmodified(ctx.weight, weight_version, "The base weight")).view(dropped.shape)
