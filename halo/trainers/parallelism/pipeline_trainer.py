@@ -41,7 +41,7 @@ from halo.runtime.consensus import reject_across_ranks
 from halo.runtime.filesystem import is_fs_save_rank
 from halo.runtime.ranks import is_global_main_process, is_multi_rank_run
 from halo.trainers.construction.training_args_overrides import uses_evaluation
-from halo.trainers.parallelism.grad_clipping import pp_clip_grad_norm
+from halo.trainers.parallelism.grad_clipping import pp_clip_grad_norm, warm_grad_norm_kernels
 from halo.trainers.parallelism.pipeline_loss_adapter import PipelineLossAdapter
 from halo.trainers.parallelism.pipeline_rules import (
     reject_pp_collator,
@@ -174,6 +174,7 @@ class PipelineTrainerMixin:
             self._install_ep_clip()
         else:
             self.accelerator.clip_grad_norm_ = pp_clip_grad_norm
+            warm_grad_norm_kernels(self.model)
         # Each stage holds different routers, so the callback's expert-load reduce must stay inside
         # this stage's rank block; a world reduce is a shape mismatch or a cross-stage blend.
         for callback in self.callback_handler.callbacks:
