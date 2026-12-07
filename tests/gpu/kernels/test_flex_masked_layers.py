@@ -18,6 +18,7 @@ from tests.common.attention_stubs import causal_attention
 from tests.common.harness import gpu_test_main, record_check
 from tests.common.models import TINY_GEMMA4_WIDE_HEAD_CONFIG, TINY_STEP3P7_CONFIG, TINY_STEP3P7_VISION_CONFIG
 from tests.common.numerics import fro_rel_err
+from tests.gpu.kernels.flex_tuned_width import compiles_tuned_width
 
 LAYERS = TINY_STEP3P7_CONFIG["num_hidden_layers"]
 PACKINGS = ([150, 30, 90], [100, 7, 200])
@@ -296,7 +297,10 @@ def test_a_warmed_gemma4_past_the_budget_runs_without_compiling():
                 model(**batch, use_cache=False)
     assert len(calls) == 3 * 2 * GEMMA4_GLOBAL_LAYERS, "premise: every global layer ran the per-document kernel"
     graphs = counters["stats"]["unique_graphs"]
-    assert graphs == 2 * len(sdpa_flex_sliding.flex_attention_calls(model)), f"{graphs} compiled graphs"
+    flex_calls = sdpa_flex_sliding.flex_attention_calls(model)
+    assert {call.head_dim for call in flex_calls} == {256}, "premise: FlexAttention serves the 256-wide heads alone"
+    # A device that compiles no 256-wide kernel warms none: its sliding layers run SDPA.
+    assert graphs == (2 * len(flex_calls) if compiles_tuned_width() else 0), f"{graphs} compiled graphs"
 
 
 def _rms_normed(*shape, generator) -> torch.Tensor:
@@ -411,11 +415,11 @@ def run(ctx) -> dict:
         "step3p7_single_document_full_layers_keep_sdpa",
         lambda: test_step3p7_matches_sdpa(_packed([300]), flex_calls=LAYERS // 2),
     )
-    # Each row runs alone, so every layer calls FlexAttention once per row.
+    # One call serves the batch, so every layer calls FlexAttention once for the two rows.
     record_check(
         checks,
         "step3p7_padded_matches_sdpa",
-        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=2 * LAYERS),
+        lambda: test_step3p7_matches_sdpa(_padded([260, 140]), flex_calls=LAYERS),
     )
     record_check(checks, "real_shapes_match_fp64_no_worse_than_sdpa", test_real_shapes_match_fp64_no_worse_than_sdpa)
     record_check(checks, "documents_are_isolated_bitwise", test_documents_are_isolated_bitwise)

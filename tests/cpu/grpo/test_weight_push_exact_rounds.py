@@ -15,10 +15,10 @@ from halo.distributed.expert_parallel.families.bailing import EPBailingMoELayer
 from halo.distributed.expert_parallel.moe_layer.layer import named_ep_layers
 from halo.distributed.expert_parallel.parallelize import apply_ep_layers
 from halo.models.moe.family_specs import BAILING
-from tests.common import weight_push_exact
 from tests.common.parallelism import single_process_ep_config
 from tests.common.tiny_models import TINY_MOE_FAMILIES, tiny_family_model
 from tests.common.weight_sync import RecordingSender, gathering_on_the_host
+from tests.cpu.grpo import weight_push_exact
 
 _SHORT_ROW_COMPLETION = 1
 _ROWS = [[14, 15], [1, 2, 3, 4], [5, 6, 7], [8, 9, 10], [11, 12, 13]]
@@ -56,7 +56,7 @@ class _Engine:
     def abort_weight_update(self) -> None:
         pass
 
-    def update_named_param(self, name: str, weights: torch.Tensor) -> None:
+    def update_named_param(self, name: str, weights: torch.Tensor, *, owned: bool = False) -> None:
         if self._drop is None or not name.endswith(self._drop):
             self._incoming[name] = weights.detach().clone()
 
@@ -277,7 +277,7 @@ def test_a_zero_tensor_and_a_declared_drop_are_no_reach_rounds():
 def test_the_control_never_lands_in_a_tower_no_text_row_reaches():
     """A scaled vision tensor leaves text log-probs exactly where they were, and the control then reads as a failure."""
     sent: dict[str, torch.Tensor] = {}
-    client = SimpleNamespace(update_named_param=lambda name, weights: sent.__setitem__(name, weights))
+    client = SimpleNamespace(update_named_param=lambda name, weights, owned=False: sent.__setitem__(name, weights))
     sender = weight_push_exact._RoundSender(client, scale=True)
     weight = torch.ones(2, 2)
 
