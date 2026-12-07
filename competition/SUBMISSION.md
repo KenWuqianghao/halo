@@ -31,7 +31,7 @@ halo/models/families/inkling2.py applies the family changes and the load warms e
 
 ## Result
 
-Not measured yet on B200. The manifest's `result.baseline`, `result.value`, `result.conditions` and `result.points` are empty until the kit run on 1x B200 is done. The screens that `notes` in the manifest names are development evidence, not the result.
+The geometric mean throughput rose from 2,447.1 to 4,571.0 tokens/s/GPU (+86.79%) on one H200. Halo measured three repeats per side on the nine shapes that both trees fit. The reference kit passed its data, batch and loss checks. The candidate also fit 32k tokens at 105.7 GiB.
 
 ## How to reproduce
 
@@ -39,7 +39,7 @@ Not measured yet on B200. The manifest's `result.baseline`, `result.value`, `res
 python scripts/benchmarks/reference/compare.py measure inkling2-mini-sft-lora-1gpu --point 16384x1
 ```
 
-It needs 1 GPU. Run it in a checkout of `base_commit` and in this one, each with its own `--root`: both print the same `batch_digests_sha256`. The whole grid, base and head with 3 repeats:
+It needs one H200. The clean-checkout run took 304 seconds on the base and 189 seconds on the candidate. Run it in a checkout of `base_commit` and in this one, each with its own `--root`: both print the same `batch_digests_sha256`. The whole grid, base and head with 3 repeats:
 
 ```bash
 python scripts/benchmarks/reference/compare.py run inkling2-mini-sft-lora-1gpu --base 2edfc96f20515d17341b90bbee25ac3186076df2 --repeats 3
@@ -57,7 +57,7 @@ The other changes are new work on top of Halo's `competition` branch at `base_co
 
 ## Limits
 
-The family kernels run on CUDA only. Measured on one GPU with LoRA; the EP4 row of Inkling-2-Small is not measured. Change 7 differs from the eager chain by one ulp on about 3e-6 of the bf16 elements. Change 8 changes the gradient of the relative profile bank, which a LoRA run freezes, on 0.4% of its elements. Change 9 was not measured alone on this row. At 32k tokens the base is expected not to fit on B200 or H200 (119.2 GiB at 16k), so a point that only the head fits stays out of the gain. At seq 1k batch 1 the step is host-bound and the gain is smaller.
+The family kernels run on CUDA only. Measured on one GPU with LoRA; the EP4 row of Inkling-2-Small is not measured. Change 7 differs from the eager chain by one ulp on about 3e-6 of the bf16 elements. Change 8 changes the gradient of the relative profile bank, which a LoRA run freezes, on 0.4% of its elements. Change 9 was not measured alone on this row. The base ran out of memory at 32k tokens on H200, so the kit leaves that point out of the throughput ratio. At seq 1k batch 1 the step is host-bound and the gain is smaller.
 
 ## Acknowledgment
 

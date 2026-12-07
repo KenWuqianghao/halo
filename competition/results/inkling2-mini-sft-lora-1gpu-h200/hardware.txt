@@ -1,0 +1,2 @@
+name, memory.total [MiB], memory.free [MiB], utilization.gpu [%]
+NVIDIA H200, 143771 MiB, 143158 MiB, 0 %
