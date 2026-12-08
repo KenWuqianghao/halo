@@ -1,57 +1,0 @@
-$ git clone -q --no-checkout /vol/base.bundle /tmp/repo
-[rc=0]
-$ git fetch -q /tmp/head.bundle '+refs/heads/*:refs/remotes/b/*' && git checkout -q --detach 1bfb8ef60d6a0b8119c1df9518d931d092cdc41a
-[rc=0]
-$ git config --global --add safe.directory '*'
-[rc=0]
-$ nproc; cat /sys/fs/cgroup/cpu.max 2>/dev/null; python -c 'import os;print(len(os.sched_getaffinity(0)))'
-17
-33
-[rc=0]
-$ mkdir -p /tmp/ref && cp -r /vol/refdata/data /tmp/ref/ 2>/dev/null || true
-[rc=0]
-$ python scripts/benchmarks/reference/compare.py run qwen3-4b-tokenization-cpu16 --base e4048dd7cbbfbc71dacf58281fa0f9063675af9f --repeats 3 --root /tmp/ref --out /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run 
-[compare] scratch root /tmp/ref (from --root)
-[compare] qwen3-4b-tokenization-cpu16: 6 measured launches and 2 discarded warm-up launches, each a cold tokenization run over the whole sample on 16 pinned CPUs. A launch an earlier run of the same base, head and kit finished is read back.
-Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files:  14%|█▍        | 1/7 [00:00<00:01,  3.20it/s]Fetching 7 files:  43%|████▎     | 3/7 [00:00<00:00,  8.31it/s]Fetching 7 files:  71%|███████▏  | 5/7 [00:00<00:00, 11.70it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 10.75it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00,  9.58it/s]
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/warm-up-head
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/warm-up-base
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/base-1
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/head-1
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/head-2
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/base-2
-[compare] qwen3-4b-tokenization-cpu16 whole sample base in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/base-3
-[compare] qwen3-4b-tokenization-cpu16 whole sample head in /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/sample/head-3
-qwen3-4b-tokenization-cpu16: base e4048dd7cbbf, head 1bfb8ef60d6a
-CPU only: 16 map workers on CPUs 0-15
-point                   base text-tokens/s  head text-tokens/s  speedup  checks
-whole sample                   4,762,562.5         7,040,696.3    1.478  inputs ok, batch_digests ok
-gain (geometric mean over 1 of 1 points): 1.478 (+47.8%, 1 points outside noise)
-[compare] wrote /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run/result.json
-[rc=0]
-$ python scripts/benchmarks/reference/compare.py report /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run
-qwen3-4b-tokenization-cpu16: base e4048dd7cbbf, head 1bfb8ef60d6a
-CPU only: 16 map workers on CPUs 0-15
-point                   base text-tokens/s  head text-tokens/s  speedup  checks
-whole sample                   4,762,562.5         7,040,696.3    1.478  inputs ok, batch_digests ok
-gain (geometric mean over 1 of 1 points): 1.478 (+47.8%, 1 points outside noise)
-
-result:
-  metric: text-tokens per second over the whole pinned text sample, on 16 pinned CPUs
-  unit: text-tokens/s
-  repeats: 3
-  baseline: 4762562.5
-  value: 7040696.3
-  conditions: 'reference row qwen3-4b-tokenization-cpu16 (scripts/benchmarks/reference/rows.yaml), CPU only, 16 map workers
-    on CPUs 0-15, a cold run of the whole sample per launch, one discarded warm-up launch per side, 3 interleaved repeats
-    per side, base e4048dd7cbbfbc71dacf58281fa0f9063675af9f, gain 1.4783 (+47.83%): the geometric mean of the speedups of
-    the 1 points both sides fit, a point within noise counted as 1.0 (none). Not measured: none. Checks passed on every repeat:
-    inputs, batch_digests.'
-  points:
-  - label: whole sample
-    baseline: 4762562.5
-    value: 7040696.3
-
-[rc=0]
-$ mkdir -p /vol/results/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run && cd /tmp/out/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run && find . \( -name result.json -o -name '*.log' -o -name '*.json' \) -not -path '*datasets-cache*' -not -path '*/output/*' | cpio -pdm /vol/results/1bfb8ef60d6a-qwen3-4b-tokenization-cpu16-run 2>/dev/null; true
-[rc=0]
