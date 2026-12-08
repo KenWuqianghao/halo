@@ -168,7 +168,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["competition/results/sz-redocred"]
-agents: [{"name": "Codex", "model": "GPT-6"}]
+agents: [{"name": "Codex", "model": "GPT-6"}, {"name": "Claude Code", "model": "Claude Opus 5.5"}]
 notes: "The step 764 checkpoint was frozen before opening test. The paired 95% bootstrap was over documents, preserving repeated seeds. Base and adapter git checkouts reproduced eight development cases with identical generated tokens. The base checkout takes the evaluator from HALO_EVAL_ROOT."
 limitations: "The inputs include entity mentions and cover 16 relation types. The official benchmark is public and pretraining exposure is unknown. Few complete graphs are exact. ARC choice ranking is one 100-item diagnostic. Public model, datasets, and writeup links are pending."
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same

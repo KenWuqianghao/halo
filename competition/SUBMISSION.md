@@ -4,7 +4,7 @@ The `ft-gpt-oss` candidate uses Halo attention LoRA on `openai/gpt-oss-20b`. It 
 
 Across three matched test passes, exact triple micro F1 rose from 0.10066595888427758 to 0.6964848352009644 and cross-sentence recall rose from 0.017167598046619343 to 0.6841363338871268. The adapter returned valid output in 1,493 of 1,500 trials. It produced 17 exact complete graphs, so most test documents still had at least one missing or extra edge.
 
-The [recipe and reproduction commands](redocred/README.md) use the public Halo Hopper image. The [run evidence](results/sz-redocred/RESULTS.md) records the dataset revision, all per-seed results, and the clean-checkout smoke. The public-fork branch and public artifact links are pending.
+The [recipe and reproduction commands](redocred/README.md) use the public Halo Hopper image. The [run evidence](results/sz-redocred/RESULTS.md) records the dataset revision, all per-seed results, and the clean-checkout smoke. The branch of the public fork is `submit/ft-gpt-oss-redocred`. The public artifact links are pending.
 
 Team lead: @KenWuqianghao
 
