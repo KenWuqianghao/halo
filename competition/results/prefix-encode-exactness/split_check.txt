@@ -1,8 +1,0 @@
-# python split_check.py qwen gptoss mistral   (one process, random.Random(0))
-qwen: 300,011 cuts over 100,016 texts, mismatches 0 []
-gptoss: 300,011 cuts over 100,016 texts, mismatches 0 []
-mistral: 300,011 cuts over 100,016 texts, mismatches 0 []
-# python split_check.py nemotron inkling glimmer   (one process, random.Random(0))
-nemotron: 300,011 cuts over 100,016 texts, mismatches 0 []
-inkling: 300,011 cuts over 100,016 texts, mismatches 0 []
-glimmer: 300,011 cuts over 100,016 texts, mismatches 0 []
