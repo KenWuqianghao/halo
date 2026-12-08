@@ -43,7 +43,7 @@ The token ids do not change. `encode_batch_fast` runs the same Rust model as the
 python scripts/benchmarks/reference/compare.py measure muse-glimmer-30b-tokenization-cpu16
 ```
 
-The row runs on CPUs only. In the measured run, one launch took 26.9 s on our commit and 39.8 s on the base. From a fresh clone of `f8c927b8`, with an empty scratch root and HF cache, `run.command` took 58.1 s on our commit, the download and the data build included, on an HF Jobs `cpu-performance` host with an AMD EPYC 7R13 and no GPU (log row RP4, job `6b1567a0dccc34da945924f2`). `run.minutes` is that time, rounded up to whole minutes.
+The row runs on CPUs only. In the measured run, one launch took 26.9 s on our commit and 39.8 s on the base. From a fresh clone of `f8c927b8`, with an empty scratch root and HF cache, `run.command` took 58.1 s on our commit, the download and the data build included, on an HF Jobs `cpu-performance` host with an AMD EPYC 7R13 and no GPU (job `6b1567a0dccc34da945924f2`). `run.minutes` is that time, rounded up to whole minutes.
 
 ## What it builds on
 
