@@ -54,7 +54,7 @@ base_commit: "2edfc96f20515d17341b90bbee25ac3186076df2"
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
+  command: "bash -ec 'root=$(mktemp -d /tmp/newspaper-run.XXXXXX); python -m competition.newspaper_ocr.prepare --download --source \"$root/source\" --output \"$root/data\" --include-test; python -m competition.newspaper_ocr.evaluate --data \"$root/data/test.jsonl\" --seed \"${HALO_EVAL_SEED:-42}\" --output \"${HALO_EVAL_OUT:-$root/score.json}\"${HALO_ADAPTER:+ --adapter \"$HALO_ADAPTER\"}'"       # ONE command that reproduces your result
   config: "competition/newspaper_ocr/train.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
   hardware: "H100"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
@@ -124,8 +124,8 @@ finetune:
   dataset: ""           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/newspaper_ocr/prepare.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: "python -m competition.newspaper_ocr.evaluate --data /tmp/newspaper-ocr/test.jsonl --seed 42 --output /tmp/newspaper-base-42.json"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "bash -ec 'root=$(mktemp -d /tmp/newspaper-run.XXXXXX); python -m competition.newspaper_ocr.prepare --download --source \"$root/source\" --output \"$root/data\" --include-test; python -m competition.newspaper_ocr.evaluate --data \"$root/data/test.jsonl\" --seed \"${HALO_EVAL_SEED:-42}\" --output \"${HALO_EVAL_OUT:-$root/score.json}\"${HALO_ADAPTER:+ --adapter \"$HALO_ADAPTER\"}'"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "https://huggingface.co/datasets/ancatmara/an-gaodhal-ocr-correction/tree/db839248875fd87c5a533ccb4e9f9d6cfd8ca2a6/data"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -171,7 +171,7 @@ writeup: ""         # address of your writeup on your HuggingFace Space or on Lo
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: ["competition/results/sz-nemotron-newspaper"]       # paths with logs, traces or profiles
-agents: [{"name": "Codex", "model": "GPT-6"}]          # coding agents used: - {name: "Claude Code", model: "..."}
+agents: [{"name": "Codex", "model": "GPT-6"}, {"name": "Claude Code", "model": "Claude Opus 5.5"}]          # coding agents used: - {name: "Claude Code", model: "..."}
 notes: "The An Gaodhal source is CC BY-SA 4.0. Raw OCR has 736 edits over 24740 characters per pass. The task permits an unchanged response for an exact copy."           # free form: anything else the judges should know
 limitations: "The corpus contains short Irish-English lines from one historic newspaper. The public source supplies line pairs without page-level IDs, so the split audit uses line similarity. The adapter changes some already-correct lines. The general diagnostic is the first 100 ARC-Challenge test questions. The clean-base reproduction check and public artifacts are pending."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
