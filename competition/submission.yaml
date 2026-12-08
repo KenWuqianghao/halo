@@ -111,7 +111,7 @@ optimization:
   # explain why in `dataset_reason`.
   dataset: "HuggingFaceFW/fineweb-edu"
   subset: "sample-10BT: the first 100,000 rows of sample/10BT/000_00000.parquet at revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
-  dataset_reason: ""
+  dataset_reason: "The reference row fixes the data: the kit's pinned sample of FineWeb-Edu, which is filtered from FineWeb."
   post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
                     # optimization, with a link to your writeup. Recommended for your final submission.
 
@@ -181,7 +181,9 @@ notes: >-
   0-15. Each measured launch took 25.9 s (head) and 39.0 s (base) from launch to exit, with the model and sample
   cached. run.minutes: from a fresh clone of 04b5e645, with an empty scratch root and HF cache, run.command took 56.3
   s on the head, the download and the data build included, on an HF Jobs cpu-performance host (AMD EPYC 7R13, no GPU;
-  log row RP2, job 6b1562b05f905d980060a2b7).
+  job 6b1562b05f905d980060a2b7).
+  The result.json of the artifact folder names the measured head 4f1523b6d8fea361b7f24ec80fb2f2cb8f79c6ce.
+  That commit is not in the history of this branch; the branch has the same tree outside competition/.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
