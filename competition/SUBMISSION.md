@@ -4,7 +4,7 @@ The `ft-mistral` submission uses Halo LoRA supervised fine-tuning on `mistralai/
 
 Joint exact match rose from 644/2,016 to 1,404/2,016 on the official test subset over three matched seeds on one Modal H100. Slot micro F1 rose from 0.3602023608768971 to 0.6819006166122598. Mean generation time for a complete test pass rose from 49.80750522166661 to 56.39572131699996 seconds. The test covers four scenarios and does not measure out-of-domain rejection or recognize speech from audio.
 
-The recipe, commands, and data preparation are in [Voice intent routing](massive_intent/README.md). The [run evidence](results/sz-massive-intent/RESULTS.md) records the evaluation conditions and diagnostics. The public-fork branch and the public artifact links are pending.
+The recipe, commands, and data preparation are in [Voice intent routing](massive_intent/README.md). The [run evidence](results/sz-massive-intent/RESULTS.md) records the evaluation conditions and diagnostics. The branch of the public fork is `submit/ft-mistral-intent-slots`. The public artifact links are pending.
 
 Team lead: @KenWuqianghao
 
