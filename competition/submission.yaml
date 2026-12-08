@@ -115,7 +115,7 @@ optimization:
   # explain why in `dataset_reason`.
   dataset: "HuggingFaceFW/fineweb-edu"
   subset: "sample-10BT: the first 100,000 rows of sample/10BT/000_00000.parquet at revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
-  dataset_reason: ""
+  dataset_reason: "The reference row fixes the data: the kit's pinned sample of FineWeb-Edu, which is filtered from FineWeb."
   post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
                     # optimization, with a link to your writeup. Recommended for your final submission.
 
@@ -190,8 +190,10 @@ notes: >-
   without the threads (0a429667) gave +86.94% on another B200 container (MU-F5). Base rates differed up to 1.5x
   between containers of the same type, so only gains inside one run compare. run.minutes: from a fresh clone of
   f8c927b8, with an empty scratch root and HF cache, run.command took 58.1 s on the head, the download and the data
-  build included, on an HF Jobs cpu-performance host (AMD EPYC 7R13, no GPU; log row RP4, job
+  build included, on an HF Jobs cpu-performance host (AMD EPYC 7R13, no GPU; job
   6b1567a0dccc34da945924f2).
+  The measured head is not in the history of this branch; the branch has the same tree outside
+  competition/.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode is unchanged. A tokenizer that overrides _encode_plus stays on the
