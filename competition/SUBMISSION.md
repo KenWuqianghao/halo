@@ -11,7 +11,7 @@ update this file in the same commit as the manifest, and state no number here th
 - Reference row (optimization tracks): inkling2-mini-sft-lora-1gpu
 - Best-use tracks: none
 - Team lead: @KenWuqianghao
-- Branch of the public fork that holds the final code: not set yet
+- Branch of the public fork that holds the final code: submit/opt-inkling-step
 
 ## What changed and why
 
@@ -32,6 +32,19 @@ halo/models/families/inkling2.py applies the family changes and the load warms e
 ## Result
 
 The geometric mean throughput rose from 2,447.1 to 4,571.0 tokens/s/GPU (+86.79%) on one H200. Halo measured three repeats per side on the nine shapes that both trees fit. The reference kit passed its data, batch and loss checks. The candidate also fit 32k tokens at 105.7 GiB.
+
+| Point | Base (tokens/s/GPU) | Ours (tokens/s/GPU) |
+|---|---|---|
+| seq 1k, batch 1 | 1,155.0 | 1,527.0 |
+| seq 1k, largest batch that fits (16) | 2,708.7 | 6,690.5 |
+| seq 2k, batch 1 | 2,232.9 | 2,882.7 |
+| seq 2k, largest batch that fits (8) | 2,866.7 | 6,245.5 |
+| seq 4k, batch 1 | 2,679.0 | 4,934.4 |
+| seq 4k, largest batch that fits (5) | 2,901.1 | 5,970.4 |
+| seq 8k, batch 1 | 2,743.7 | 5,383.6 |
+| seq 8k, largest batch that fits (2) | 2,816.0 | 5,621.4 |
+| seq 16k, batch 1 | 2,617.1 | 5,312.4 |
+| seq 16k, largest batch that fits (1) | 2,617.1 | 5,312.4 |
 
 ## How to reproduce
 

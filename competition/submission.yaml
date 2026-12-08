@@ -236,7 +236,7 @@ notes: >-
   with frozen bf16 experts. Changes 5 and 7 round in a different order from the eager chains, and the
   first-step loss stays within the kit's range. The clean-checkout reproduction at 16384x1 took 304 seconds
   on base and 189 seconds on the candidate in job 6b15e5ffdccc34da945b8ede. Both trees used the same canonical
-  data and produced the same batch digest. PRs into work are #27, #34, #63, #64, #81, #166 and #205.
+  data and produced the same batch digest.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   The family kernels run on CUDA only. Measured on one GPU with LoRA; the EP4 row of Inkling-2-Small is not
