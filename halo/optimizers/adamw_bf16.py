@@ -67,6 +67,10 @@ _BLOCKS_PER_PROGRAM = 16
 # across its blocks take 48, and an SM fits 5 programs instead of 8.
 _ADAM_MAX_REGISTERS = 32
 _DIVISIBILITY_FLAGS = ("NUMEL_DIVISIBLE", "P_ALIGNED", "GRAD_ALIGNED", "EA_ALIGNED", "EASQ_ALIGNED")
+# The names the per-parameter oracle of both test tiers imports: its file stays at the bytes of the commit a
+# reference-benchmark comparison takes as its base.
+_DIVISIBILITY = DIVISIBILITY
+_program_blocks = program_blocks
 
 
 @triton.jit(do_not_specialize=["num_tensors"])
