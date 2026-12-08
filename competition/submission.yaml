@@ -111,7 +111,7 @@ optimization:
   # explain why in `dataset_reason`.
   dataset: "HuggingFaceFW/fineweb-edu"
   subset: "sample-10BT: the first 100,000 rows of sample/10BT/000_00000.parquet at revision 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9"
-  dataset_reason: ""
+  dataset_reason: "The reference row fixes the data: the kit's pinned sample of FineWeb-Edu, which is filtered from FineWeb."
   post: ""          # Optional: address of your post on X (https://x.com/<you>/status/<number>) about your
                     # optimization, with a link to your writeup. Recommended for your final submission.
 
@@ -182,7 +182,9 @@ notes: >-
   workers is not in this code: in a separate A/B outside this result (HF Jobs CPU host, job 6b149e7ddccc34da9455a25a)
   it made this row 12.4% slower. run.minutes: from a fresh clone of 6ec0de34, with an empty scratch root and HF cache,
   run.command took 53.7 s on the head, the download and the data build included, on an HF Jobs cpu-performance host
-  (AMD EPYC 7R13, no GPU; log row RP7, job 6b1561aadccc34da94590620).
+  (AMD EPYC 7R13, no GPU; job 6b1561aadccc34da94590620).
+  The result.json of the artifact folder names the measured head 6ded9b9cf9b4d5fc39d964ac0c21ba3f1138ef01.
+  That commit is not in the history of this branch; the branch has the same tree outside competition/.
 # limitations: free form: where it does not help, what it costs, what you did not test
 limitations: >-
   Only the raw-text mode gets faster; chat mode keeps its per-row path. The ignore_merges step applies only where the
