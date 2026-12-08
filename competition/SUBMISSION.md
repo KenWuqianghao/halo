@@ -4,7 +4,7 @@
 - Model: `thinkingmachines/Inkling-2-Mini`
 - Best-use track: Modal
 - Team lead: @KenWuqianghao
-- Branch of the public fork: pending the team's selection and publication
+- Branch of the public fork: `submit/ft-inkling-log-templates`
 
 ## What changed
 
