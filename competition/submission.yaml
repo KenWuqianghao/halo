@@ -225,6 +225,7 @@ artifacts:  # paths with logs, traces or profiles
   - "competition/results/sz-qwen-goemotions/valid-base-subset.json.gz"
 agents:  # coding agents used: - {name: "Claude Code", model: "..."}
   - {"name": "Codex", "model": "GPT-6"}
+  - {"name": "Claude Code", "model": "Claude Opus 5.5"}
 notes: "The development and test receipts pin Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e47ca and the frozen adapter digest. Set GOEMOTIONS_ADAPTER for the trained arm. Omit it for the base. The competition evaluator was supplied to both clean trees for the development and full-test replays."  # free form: anything else the judges should know
 limitations: "One training seed. Three greedy evaluation passes reuse the same official test data. The ARC forced-choice diagnostic dropped from 53 to 50 correct out of 100. Performance outside GoEmotions is otherwise unmeasured. Foundation-model exposure to the public corpus is unknown. Public adapter, training dataset, writeup and X post are pending."  # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
