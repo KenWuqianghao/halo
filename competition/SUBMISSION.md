@@ -16,7 +16,7 @@ PYTHONPATH="$PWD:${HALO_EVAL_ROOT:-$PWD}" python -m competition.muse_chess.evalu
 
 The four-board replay agreed with the archived base and adapter generations on 4/4 and 4/4 boards from the official-base tree and 4/4 and 4/4 boards from the candidate tree, respectively. A full sequential replay from those two trees remains unverified.
 
-The private candidate branch is `submit/ft-meta-chess-boards`. Public fork and artifact links await final selection.
+The branch of the public fork is `submit/ft-meta-chess-boards`. The public artifact links are pending.
 
 The [dataset audit](results/sz-muse-chess/data-v1/audit.json) records the Lichess position and artwork sources.
 

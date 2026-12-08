@@ -91,6 +91,8 @@ artifacts:
 agents:
 - name: Codex
   model: GPT-6
+- name: Claude Code
+  model: Claude Opus 5.5
 notes: The four-board replay agreed with the archived base and adapter generations on 4/4 and 4/4 boards from the official-base
   tree and 4/4 and 4/4 boards from the candidate tree, respectively. A full sequential replay from those two trees remains
   unverified. The private evidence contains all predictions, diagnostics and provenance.
