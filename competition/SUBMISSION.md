@@ -4,7 +4,7 @@
 - Model: `google/gemma-4-E2B-it`
 - Best-use track: Modal
 - Team lead: @KenWuqianghao
-- Branch of the public fork: pending the team's selection and publication
+- Branch of the public fork: `submit/ft-gemma-cord-receipts`
 
 ## What changed
 
