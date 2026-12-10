@@ -81,10 +81,7 @@ partner:
   video: ''
 final_review: false
 trajectories: []
-builds_on:
-- Meta Muse Glimmer 30B release
-- Lichess Chess Puzzles CC0 snapshot
-- Lila piece sets Celtic, Chessnut, Fantasy and RhosGFX
+builds_on: ["meta-models/Muse-Glimmer-30B at revision 1297fd7dfeac4598948a5d15886968435c81c2b7, the base model", "Lichess/chess-puzzles at revision 461725966ea46898ec6481372a6326de3281bfbd (CC0): positions from train-00000-of-00003.parquet", "lichess-org/lila at commit 63d3e5025b18497003f2590959d7f00e48ebbd89: the Celtic, Chessnut, Fantasy and RhosGFX piece sets, under the licenses in competition/muse_chess/prepare.py (LexLuengas/chessnut-pieces 2b8eaf14, maurimo/chess-art 18baed27)", "allenai/ai2_arc ARC-Challenge: a 64-question general diagnostic; its revision is not recorded on this branch"]
 writeup: ''
 artifacts:
 - competition/results/sz-muse-chess
