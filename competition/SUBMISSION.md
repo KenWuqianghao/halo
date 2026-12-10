@@ -6,6 +6,11 @@ The `ft-hf` candidate uses `Qwen/Qwen3-0.6B@c1899de289a04d12100db370d81485cdf75e
 
 The [reproduction guide](goemotions/README.md) describes the pinned data, training and comparison. The [evidence table](results/sz-qwen-goemotions/tables.md) records every pass and all per-label results. The intended public branch is `submit/ft-hf-goemotions`. Public artifacts are pending.
 
+## What it builds on
+
+- google-research-datasets/go_emotions (simplified) at revision add492243ff905527e67aeb8b80c082af02207c3: train, validation and test comments
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: the first 100 test questions, a general diagnostic
+
 ## Acknowledgment
 
 - Rules read and accepted by: @KenWuqianghao, 2026-12-02
