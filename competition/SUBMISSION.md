@@ -33,6 +33,11 @@ The renderer approximates formatting widths and precision. The evaluation covers
 generated messages. Live logs and grouping remain unmeasured. The public adapter, generated
 dataset, and writeup are pending. [Sources](log_templates/sources.tsv)
 
+## What it builds on
+
+- Python logging calls parsed from the 20 public repositories and commits pinned in competition/log_templates/sources.tsv, with their licenses
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: the first 100 test questions, a general diagnostic
+
 ## Acknowledgment
 
 - Rules read and accepted by: @KenWuqianghao, 2026-12-02
