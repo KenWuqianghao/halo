@@ -12,6 +12,12 @@ Team lead: @KenWuqianghao
 
 Modal ran Halo SFT on one H100 and placed each paired test seed on its own H100 on a single node. A Modal Volume held the pinned model cache, checkpoint, and reports.
 
+## What it builds on
+
+- tonytan48/Re-DocRED (GitHub) at commit ccfb54f5ddf5836027c87badda10f6dfc56efaac: train, dev and test documents
+- thunlp/docred at revision 7985b4e0371e6c61a756feb41b7b27becf71c666: data/rel_info.json.gz, the relation names
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: a general diagnostic
+
 ## Acknowledgment
 
 - Rules read and accepted by @KenWuqianghao, 2026-12-02
