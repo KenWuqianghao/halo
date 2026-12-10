@@ -222,7 +222,7 @@ final_review: false
 #      for example trajectories.tar.gz.
 trajectories: []
 builds_on: ["Microck/halo commit b44d1340 and Rooster-Cogburn77/halo commit 25747e5a: the idea of one FlexAttention call per batch. The change here is new code.", "billy-enrizky/halo commit 2973bc6c, sean-regents/halo commit df1f0864 and Rooster-Cogburn77/halo commit 25747e5a: the fused linear cross-entropy for Inkling 2 with the softcap in the kernel. Implemented again on Halo's Liger family roles.", "Rooster-Cogburn77/halo commit fec27f0e, Microck/halo commit 0c22e729 and Droptops/halo, branch opt-inkling: the idea of a fused kernel for the message gate norms. The kernel here is new code.", "mr-jones123/halo, branch work: the same reorder of the relative logits. The change here is new code.", "Droptops/halo, branch opt-meta, commit 0070e155: the idea of one fused autograd node for a LoRA linear (their _MuseLoraLinearFn, for Muse Glimmer at dropout 0). The implementation here is new, for every PEFT LoRA linear, and returns PEFT's bits. No code copied."]       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+writeup: "https://huggingface.co/spaces/KenWu/halo-opt-inkling"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
