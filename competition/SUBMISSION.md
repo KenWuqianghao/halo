@@ -8,6 +8,15 @@ The recipe, commands, and data preparation are in [Voice intent routing](massive
 
 Team lead: @KenWuqianghao
 
+## Platforms used
+
+Modal ran every GPU job on one H100 in the public Halo Hopper 1.3.0 image: the Halo SFT run, the development screens, the paired test, the ARC diagnostics and the clean-checkout replays. [Held-out test run](https://modal.com/apps/jiayou-zhong/main/ap-oWi1gorqQxFavaxNuuuzo3)
+
+## What it builds on
+
+- Amazon MASSIVE v1.1 (CC BY 4.0), the archive https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz with sha256 4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577: en-US train, dev and test utterances
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: general diagnostics
+
 ## Acknowledgment
 
 - Rules read and accepted by @KenWuqianghao, 2026-12-02

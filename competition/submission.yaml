@@ -28,7 +28,7 @@ track: "ft-mistral"
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: ["modal"]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
 title: "Voice intent and literal slots with Ministral 3 8B"
@@ -135,8 +135,8 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "Modal ran every GPU job on one H100 in the public Halo Hopper 1.3.0 image: the Halo SFT run (train_runtime 358.9 s in training.log), the development screens, the paired test at seeds 42, 43 and 44, the ARC diagnostics, the fresh-checkout smoke run and the full replay. A Modal Volume held the checkpoint and reports."  # which partner platforms you used, and for what
+  url: "https://modal.com/apps/jiayou-zhong/main/ap-oWi1gorqQxFavaxNuuuzo3"  # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -164,7 +164,7 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
+builds_on: ["Amazon MASSIVE v1.1 (CC BY 4.0), the archive https://amazon-massive-nlu-dataset.s3.amazonaws.com/amazon-massive-dataset-1.1.tar.gz with sha256 4cba5faa11c71437928e17cb1b9b3d8b8e727e7ea363a3a9a8045e19c0491577: en-US train, dev and test utterances", "allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: general diagnostics"]
 writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
