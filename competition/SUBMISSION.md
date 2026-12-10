@@ -6,6 +6,11 @@ The `ft-nemotron` experiment uses `nvidia/NVIDIA-Nemotron-3-Nano-4B-BF16` at `df
 
 The [reproduction guide](newspaper_ocr/README.md) gives the pinned data, training command, and paired runner. The [evidence](results/sz-nemotron-newspaper/tables.md) covers all three passes. An Gaodhal provides short lines from one historic newspaper, with no source page IDs in this release. The intended public-fork branch is `submit/ft-nemotron-newspaper-ocr`. The clean-base reproduction check and public artifacts are pending. [Paired run](https://modal.com/apps/jiayou-zhong/main/ap-zEZlszpg22pyAgXK6Zewfe) · [Dataset attribution](https://aclanthology.org/2024.lt4hala-1.9/)
 
+## What it builds on
+
+- ancatmara/an-gaodhal-ocr-correction at revision db839248875fd87c5a533ccb4e9f9d6cfd8ca2a6 (CC BY-SA 4.0): train and test lines
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: the first 100 test questions, a general diagnostic
+
 ## Acknowledgment
 
 - Rules read and accepted by: @KenWuqianghao, 2026-12-02
