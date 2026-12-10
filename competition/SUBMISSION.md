@@ -31,6 +31,11 @@ The source is CORD v2 under CC BY 4.0. The result covers the official Indonesian
 under the pinned default Gemma image processor. The public model, derived dataset and writeup
 are pending. [Dataset](https://huggingface.co/datasets/naver-clova-ix/cord-v2/tree/7f0115a4b758a71d6473b8d085751692da2fef98)
 
+## What it builds on
+
+- naver-clova-ix/cord-v2 at revision 7f0115a4b758a71d6473b8d085751692da2fef98 (Clova AI, CC BY 4.0): training, validation and test receipts
+- allenai/ai2_arc ARC-Challenge at revision 210d026faf9955653af8916fad021475a3f00453: the first 100 test questions, a general diagnostic
+
 ## Acknowledgment
 
 - Rules read and accepted by: @KenWuqianghao, 2026-12-02
