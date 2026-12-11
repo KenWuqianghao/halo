@@ -63,10 +63,10 @@ optimization:
   dataset_reason: ''
   post: ''
 finetune:
-  checkpoint: ''
+  checkpoint: "https://huggingface.co/Jiayou124/halo-ft-meta-chess-boards-adapter"
   recipe: competition/muse_chess/train.yaml
   command: python -m competition.muse_chess.train --data "$HALO_EVAL_DATA/train.jsonl" --output "$HALO_TRAIN_OUT"
-  dataset: ''
+  dataset: "https://huggingface.co/datasets/Jiayou124/halo-ft-meta-chess-boards-data"
   dataset_code: competition/muse_chess/prepare.py
   generated_with: []
   eval_command: PYTHONPATH="$PWD:${HALO_EVAL_ROOT:-$PWD}" python -m competition.muse_chess.evaluate --data "$HALO_EVAL_DATA/test.jsonl"
