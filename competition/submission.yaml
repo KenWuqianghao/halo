@@ -110,11 +110,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/Jiayou124/halo-ft-inkling-log-templates-adapter"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "competition/log_templates/train.yaml"            # path of the Halo config you trained with
   command: "python scripts/training/sft.py competition/log_templates/train.yaml --seed=42"           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/Jiayou124/halo-ft-inkling-log-templates-data"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/log_templates/cases.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "bash -ec 'root=$(mktemp -d /tmp/inkling-log-run.XXXXXX); python -m competition.log_templates.cases --output \"$root/data\"; python -m competition.log_templates.evaluate --data \"$root/data/test.jsonl\" --split test --seed \"${HALO_EVAL_SEED:-42}\" --output \"${HALO_EVAL_OUT:-$root/score.json}\"${HALO_ADAPTER:+ --adapter \"$HALO_ADAPTER\"}'"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
