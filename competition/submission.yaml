@@ -144,11 +144,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/Jiayou124/halo-ft-hf-goemotions-adapter"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "competition/goemotions/train.yaml"  # path of the Halo config you trained with
   command: "python scripts/training/sft.py competition/goemotions/train.yaml --seed=42 --output_dir=/tmp/goemotions/checkpoints"  # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/Jiayou124/halo-ft-hf-goemotions-data"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/goemotions/cases.py"  # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "python -m competition.goemotions.evaluate --data /tmp/goemotions/test.jsonl --split test --batch-size 64 --seed \"${EVAL_SEED:-42}\" --output \"${EVAL_OUTPUT:-/tmp/goemotions-score.json}\"${GOEMOTIONS_ADAPTER:+ --adapter \"$GOEMOTIONS_ADAPTER\"}"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
