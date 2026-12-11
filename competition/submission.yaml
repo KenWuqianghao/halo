@@ -114,11 +114,11 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "https://huggingface.co/Jiayou124/halo-ft-gpt-oss-redocred-adapter"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
   recipe: "competition/redocred/train.yaml"
   command: "python -m competition.redocred.train --data \"$HALO_EVAL_DATA/train.jsonl\" --output \"$HALO_TRAIN_OUT\""
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
+  dataset: "https://huggingface.co/datasets/Jiayou124/halo-ft-gpt-oss-redocred-data"           # where your FULL training dataset is, on HuggingFace
   dataset_code: "competition/redocred/data.py"
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "PYTHONPATH=\"$PWD:$HALO_EVAL_ROOT\" python -m competition.redocred.evaluate --input \"$HALO_EVAL_DATA/test.jsonl\" --output \"$HALO_EVAL_OUT\" --adapter \"$HALO_ADAPTER\" --seeds \"${HALO_EVAL_SEED:-42}\" --temperature 0.2 --batch-size 12 --max-new-tokens 1536"
