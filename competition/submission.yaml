@@ -126,7 +126,7 @@ finetune:
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "PYTHONPATH=\"$PWD:$HALO_EVAL_ROOT\" python -m competition.massive_intent.evaluate --input \"$HALO_EVAL_DATA/test.jsonl\" --output \"$HALO_EVAL_OUT\" --suite --adapter \"$HALO_ADAPTER\" --seeds 42,43,44 --temperature 0.2 --batch-size 16 --max-new-tokens 192"
   eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/kenwuuuu/status/2131854648931737721"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
