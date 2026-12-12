@@ -153,7 +153,7 @@ finetune:
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "python -m competition.goemotions.evaluate --data /tmp/goemotions/test.jsonl --split test --batch-size 64 --seed \"${EVAL_SEED:-42}\" --output \"${EVAL_OUTPUT:-/tmp/goemotions-score.json}\"${GOEMOTIONS_ADAPTER:+ --adapter \"$GOEMOTIONS_ADAPTER\"}"  # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "https://huggingface.co/datasets/google-research-datasets/go_emotions/tree/add492243ff905527e67aeb8b80c082af02207c3"  # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/kenwuuuu/status/2131854504329200050"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
