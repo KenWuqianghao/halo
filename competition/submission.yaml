@@ -116,7 +116,7 @@ finetune:
   generated_with: []    # models that generated the data, each as "<service>: <model>"
   eval_command: "bash -ec 'root=$(mktemp -d /tmp/cord-run.XXXXXX); python -m competition.receipt_extraction.prepare --output \"$root/data\"; python -m competition.receipt_extraction.evaluate --data \"$root/data/test.jsonl\" --split test --seed \"${HALO_EVAL_SEED:-42}\" --output \"${HALO_EVAL_OUT:-$root/score.json}\"${HALO_ADAPTER:+ --adapter \"$HALO_ADAPTER\"}'"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
   eval_data: "https://huggingface.co/datasets/naver-clova-ix/cord-v2/tree/7f0115a4b758a71d6473b8d085751692da2fef98"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
-  post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
+  post: "https://x.com/kenwuuuu/status/2131854433839640808"              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
 # ------------------------------------------------------------------------------------------------------------
